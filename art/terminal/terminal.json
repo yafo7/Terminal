@@ -1,0 +1,74 @@
+{
+  "font": {
+    "family": "Adwaita Mono",
+    "regular": { "weight": 400, "file": "fonts/AdwaitaMono-Regular.ttf" },
+    "bold": { "weight": 700, "file": "fonts/AdwaitaMono-Bold.ttf" },
+    "licenseFile": "fonts/LICENSE.txt",
+    "fallback": ["monospace"],
+    "fontSynthesis": "none",
+    "gnomeDesktopSizePt": 11,
+    "desktopSizePx": 18,
+    "compactSizePx": 15,
+    "compactMaxWidthPx": 600,
+    "lineHeight": 1.23
+  },
+  "layout": {
+    "origin": "top-left",
+    "minHeight": "100svh",
+    "paddingPx": { "top": 5, "right": 6, "bottom": 24, "left": 6 },
+    "outputWhiteSpace": "pre-wrap",
+    "overflowWrap": "anywhere",
+    "promptFormat": "[agent@terminal-ok {cwd}]$",
+    "homeDisplay": "~",
+    "promptGapCh": 1
+  },
+  "colors": {
+    "background": "#000000",
+    "foreground": "#F1F1F1",
+    "prompt": "#00FF00",
+    "input": "#F1F1F1",
+    "output": "#F1F1F1",
+    "cursor": "#00FF00",
+    "selectionBackground": "#D4D4D4",
+    "selectionText": "#000000"
+  },
+  "cursor": {
+    "shape": "block",
+    "widthCh": 1,
+    "heightEm": 1.12,
+    "topOffsetEm": 0.04,
+    "blendMode": "difference",
+    "blinkCycleMs": 1200,
+    "visibleMs": 600,
+    "hiddenMs": 600,
+    "transition": "step",
+    "idleTimeoutMs": 10000,
+    "idleAppearance": "steady",
+    "reducedMotion": "steady",
+    "unfocused": "hidden",
+    "selectionActive": "hidden",
+    "imeComposition": "native-caret"
+  },
+  "ansi16": {
+    "black": "#1E1E1E", "red": "#C01C28", "green": "#26A269", "yellow": "#A2734C",
+    "blue": "#12488B", "magenta": "#A347BA", "cyan": "#2AA1B3", "white": "#CFCFCF",
+    "brightBlack": "#5D5D5D", "brightRed": "#F66151", "brightGreen": "#33D17A", "brightYellow": "#E9AD0C",
+    "brightBlue": "#2A7BDE", "brightMagenta": "#C061CB", "brightCyan": "#33C7DE", "brightWhite": "#FFFFFF"
+  },
+  "fileListingStyles": {
+    "file": { "color": "foreground", "weight": 400 },
+    "directory": { "sgr": "01;34", "color": "brightBlue", "weight": 700 },
+    "executable": { "sgr": "01;32", "color": "brightGreen", "weight": 700 },
+    "symlink": { "sgr": "01;36", "color": "brightCyan", "weight": 700 },
+    "archive": { "sgr": "01;31", "color": "brightRed", "weight": 700 },
+    "image": { "sgr": "01;35", "color": "brightMagenta", "weight": 700 }
+  },
+  "inputHighlightReference": {
+    "plugin": "zsh-syntax-highlighting",
+    "command": { "color": "green" },
+    "unknownCommand": { "color": "red", "weight": 700 },
+    "quotedString": { "color": "yellow" },
+    "existingPath": { "color": "foreground", "underline": true },
+    "option": { "color": "foreground" }
+  }
+}
