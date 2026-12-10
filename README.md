@@ -14,6 +14,9 @@
 | [art/](art/) | 美术源文件、参考素材与终端视觉参数 |
 
 - [策划与设计演进](docs/design/design-evolution.md)
+- [剧本 v2](docs/design/script/README.md) · [玩法设计](docs/design/script/08-gameplay.md) · [美术与 UI 方向](docs/art/art-ui-direction-v1.md)
+- [完整剧情试玩包](unity/Build/TerminalOK/TerminalOK.exe) · [Unity 实装说明](docs/technical/unity-story-full.md)
+- [项目进度与当前 Windows 试玩包](docs/project-progress.md)
 - [Web 原型说明](web/README.md)
 - [完整目录说明](docs/technical/project-structure.md)
 - [终端字体与视觉参数](art/terminal/README.md)
@@ -42,6 +45,8 @@ npm run build
 ## Unity
 
 当前工程版本为 **2022.3.62f3c1**。在 Unity Hub 中使用「从磁盘添加项目」，选择仓库内的 `unity/` 文件夹。
+
+三个可编辑示例场景位于 `Assets/TerminalOK/Examples/Scenes/`：`Example_Terminal`、`Example_Desktop`、`Example_World2D`。可通过 Unity 顶部 `Terminal OK > Examples` 菜单打开。[UI 内容与手动修改指南](docs/technical/unity-example-scenes.md)。可从终端进入桌面，在模组软件中插拔卡块，再打开海岸控制小猫。
 
 工程从原 `Unity_Hub/Project/Terminal` 整体迁入。`Assets/`、`Packages/`、`ProjectSettings/` 和资源的 `.meta` 文件进入版本控制；`Library/`、`Temp/`、`Logs/`、`UserSettings/` 等本地生成内容由根目录 `.gitignore` 排除。
 

@@ -1,0 +1,5 @@
+PASS: Unity Editor Play Mode validation
+Terminal input focus, preview cursor hiding, helloworld, unknown command, clear, startx scene load.
+Desktop close/reopen, module selection and Okb scene load.
+World sprite/material, three Tilemaps, no HUD; no missing scripts in all three scenes.
+Rendered each scene at 1600x900 and 1280x1024.
