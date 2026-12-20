@@ -1,0 +1,24 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 33cda11a2ecc4a34796b6cf1c14d716a, type: 3}
+  m_Name: tag_c_slate
+  m_EditorClassIdentifier: 
+  id: c_slate
+  title: Slate
+  text: "\u6728\u7089\u661F\u8425\u706B\u65C1\u7684\u9020\u8239\u5E08"
+  sourceView: {fileID: 11400000, guid: f78c5174e149804459ade38f632ce9be, type: 2}
+  sourceEra: 0
+  group: contacts
+  relatedTags:
+  - {fileID: 11400000, guid: ca44c36f0b53a2146a30723c46135110, type: 2}
+  isContact: 1
+  contactOf: {fileID: 11400000, guid: 02d52aa65a570824193b7ade2d6fd859, type: 2}

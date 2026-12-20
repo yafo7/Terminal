@@ -1,0 +1,21 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: bd10283ba813a8849afe79ed6402e79e, type: 3}
+  m_Name: item_quantum_shard
+  m_EditorClassIdentifier: 
+  id: quantum_shard
+  displayName: "\u91CF\u5B50\u788E\u7247"
+  icon: {fileID: 21300000, guid: c1cbb3edc9be22f44bcd44a57f2ddbcb, type: 3}
+  inspectText: "\u4F60\u4E0D\u770B\u5B83\u7684\u65F6\u5019\uFF0C\u5B83\u4F3C\u4E4E\u4F1A\u6362\u4E00\u4E2A\u89D2\u5EA6\u3002"
+  linkedTimePoint: {fileID: 11400000, guid: b3b60ce02a7f96c4ba98edcefefeb10e, type: 2}
+  carryable: 1
+  sourceEra: 1

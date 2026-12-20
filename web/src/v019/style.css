@@ -1,0 +1,93 @@
+html, body { margin: 0; height: 100%; background: #000; overflow: clip; }
+#stage { position: fixed; left: 0; top: 0; transform-origin: 0 0; overflow: clip;
+  font-family: Consolas, "Microsoft YaHei", SimHei, "Noto Sans CJK SC", monospace; user-select: none; }
+.px { image-rendering: pixelated; }
+.contain { object-fit: contain; }
+.fill { position: absolute; inset: 0; width: 100%; height: 100%; }
+img { display: block; }
+
+/* ---------- Terminal ---------- */
+.term { position: absolute; inset: 0; background: #000; z-index: 100; color: #E8E5D9; font-size: 26px; cursor: text; }
+.term .console { position: absolute; inset: 24px; overflow: hidden; line-height: 1.18; }
+.term .out { white-space: pre-wrap; word-break: break-all; min-height: 1px; }
+.term .row { white-space: pre; margin-top: 8px; height: 40px; }
+.term .prompt { color: #00FF00; margin-right: 16px; }
+.term .typed { color: #E8E5D9; }
+.term .caret { display: inline-block; width: 13px; height: 1.1em; vertical-align: -0.2em; background: #00FF00; }
+.term .caret.blink { animation: caret 1.11s steps(1) infinite; }
+@keyframes caret { 0%, 55% { opacity: 1; } 55.01%, 100% { opacity: 0; } }
+.term .sink { position: fixed; left: 0; top: 0; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0; pointer-events: none; }
+
+/* ---------- Desktop ---------- */
+.desktop { position: absolute; inset: 0; background: #5E8073; overflow: clip; }
+.desk { position: absolute; inset: 0; }
+.wall { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; image-rendering: pixelated; }
+.wall-tint { position: absolute; inset: 0; mix-blend-mode: multiply; pointer-events: none; }
+.cloud { opacity: .55; object-fit: fill; filter: sepia(.25); }
+.tile { position: absolute; background: #E3DDC3; cursor: pointer; transition: background .12s; }
+.tile:hover { background: #ECE7D2; }
+.badge { pointer-events: none; }
+.files { position: absolute; inset: 0; pointer-events: none; }
+.files > * { pointer-events: auto; }
+.trash { position: absolute; }
+.dfile { position: absolute; width: 70px; height: 70px; background: #EFE9D2; box-shadow: 3px 3px 0 rgba(31, 51, 46, .25); cursor: grab; }
+.okb { position: absolute; width: 84px; height: 84px; cursor: pointer; }
+.okb .eye { pointer-events: none; }
+.you { position: absolute; width: 58px; height: 58px; background: #1E2B28; }
+.windows { position: absolute; inset: 0; pointer-events: none; }
+.win { position: absolute; pointer-events: auto; background: #EEE7CE; box-shadow: 7px 7px 0 rgba(31, 51, 46, .35); transform-origin: 50% 50%; }
+.win-title { position: absolute; left: 0; right: 0; top: 0; height: 40px; background: #C7D1B7; cursor: move; }
+.win-mark { position: absolute; left: 12px; top: 5px; width: 36px; height: 30px; object-fit: contain; }
+.grips { position: absolute; left: 62px; top: 16px; }
+.win-btn { position: absolute; top: 5px; width: 38px; height: 30px; background: #D8DDC2; cursor: pointer; }
+.win-btn:hover { background: #E6EAD5; }
+.win-btn.close { right: 8px; }
+.win-btn.max { right: 52px; }
+.win-btn.max img { position: absolute; left: 7px; top: 3px; width: 24px; height: 24px; }
+.cut { position: absolute; left: 11px; top: 13.5px; width: 16px; height: 3px; background: #516F62; }
+.cut.a { transform: rotate(45deg); } .cut.b { transform: rotate(-45deg); }
+.win-body { position: absolute; left: 8px; top: 46px; right: 8px; bottom: 8px; overflow: hidden; }
+.card, .slot, .sticker, .call-btn, .arrow-btn, .chip, .contact { cursor: pointer; }
+.slot:hover, .sticker:hover, .contact:hover { filter: brightness(1.03); }
+
+.toast { position: absolute; width: 380px; height: 66px; background: #F3EFE2; cursor: pointer; z-index: 90; box-shadow: 4px 4px 0 rgba(31, 51, 46, .25); }
+.toast-text { font-size: 20px; color: #2F4A45; line-height: 1.2; overflow: hidden; }
+
+/* ---------- InterNet ---------- */
+.net-name { font-size: 21px; color: #2F4A45; }
+.net-row-name { font-size: 19px; color: #2F4A45; white-space: nowrap; }
+.net-row-preview { font-size: 15px; color: #7F8E88; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chat-viewport { background: #DCE6DA; overflow-y: auto; scrollbar-width: none; }
+.chat-viewport::-webkit-scrollbar { display: none; }
+.chat-content { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px 18px; }
+.bubble { max-width: 360px; padding: 9px 14px; min-height: 20px; font-size: 19px; line-height: 1.05; color: #2F4A45;
+  background: #FBF7EA; align-self: flex-start; white-space: pre-wrap; word-break: break-all; border-radius: 6px;
+  box-shadow: 0 2px 0 rgba(47, 74, 69, .12); }
+.bubble.mine { align-self: flex-end; background: #C9E7BE; }
+.bubble.typing { width: 72px; height: 36px; box-sizing: border-box; padding: 0; position: relative; min-height: 0; }
+.bubble.typing i { position: absolute; top: 14px; width: 8px; height: 8px; background: #899792; animation: dot 1s infinite ease-in-out; }
+.bubble.typing i:nth-child(1) { left: 16px; } .bubble.typing i:nth-child(2) { left: 32px; animation-delay: .1s; } .bubble.typing i:nth-child(3) { left: 48px; animation-delay: .2s; }
+@keyframes dot { 0%, 60%, 100% { translate: 0 0; } 30% { translate: 0 -4px; } }
+.chat-system { font-size: 15px; color: #7F8E88; text-align: center; align-self: stretch; padding: 4px 0; }
+.chat-photo { position: relative; width: 196px; height: 146px; background: #FBF7EA; align-self: flex-start; flex: none; }
+.chat-photo.mine { align-self: flex-end; }
+.photo-back { position: absolute; left: 8px; top: 8px; width: 180px; height: 130px; background: #2B423D; }
+.photo-back img { position: absolute; left: 4px; top: 4px; width: 172px; height: 122px; }
+.choice-btn { display: flex; align-items: center; justify-content: center; font-size: 18px; color: #1E2B28; cursor: pointer; padding: 0 6px; box-sizing: border-box; text-align: center; }
+.choice-btn:hover { filter: brightness(1.06); }
+
+/* ---------- Harness ---------- */
+.chip-shade { filter: brightness(0) sepia(.4); opacity: .7; }
+.lane-light { transform-origin: 50% 50%; }
+
+/* ---------- Seeing ---------- */
+.seeing .feed { position: absolute; inset: 0; width: 100%; height: 100%; }
+.seeing .noise { position: absolute; left: -20px; top: -20px; width: calc(100% + 40px); height: calc(100% + 40px); opacity: .35; object-fit: fill; filter: grayscale(.4); }
+.seeing .lid { position: absolute; left: 0; right: 0; background: #0A0F0E; }
+.seeing .lid.top { top: 0; } .seeing .lid.bottom { bottom: 0; }
+.live-hud { background: rgba(26, 41, 38, .78); }
+.hangup { position: absolute; width: 54px; height: 34px; left: 50%; bottom: 10px; translate: -50% 0; background: rgba(204, 92, 74, .88); cursor: pointer; }
+.call { background: #162220; }
+.ring { position: absolute; left: 50%; top: 50%; width: 96px; height: 96px; margin: -48px 0 0 -48px; }
+.avatar { position: absolute; left: 50%; top: 50%; width: 84px; height: 84px; margin: -42px 0 0 -42px; background: #E3DDC3; }
+.preview-art { position: absolute; left: 28px; top: 28px; width: calc(100% - 56px); height: calc(100% - 56px); }

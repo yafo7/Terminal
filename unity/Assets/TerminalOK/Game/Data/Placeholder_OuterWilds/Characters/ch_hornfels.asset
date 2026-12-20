@@ -1,0 +1,20 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f2d85e2e077707f429a14c870374f436, type: 3}
+  m_Name: ch_hornfels
+  m_EditorClassIdentifier: 
+  id: hornfels
+  displayName: Hornfels
+  portrait: {fileID: 21300000, guid: 6ca1b31cd9ff958439593acdb33eb8f8, type: 3}
+  textArtFace: "  \u2584\u2580\u2580\u2580\u2580\u2584  \n \u2588 \u25C9  \u25C9
+    \u2588 \n  \u2580\u2584\u2584\u2584\u2584\u2580  "
+  chatThread: {fileID: 11400000, guid: 3ffbc830eb7b8904e859674137d26153, type: 2}

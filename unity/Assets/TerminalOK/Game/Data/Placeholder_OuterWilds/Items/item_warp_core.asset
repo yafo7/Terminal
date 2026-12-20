@@ -1,0 +1,21 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: bd10283ba813a8849afe79ed6402e79e, type: 3}
+  m_Name: item_warp_core
+  m_EditorClassIdentifier: 
+  id: warp_core
+  displayName: "\u9AD8\u7EA7\u8DC3\u8FC1\u6838\u5FC3"
+  icon: {fileID: 21300000, guid: aecff9f7e80af7f4990810bb07153c33, type: 3}
+  inspectText: "\u7070\u70EC\u53CC\u661F\u6838\u5FC3\u7EC4\u4EF6\uFF0C\u62C6\u4E0B\u540E\u5FAA\u73AF\u5C06\u4E0D\u518D\u91CD\u542F\u3002"
+  linkedTimePoint: {fileID: 11400000, guid: d81ab42493ddc9d4d978bd575991d605, type: 2}
+  carryable: 1
+  sourceEra: 2

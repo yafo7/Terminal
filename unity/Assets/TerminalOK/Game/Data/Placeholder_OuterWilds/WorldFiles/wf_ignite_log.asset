@@ -1,0 +1,34 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d80fe4f877efb154194c262139a456ea, type: 3}
+  m_Name: wf_ignite_log
+  m_EditorClassIdentifier: 
+  id: ignite_log
+  path: /world/sunstation/ignite.log
+  initialContent: "[SUN STATION LOG]\nfiring sequence complete.\nresult: FAILED \u2014
+    solar output unchanged.\nstatus: project suspended."
+  kind: 0
+  validator:
+    rid: -2
+  onValid: []
+  onValidMessage: 
+  onRead:
+  - rid: 7338795187155763202
+  references:
+    version: 2
+    RefIds:
+    - rid: -2
+      type: {class: , ns: , asm: }
+    - rid: 7338795187155763202
+      type: {class: GiveTag, ns: TerminalOK.Game.Core, asm: TerminalOK.Game.Core}
+      data:
+        tag: {fileID: 11400000, guid: faf010af11cde394db18bf4a9bc62614, type: 2}

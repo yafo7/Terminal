@@ -1,0 +1,30 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b631c21f178ce654b8a30355a90fd430, type: 3}
+  m_Name: chat_solanum
+  m_EditorClassIdentifier: 
+  id: chat_solanum
+  character: {fileID: 11400000, guid: 07a985b7a038032498ab57a0b851888c, type: 2}
+  autoIntroWhenUnseen: 0
+  entries:
+  - id: intro
+    fromPlayer: 0
+    text: "\u4F60\u662F\u65B0\u7684\u8BBF\u5BA2\u5417\uFF1F\u82E5\u4F60\u5E26\u7740\u91CF\u5B50\u788E\u7247\uFF0C\u8BF7\u63A5\u901A\u8FD9\u91CC\u3002"
+    triggerCondition:
+      rid: -2
+    onDelivered: []
+  replies: []
+  references:
+    version: 2
+    RefIds:
+    - rid: -2
+      type: {class: , ns: , asm: }

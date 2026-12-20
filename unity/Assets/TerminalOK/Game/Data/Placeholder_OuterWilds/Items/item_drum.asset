@@ -1,0 +1,21 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: bd10283ba813a8849afe79ed6402e79e, type: 3}
+  m_Name: item_drum
+  m_EditorClassIdentifier: 
+  id: drum
+  displayName: "Chert \u7684\u9F13"
+  icon: {fileID: 21300000, guid: ad4955ba775dfc74abbda64cd4f3b287, type: 3}
+  inspectText: "\u5C0F\u5DE7\u7684\u65C5\u884C\u9F13\uFF0C\u9F13\u9762\u4E0A\u6CBE\u7740\u4F59\u70EC\u53CC\u661F\u7684\u7EA2\u6C99\u3002"
+  linkedTimePoint: {fileID: 11400000, guid: a20f74c71d02e0d4aa997a878846a02f, type: 2}
+  carryable: 1
+  sourceEra: 0

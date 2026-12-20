@@ -1,0 +1,24 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ae24f5a2ef6e2ee49bcd50a29d295e91, type: 3}
+  m_Name: mod_desktop
+  m_EditorClassIdentifier: 
+  id: desktop
+  displayName: Desktop
+  sizeKB: 6144
+  dependsOn: []
+  icon: {fileID: 21300000, guid: 324c8a7fac556114881c87163a344536, type: 3}
+  appPrefab: {fileID: 0}
+  windowId: desktop
+  terminalCommands:
+  - startx
+  - exit

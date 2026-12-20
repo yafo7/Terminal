@@ -1,0 +1,43 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d80fe4f877efb154194c262139a456ea, type: 3}
+  m_Name: wf_core_lock
+  m_EditorClassIdentifier: 
+  id: core_lock
+  path: /world/atp/core.lock
+  initialContent: LOCKED
+  kind: 2
+  validator:
+    rid: 7338795187155763209
+  onValid:
+  - rid: 7338795187155763210
+  - rid: 7338795187155763211
+  onValidMessage: ATP warp core released -> cycle loop disengaged
+  onRead: []
+  references:
+    version: 2
+    RefIds:
+    - rid: 7338795187155763209
+      type: {class: ExactMatchValidator, ns: TerminalOK.Game.Core, asm: TerminalOK.Game.Core}
+      data:
+        expected: UNLOCK-ATP-22
+        ignoreCase: 1
+        ignoreWhitespace: 1
+    - rid: 7338795187155763210
+      type: {class: SetFlag, ns: TerminalOK.Game.Core, asm: TerminalOK.Game.Core}
+      data:
+        key: loop_stopped
+        value: 1
+    - rid: 7338795187155763211
+      type: {class: GiveItem, ns: TerminalOK.Game.Core, asm: TerminalOK.Game.Core}
+      data:
+        item: {fileID: 11400000, guid: aff2bbc571a6f6142bc4398e131d205a, type: 2}

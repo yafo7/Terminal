@@ -1,0 +1,69 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3bc96e30dca8def4f89d9eb81c3348ff, type: 3}
+  m_Name: dlg_nomai_b
+  m_EditorClassIdentifier: 
+  id: dlg_nomai_b
+  entryNodeId: start
+  nodes:
+  - id: start
+    kind: 0
+    speaker: {fileID: 11400000, guid: 4bf85850b51fe7f4bb8028242ae17b30, type: 2}
+    speakerNameOverride: 
+    text: "\u7A97\u5916\u7684\u592A\u9633\u7EB9\u4E1D\u4E0D\u52A8\u2026\u2026\u4F46\u91CF\u5B50\u536B\u661F\u90A3\u8FB9\u4F20\u56DE\u4E86\u4E00\u6BB5\u5FAE\u5F31\u7684\u8054\u7EDC\u6587\u4EF6\u3002"
+    nextNodeId: start_0
+    falseNextNodeId: 
+    condition:
+      rid: -2
+    choices: []
+    effects: []
+  - id: start_0
+    kind: 0
+    speaker: {fileID: 11400000, guid: 4bf85850b51fe7f4bb8028242ae17b30, type: 2}
+    speakerNameOverride: 
+    text: "\u6211\u628A solanum.contact \u5199\u5230\u5916\u9762\u7684\u6587\u4EF6\u5939\u4E86\uFF0C\u4F60\u628A\u5B83\u62D6\u8FDB
+      inbox \u5C31\u80FD\u8054\u7CFB\u4E0A\u5979\u3002\u987A\u4FBF\u5E26\u8D70\u8FD9\u5757\u91CF\u5B50\u788E\u7247\u3002"
+    nextNodeId: end
+    falseNextNodeId: 
+    condition:
+      rid: -2
+    choices: []
+    effects:
+    - rid: 7338795187155763207
+    - rid: 7338795187155763208
+  - id: end
+    kind: 4
+    speaker: {fileID: 0}
+    speakerNameOverride: 
+    text: 
+    nextNodeId: 
+    falseNextNodeId: 
+    condition:
+      rid: -2
+    choices: []
+    effects: []
+  references:
+    version: 2
+    RefIds:
+    - rid: -2
+      type: {class: , ns: , asm: }
+    - rid: 7338795187155763207
+      type: {class: GiveItem, ns: TerminalOK.Game.Core, asm: TerminalOK.Game.Core}
+      data:
+        item: {fileID: 11400000, guid: ac566b5d5c6ccf8429a1d5557677b7be, type: 2}
+    - rid: 7338795187155763208
+      type: {class: DropMetaFile, ns: TerminalOK.Game.Core, asm: TerminalOK.Game.Core}
+      data:
+        relativeFileName: solanum.contact
+        fileContent: CONTACT:solanum
+        promptReason: "\u592A\u9633\u7AD9\u53D1\u6765\u7684\u5916\u90E8\u8054\u7EDC\u6587\u4EF6
+          solanum.contact\uFF0C\u662F\u5426\u5199\u5165\u5916\u90E8 outside \u76EE\u5F55\uFF1F"

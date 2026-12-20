@@ -1,0 +1,20 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f2d85e2e077707f429a14c870374f436, type: 3}
+  m_Name: ch_nomai_a
+  m_EditorClassIdentifier: 
+  id: nomai_a
+  displayName: "Nomai \u7814\u7A76\u8005 A"
+  portrait: {fileID: 21300000, guid: bf0618b72b95d9848a407e744b8ea9d5, type: 3}
+  textArtFace: "  \u2584\u2580\u2588\u2588\u2580\u2584  \n \u2588 \u25C8\u25C8\u25C8
+    \u2588 \n  \u2580\u2584\u2584\u2584\u2584\u2580  "
+  chatThread: {fileID: 11400000, guid: 45159f7ff3311ff4a9fea4a3d9c53d22, type: 2}

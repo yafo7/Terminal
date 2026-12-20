@@ -1,0 +1,17 @@
+{
+  "name": "TerminalOK.Game.Runtime",
+  "rootNamespace": "TerminalOK.Game.Runtime",
+  "references": [
+    "TerminalOK.Game.Core",
+    "UnityEngine.UI"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

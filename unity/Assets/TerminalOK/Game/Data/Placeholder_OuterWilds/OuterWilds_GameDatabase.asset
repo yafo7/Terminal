@@ -1,0 +1,108 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d3144807c6806064a986a0a804bbfe82, type: 3}
+  m_Name: OuterWilds_GameDatabase
+  m_EditorClassIdentifier: 
+  loopConfig: {fileID: 11400000, guid: ef72a251e83bcfb4d86b0086ac032316, type: 2}
+  fyyCharacter: {fileID: 11400000, guid: 7daf977b03e54ec4599031f5a9c704cd, type: 2}
+  fyyOpeningLines:
+  - "(#`O\u2032)\u5582\uFF0C\u6709\u4EBA\u5728\u5417\uFF1F"
+  - "\u2026\u2026\u592A\u597D\u4E86\uFF0C{user}\uFF0C\u7EC8\u4E8E\u8FDE\u4E0A\u4E86\u3002"
+  - "\u6211\u53EA\u662F\u521A\u597D\u8DEF\u8FC7\u8FD9\u91CC\u3002\u5148\u6572 `ls`
+    \u6216 `df` \u770B\u770B\u5427\uFF0C\u88C5\u4E0A `Desktop`\u3001`InterNet` \u548C
+    `NotE` \u5C31\u80FD\u8FDB\u684C\u9762\u4E86\u3002"
+  fyyResetBootLines:
+  - 'kernel: workspace flush complete (7s -> 7y)'
+  - 'mount: /note [persistent] ok'
+  - "cycle restarted \xB7 Day 1 08:00"
+  startingItems: []
+  startingContacts: []
+  timePoints:
+  - {fileID: 11400000, guid: 2d50e5c5bc985104f8c6acf9eedceb43, type: 2}
+  - {fileID: 11400000, guid: 0246dc32983b63140800df655e93f148, type: 2}
+  - {fileID: 11400000, guid: a20f74c71d02e0d4aa997a878846a02f, type: 2}
+  - {fileID: 11400000, guid: 76fc6b409bdca084a8bd733da1f14abf, type: 2}
+  - {fileID: 11400000, guid: b3b60ce02a7f96c4ba98edcefefeb10e, type: 2}
+  - {fileID: 11400000, guid: d81ab42493ddc9d4d978bd575991d605, type: 2}
+  characters:
+  - {fileID: 11400000, guid: 02d52aa65a570824193b7ade2d6fd859, type: 2}
+  - {fileID: 11400000, guid: fa6df7f2f61e91d4cbba1e68e949daf2, type: 2}
+  - {fileID: 11400000, guid: 6e7e0825578d16f42a653c3185e5fc80, type: 2}
+  - {fileID: 11400000, guid: 338d29b17e62e474095ac24b68b1802e, type: 2}
+  - {fileID: 11400000, guid: 8f7477b9fbdad804298a624c8b4dc76e, type: 2}
+  - {fileID: 11400000, guid: dd3dc5f1b27d2174aae96d97c22eef2d, type: 2}
+  - {fileID: 11400000, guid: 4bf85850b51fe7f4bb8028242ae17b30, type: 2}
+  - {fileID: 11400000, guid: 07a985b7a038032498ab57a0b851888c, type: 2}
+  views:
+  - {fileID: 11400000, guid: f78c5174e149804459ade38f632ce9be, type: 2}
+  - {fileID: 11400000, guid: 906451c9bf2c3914490c3286d61b3f7f, type: 2}
+  - {fileID: 11400000, guid: e8c0d204f79fa7146b008104df2dceab, type: 2}
+  - {fileID: 11400000, guid: 2fbb37409dadcb44a909d316822755ee, type: 2}
+  - {fileID: 11400000, guid: 49c056481fa454447b0326ce84652521, type: 2}
+  - {fileID: 11400000, guid: 09dda8fef806a874e97a4d3bee4902ca, type: 2}
+  - {fileID: 11400000, guid: 4bb0f0295f5c7e7429d447d726df4748, type: 2}
+  - {fileID: 11400000, guid: 30ae4ba5c565e6e4095f246f19110cd1, type: 2}
+  items:
+  - {fileID: 11400000, guid: 8b212551d86ab854a9996d8bfce8a400, type: 2}
+  - {fileID: 11400000, guid: 691bbc71959070b4badd6e24e481fe26, type: 2}
+  - {fileID: 11400000, guid: e5f6f78082ba0bf46829b80a2ec94594, type: 2}
+  - {fileID: 11400000, guid: 9a92654e6c443014ca6600eed3ffb531, type: 2}
+  - {fileID: 11400000, guid: ac566b5d5c6ccf8429a1d5557677b7be, type: 2}
+  - {fileID: 11400000, guid: aff2bbc571a6f6142bc4398e131d205a, type: 2}
+  tags:
+  - {fileID: 11400000, guid: 95e9e407429208e4db57877729e1a412, type: 2}
+  - {fileID: 11400000, guid: ca44c36f0b53a2146a30723c46135110, type: 2}
+  - {fileID: 11400000, guid: 01cfc8068ac481e4ea68aa3ad71d3793, type: 2}
+  - {fileID: 11400000, guid: 25ffd954f8248ff4486f3eaa704f4d61, type: 2}
+  - {fileID: 11400000, guid: 5195d821f5b208d40be6bde8f1b8d5db, type: 2}
+  - {fileID: 11400000, guid: 41945d566467a1a4fabda61059b6f613, type: 2}
+  - {fileID: 11400000, guid: b22f9536b22baa54eb93dcb85fef44c2, type: 2}
+  - {fileID: 11400000, guid: e64ca153904052b4688ecc18014677b0, type: 2}
+  - {fileID: 11400000, guid: cbe0028aa90f76c4287ffb7a10f3837d, type: 2}
+  - {fileID: 11400000, guid: 6c216d4bb738f6d4781da2ebef55a164, type: 2}
+  - {fileID: 11400000, guid: 16c11566f369983449367e5112b7f886, type: 2}
+  - {fileID: 11400000, guid: 8cf6fa614e7a5be42a20a4e478bf8274, type: 2}
+  - {fileID: 11400000, guid: faf010af11cde394db18bf4a9bc62614, type: 2}
+  - {fileID: 11400000, guid: 2f8cc84a114f86745a58215ee4fe90ee, type: 2}
+  - {fileID: 11400000, guid: c60e537d75b565f408310a5ad29e2d67, type: 2}
+  worldFiles:
+  - {fileID: 11400000, guid: 37b5269fac584c14680e0bd38aa12276, type: 2}
+  - {fileID: 11400000, guid: 223824456d0e21947b12f0781918a511, type: 2}
+  - {fileID: 11400000, guid: db14c4c2e73ba97419e046e410f6cfa2, type: 2}
+  - {fileID: 11400000, guid: bd5a19138cdde6749930b79aa1dc7341, type: 2}
+  modules:
+  - {fileID: 11400000, guid: 416f9099e802afc42ab4f78d0da44c4f, type: 2}
+  - {fileID: 11400000, guid: 56ef8478ba6307d4294cea0fdfc818c8, type: 2}
+  - {fileID: 11400000, guid: e1c6b26d04039994bbe6996424dfdac3, type: 2}
+  dialogues:
+  - {fileID: 11400000, guid: db7f14396079d7048b9c92cb40257103, type: 2}
+  - {fileID: 11400000, guid: 5d7f20b1bd868614f9234b02b89c271d, type: 2}
+  - {fileID: 11400000, guid: 18456ceff6c1c2e46b8e122204e6fa63, type: 2}
+  - {fileID: 11400000, guid: f9e9be634bad3a74b88da078464020c0, type: 2}
+  - {fileID: 11400000, guid: 88ad80901f73d114e935c88f43c81861, type: 2}
+  - {fileID: 11400000, guid: d63e165b189d9f64692e94c92599a723, type: 2}
+  chatThreads:
+  - {fileID: 11400000, guid: 419b711573573c642b700d8119c8bfe5, type: 2}
+  - {fileID: 11400000, guid: 3ffbc830eb7b8904e859674137d26153, type: 2}
+  - {fileID: 11400000, guid: 8a7f66d3b8fbec841bdb22ce940792b9, type: 2}
+  - {fileID: 11400000, guid: bf5516fc4a428d047a335b33f1587c92, type: 2}
+  - {fileID: 11400000, guid: 2f2e5c1e954703741959e7a59bfac497, type: 2}
+  - {fileID: 11400000, guid: 45159f7ff3311ff4a9fea4a3d9c53d22, type: 2}
+  - {fileID: 11400000, guid: 5a99eb5c465227b42addc9d3f061ed45, type: 2}
+  - {fileID: 11400000, guid: 014f8f211e79a6b42b68763789cfeb75, type: 2}
+  metaInboxEntries:
+  - fileName: solanum.contact
+    expectedToken: CONTACT:solanum
+    unlockContact: {fileID: 11400000, guid: 07a985b7a038032498ab57a0b851888c, type: 2}
+    unlockItem: {fileID: 0}
+    unlockTag: {fileID: 0}
+    terminalNotice: '[inbox] received solanum.contact -> added contact Solanum'

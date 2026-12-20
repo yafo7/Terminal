@@ -1,0 +1,78 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3bc96e30dca8def4f89d9eb81c3348ff, type: 3}
+  m_Name: dlg_nomai_a
+  m_EditorClassIdentifier: 
+  id: dlg_nomai_a
+  entryNodeId: start
+  nodes:
+  - id: start
+    kind: 0
+    speaker: {fileID: 11400000, guid: dd3dc5f1b27d2174aae96d97c22eef2d, type: 2}
+    speakerNameOverride: 
+    text: "\u70B9\u706B\u5931\u8D25\u4E86\u3002\u6211\u4EEC\u7684\u592A\u9633\u7AD9\u6839\u672C\u6CA1\u80FD\u89E6\u53D1\u8D85\u65B0\u661F\u2014\u2014\u4F60\u53EF\u4EE5\u53BB\u8BFB
+      /world/sunstation/ignite.log\u3002"
+    nextNodeId: start_0
+    falseNextNodeId: 
+    condition:
+      rid: -2
+    choices: []
+    effects: []
+  - id: start_0
+    kind: 0
+    speaker: {fileID: 11400000, guid: dd3dc5f1b27d2174aae96d97c22eef2d, type: 2}
+    speakerNameOverride: 
+    text: "\u5982\u679C\u6709\u671D\u4E00\u65E5\u5FAA\u73AF\u81EA\u884C\u542F\u52A8\uFF0C\u5173\u95ED\u7070\u70EC\u53CC\u661F\u6838\u5FC3\u7684\u9501\u7801\u662F
+      UNLOCK-ATP-22\u3002"
+    nextNodeId: start_1
+    falseNextNodeId: 
+    condition:
+      rid: -2
+    choices: []
+    effects: []
+  - id: start_1
+    kind: 0
+    speaker: {fileID: 11400000, guid: dd3dc5f1b27d2174aae96d97c22eef2d, type: 2}
+    speakerNameOverride: 
+    text: "\u89C2\u6D4B\u7A97\u90A3\u8FB9\u7684\u540C\u4E8B\u521A\u628A\u4E00\u4EFD\u8054\u7EDC\u4FE1\u53F7\u5199\u5230\u4E86\u5916\u9762\uFF0C\u7ED9\u4F60\u4ED6\u7684\u9891\u6BB5\u3002"
+    nextNodeId: end
+    falseNextNodeId: 
+    condition:
+      rid: -2
+    choices: []
+    effects:
+    - rid: 7338795187155763203
+    - rid: 7338795187155763204
+  - id: end
+    kind: 4
+    speaker: {fileID: 0}
+    speakerNameOverride: 
+    text: 
+    nextNodeId: 
+    falseNextNodeId: 
+    condition:
+      rid: -2
+    choices: []
+    effects: []
+  references:
+    version: 2
+    RefIds:
+    - rid: -2
+      type: {class: , ns: , asm: }
+    - rid: 7338795187155763203
+      type: {class: GiveTag, ns: TerminalOK.Game.Core, asm: TerminalOK.Game.Core}
+      data:
+        tag: {fileID: 11400000, guid: 2f8cc84a114f86745a58215ee4fe90ee, type: 2}
+    - rid: 7338795187155763204
+      type: {class: GiveContact, ns: TerminalOK.Game.Core, asm: TerminalOK.Game.Core}
+      data:
+        who: {fileID: 11400000, guid: 4bf85850b51fe7f4bb8028242ae17b30, type: 2}

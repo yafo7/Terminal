@@ -1,0 +1,116 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3bc96e30dca8def4f89d9eb81c3348ff, type: 3}
+  m_Name: dlg_hornfels
+  m_EditorClassIdentifier: 
+  id: dlg_hornfels
+  entryNodeId: start
+  nodes:
+  - id: start
+    kind: 0
+    speaker: {fileID: 11400000, guid: fa6df7f2f61e91d4cbba1e68e949daf2, type: 2}
+    speakerNameOverride: 
+    text: "\u4F60\u53EF\u7B97\u6765\u4E86\uFF0C\u53D1\u5C04\u5BC6\u7801\u662F 42-09-17\u3002\u56DE\u53BB\u6539\u4E00\u4E0B
+      /world/timberhearth/launch.codes \u5C31\u884C\u3002"
+    nextNodeId: start_0
+    falseNextNodeId: 
+    condition:
+      rid: -2
+    choices: []
+    effects: []
+  - id: start_0
+    kind: 1
+    speaker: {fileID: 11400000, guid: fa6df7f2f61e91d4cbba1e68e949daf2, type: 2}
+    speakerNameOverride: 
+    text: "\u4F60\u53EF\u7B97\u6765\u4E86\uFF0C\u53D1\u5C04\u5BC6\u7801\u662F 42-09-17\u3002\u56DE\u53BB\u6539\u4E00\u4E0B
+      /world/timberhearth/launch.codes \u5C31\u884C\u3002"
+    nextNodeId: 
+    falseNextNodeId: 
+    condition:
+      rid: -2
+    choices:
+    - text: "\u95EE\u95EE Gabbro \u5728\u54EA"
+      nextNodeId: ask_gabbro
+      condition:
+        rid: -2
+    - text: "\u95EE\u95EE\u5929\u4E0A\u7684\u661F\u8C61"
+      nextNodeId: ask_chert
+      condition:
+        rid: -2
+    - text: "\u5148\u8FD9\u6837"
+      nextNodeId: end
+      condition:
+        rid: -2
+    effects:
+    - rid: 7338795187155763217
+  - id: ask_gabbro
+    kind: 0
+    speaker: {fileID: 11400000, guid: fa6df7f2f61e91d4cbba1e68e949daf2, type: 2}
+    speakerNameOverride: 
+    text: "\u4ED6\u5728\u5DE8\u4EBA\u6DF1\u6E0A\u7684\u5C0F\u5C9B\u4E0A\u8EBA\u7740\u5462\uFF0C\u8054\u7CFB\u65B9\u5F0F\u6211\u6284\u7ED9\u4F60\uFF0C\u65C1\u8FB9\u7684\u67DC\u5B50\u91CC\u8FD8\u6709\u4ED6\u843D\u4E0B\u7684\u957F\u7B1B\u3002"
+    nextNodeId: end
+    falseNextNodeId: 
+    condition:
+      rid: -2
+    choices: []
+    effects:
+    - rid: 7338795187155763218
+    - rid: 7338795187155763219
+  - id: ask_chert
+    kind: 0
+    speaker: {fileID: 11400000, guid: fa6df7f2f61e91d4cbba1e68e949daf2, type: 2}
+    speakerNameOverride: 
+    text: "Chert \u6B63\u5728\u4F59\u70EC\u53CC\u661F\u5B88\u7740\u5929\u7A7A\uFF0C\u8FD9\u662F\u4ED6\u7684\u8054\u7CFB\u65B9\u5F0F\u548C\u65C5\u884C\u9F13\u3002"
+    nextNodeId: end
+    falseNextNodeId: 
+    condition:
+      rid: -2
+    choices: []
+    effects:
+    - rid: 7338795187155763220
+    - rid: 7338795187155763221
+  - id: end
+    kind: 4
+    speaker: {fileID: 0}
+    speakerNameOverride: 
+    text: 
+    nextNodeId: 
+    falseNextNodeId: 
+    condition:
+      rid: -2
+    choices: []
+    effects: []
+  references:
+    version: 2
+    RefIds:
+    - rid: -2
+      type: {class: , ns: , asm: }
+    - rid: 7338795187155763217
+      type: {class: GiveTag, ns: TerminalOK.Game.Core, asm: TerminalOK.Game.Core}
+      data:
+        tag: {fileID: 11400000, guid: cbe0028aa90f76c4287ffb7a10f3837d, type: 2}
+    - rid: 7338795187155763218
+      type: {class: GiveContact, ns: TerminalOK.Game.Core, asm: TerminalOK.Game.Core}
+      data:
+        who: {fileID: 11400000, guid: 6e7e0825578d16f42a653c3185e5fc80, type: 2}
+    - rid: 7338795187155763219
+      type: {class: GiveItem, ns: TerminalOK.Game.Core, asm: TerminalOK.Game.Core}
+      data:
+        item: {fileID: 11400000, guid: 691bbc71959070b4badd6e24e481fe26, type: 2}
+    - rid: 7338795187155763220
+      type: {class: GiveContact, ns: TerminalOK.Game.Core, asm: TerminalOK.Game.Core}
+      data:
+        who: {fileID: 11400000, guid: 8f7477b9fbdad804298a624c8b4dc76e, type: 2}
+    - rid: 7338795187155763221
+      type: {class: GiveItem, ns: TerminalOK.Game.Core, asm: TerminalOK.Game.Core}
+      data:
+        item: {fileID: 11400000, guid: e5f6f78082ba0bf46829b80a2ec94594, type: 2}

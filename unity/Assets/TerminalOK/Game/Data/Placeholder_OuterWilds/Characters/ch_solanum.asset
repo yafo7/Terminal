@@ -1,0 +1,20 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f2d85e2e077707f429a14c870374f436, type: 3}
+  m_Name: ch_solanum
+  m_EditorClassIdentifier: 
+  id: solanum
+  displayName: Solanum
+  portrait: {fileID: 21300000, guid: 3cbd896b8ef7890478c2a5c4db07c77c, type: 3}
+  textArtFace: "  \u2584\u2580\u2588\u2588\u2580\u2584  \n \u2588 \u2726\u25C8\u2726
+    \u2588 \n  \u2580\u2584\u2584\u2584\u2584\u2580  "
+  chatThread: {fileID: 11400000, guid: 014f8f211e79a6b42b68763789cfeb75, type: 2}

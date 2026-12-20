@@ -1,0 +1,20 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f2d85e2e077707f429a14c870374f436, type: 3}
+  m_Name: ch_fyy
+  m_EditorClassIdentifier: 
+  id: fyy
+  displayName: fyy
+  portrait: {fileID: 21300000, guid: 36907d81520796340a09974b50115d79, type: 3}
+  textArtFace: "  \u2584\u2580\u2580\u2580\u2580\u2584  \n \u2588 \u25AA  \u25AA
+    \u2588 \n \u2588  \u2580\u2580  \u2588 \n  \u2580\u2584\u2584\u2584\u2584\u2580  "
+  chatThread: {fileID: 0}

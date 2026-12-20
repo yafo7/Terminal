@@ -1,0 +1,19 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9f8f8ecf93e301d4cb8170bed8f529ee, type: 3}
+  m_Name: tp_now_d1_village
+  m_EditorClassIdentifier: 
+  id: tp_now_d1_village
+  era: 0
+  day: 1
+  placeLabel: "\u6728\u7089\u661F\u6751\u5E84"
+  keyItem: {fileID: 11400000, guid: 8b212551d86ab854a9996d8bfce8a400, type: 2}

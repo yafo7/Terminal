@@ -1,0 +1,56 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3b4747be93044f24da04c6a64815c259, type: 3}
+  m_Name: OuterWilds_LoopConfig
+  m_EditorClassIdentifier: 
+  daysPerLoop: 7
+  startDay: 1
+  startHour: 8
+  diskCapacityKB: 32768
+  systemBaseKB: 4096
+  resetModulesEachLoop: 1
+  skipOpeningAfterFirstLoop: 1
+  useRealUsernameInPrompt: 1
+  carrySlotCount: 1
+  nowNoteColor: {r: 0.98, g: 0.93, b: 0.72, a: 1}
+  sevenYearsAgoNoteColor: {r: 0.76, g: 0.91, b: 0.93, a: 1}
+  specialNoteColor: {r: 0.92, g: 0.86, b: 0.96, a: 1}
+  collapseOmenStartDay: 6
+  globalCollapseDuration: 8
+  showSevenYearsAgoTransitionFx: 0
+  endingCondition:
+    rid: 7338795187155763212
+  endingTitle: "Terminal OK \xB7 \u5FAA\u73AF\u5DF2\u7EC8\u6B62\uFF08\u5360\u4F4D\u7ED3\u5C40\uFF09"
+  endingLines:
+  - "\u9AD8\u7EA7\u8DC3\u8FC1\u6838\u5FC3\u5DF2\u8131\u79BB\uFF0C\u5B87\u5B99\u4E4B\u773C\u5750\u6807\u5DF2\u9501\u5B9A\u3002"
+  - "\u7B2C\u4E03\u5929\u7ED3\u675F\u7684\u5237\u65B0\u6CA1\u6709\u5230\u6765\u3002"
+  - "({user}\uFF0C\u5360\u4F4D\u6D41\u7A0B\u5DF2\u5168\u901A\uFF1B\u66FF\u6362 Data/Placeholder_OuterWilds
+    \u5373\u53EF\u63A5\u5165\u6B63\u5F0F\u6545\u4E8B\u3002)"
+  references:
+    version: 2
+    RefIds:
+    - rid: 7338795187155763212
+      type: {class: All, ns: TerminalOK.Game.Core, asm: TerminalOK.Game.Core}
+      data:
+        items:
+        - rid: 7338795187155763213
+        - rid: 7338795187155763214
+    - rid: 7338795187155763213
+      type: {class: WorldFlag, ns: TerminalOK.Game.Core, asm: TerminalOK.Game.Core}
+      data:
+        key: eye_coords_set
+        value: 1
+    - rid: 7338795187155763214
+      type: {class: WorldFlag, ns: TerminalOK.Game.Core, asm: TerminalOK.Game.Core}
+      data:
+        key: loop_stopped
+        value: 1

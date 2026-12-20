@@ -1,0 +1,21 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: dc1039d7333c640408dd855013f88fae, type: 3}
+  m_Name: view_village_hornfels
+  m_EditorClassIdentifier: 
+  id: view_village_hornfels
+  timePoint: {fileID: 11400000, guid: 2d50e5c5bc985104f8c6acf9eedceb43, type: 2}
+  character: {fileID: 11400000, guid: fa6df7f2f61e91d4cbba1e68e949daf2, type: 2}
+  sceneName: View_NowD1Village_Hornfels
+  entryNode: hall
+  timeCostHours: 12
+  eraAmbientTint: {r: 1, g: 1, b: 1, a: 1}
