@@ -70,13 +70,6 @@ export const PRESET_TIMELINE: TimelineNodeDef[] = [
     charTag: 'Sakura',
     summary: 'Day 1 联谊 / Day 2 问询 / Day 3 家中与门前(夺警徽) / Day 4-7 看守所',
   },
-  {
-    id: 'tl_l1_gfish_pending',
-    loop: 1,
-    title: 'LOOP 1 · GFish 篇（待作者编写）',
-    charTag: 'GFish',
-    summary: '后续剧情待作者撰写。',
-  },
 ];
 
 export const ITEM_CATALOG: Record<TimeItem['id'], TimeItem> = {
@@ -224,6 +217,7 @@ export function createDefaultLoop(): LoopState {
 export class Store {
   loop: LoopState = createDefaultLoop();
   note: NoteState = createDefaultNote();
+  transient = false;
   private listeners = new Set<() => void>();
 
   onChange(fn: () => void): () => void {
@@ -305,10 +299,10 @@ export class Store {
   }
 
   resolveDive(code: string, itemId: TimeItem['id'] | null): { ok: boolean; arcId?: ArcId; reason: string } {
-    if (!itemId) return { ok: false, reason: '请打开插槽并从 NotE 拖入道具' };
+    if (!itemId || !this.note.items.includes(itemId)) return { ok: false, reason: '' };
     // Explicitly block unwritten GFish chapter instead of entering invented text
     if (code === '83314' && itemId === 'gfish_badge') {
-      return { ok: false, reason: 'GFish 篇及后续内容待作者写入，暂不进入' };
+      return { ok: false, reason: '' };
     }
     const next = this.getNextDive();
     if (next && next.code === code && next.itemId === itemId) {
@@ -327,6 +321,7 @@ export class Store {
 
   /** Preview desktop state (?preview=all) strictly using author's written Loop 1 items. */
   seedPreviewAll() {
+    this.transient = true;
     this.loop = createDefaultLoop();
     this.note = createDefaultNote();
     this.loop.stage = 'ch2_desktop_ready';
@@ -372,6 +367,7 @@ export class Store {
   }
 
   save() {
+    if (this.transient) return;
     try {
       localStorage.setItem(LOOP_KEY, JSON.stringify(this.loop));
       localStorage.setItem(NOTE_KEY, JSON.stringify(this.note));
@@ -396,8 +392,7 @@ export class Store {
   }
 
   wipeAll() {
-    localStorage.removeItem(LOOP_KEY);
-    localStorage.removeItem(NOTE_KEY);
+    // The freshly created state below replaces both keys via emit().
     this.loop = createDefaultLoop();
     this.note = createDefaultNote();
     this.emit();

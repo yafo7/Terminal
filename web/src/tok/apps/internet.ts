@@ -28,7 +28,7 @@ export class InterNetApp {
   private lightboxEl: HTMLDivElement;
   private currentContact = 'fyy';
   private fastMode = new URLSearchParams(location.search).has('fast');
-  private hasViewedDrawer = false;
+  private imageIndex = 0;
 
   constructor(parent: HTMLElement, private cb: InterNetCallbacks) {
     this.root = document.createElement('div');
@@ -64,7 +64,7 @@ export class InterNetApp {
     this.lightboxEl = document.createElement('div');
     this.lightboxEl.className = 'inet-lightbox';
     this.lightboxEl.style.display = 'none';
-    this.root.appendChild(this.lightboxEl);
+    document.body.appendChild(this.lightboxEl);
 
     // Paper-airplane splash overlay
     this.splashEl = document.createElement('div');
@@ -200,34 +200,52 @@ export class InterNetApp {
     this.render();
   }
 
+  get viewing() { return this.lightboxEl.style.display !== 'none'; }
+
   private openDrawer01Lightbox() {
     Sfx.select();
-    this.hasViewedDrawer = true;
+    this.imageIndex = 0;
     this.lightboxEl.style.display = 'flex';
     this.lightboxEl.innerHTML = `
       <div class="inet-lb-card">
         <div class="inet-lb-bar">
-          <span>drawer01.png — fyy</span>
-          <button type="button" class="inet-lb-close" data-lb-close>×</button>
+          <span>drawer01.png</span>
+          <button type="button" class="inet-lb-close" aria-label="关闭" data-lb-close>×</button>
         </div>
         <img class="inet-lb-img" src="/tok/art/scenes/drawer01.png" alt="drawer01.png" />
-        <div class="inet-lb-navi">
-          <div class="inet-lb-navi-text">
-            <div class="inet-lb-who">Navi</div>
-            <div>这是她的画吗？</div>
-            <div>作为关键道具，我会把这个收录到我的NotE中</div>
-          </div>
-          <img class="inet-lb-navi-port" src="${portraitUrl('navi_normal')}" alt="Navi" />
-        </div>
-        <button type="button" class="inet-lb-ok" data-lb-close>收进 NotE 并返回</button>
       </div>
-    `;
-    for (const b of this.lightboxEl.querySelectorAll('[data-lb-close]')) {
-      b.addEventListener('click', () => {
-        Sfx.phonePing();
-        this.lightboxEl.style.display = 'none';
-        this.archiveDrawer01();
-      });
+      <div class="tok-os-dialog">
+        <div class="tok-os-dlg-left">
+          <div class="tok-os-speaker">Navi</div>
+          <div class="tok-os-text">这是她的画吗？</div>
+          <div class="tok-os-next">SPACE ▾</div>
+        </div>
+        <div class="tok-os-portrait"><img src="${portraitUrl('navi_normal')}" alt="Navi" /></div>
+      </div>`;
+    this.lightboxEl.querySelector<HTMLElement>('.tok-os-dialog')!.hidden = store.loop.noteUnlocked;
+    this.lightboxEl.onclick = () => this.advanceImage();
+    const close = this.lightboxEl.querySelector<HTMLButtonElement>('[data-lb-close]')!;
+    close.hidden = !store.loop.noteUnlocked;
+    if (!close.hidden) close.focus();
+    document.getElementById('app')!.inert = true;
+  }
+
+  advanceImage() {
+    if (!this.viewing) return;
+    if (!store.loop.noteUnlocked && this.imageIndex++ === 0) {
+      Sfx.navi();
+      const close = this.lightboxEl.querySelector<HTMLButtonElement>('[data-lb-close]')!;
+      close.hidden = false;
+      close.focus();
+      this.lightboxEl.querySelector('.tok-os-text')!.textContent = '作为关键道具，我会把这个收录到我的NotE中';
+      return;
+    }
+    this.lightboxEl.style.display = 'none';
+    document.getElementById('app')!.inert = false;
+    this.lightboxEl.replaceChildren();
+    if (!store.loop.noteUnlocked) {
+      Sfx.phonePing();
+      this.archiveDrawer01();
     }
   }
 
@@ -257,7 +275,7 @@ export class InterNetApp {
     }
 
     this.listEl.innerHTML = `
-      <div class="inet-tg-search">InterNet · 联络节点</div>
+      <div class="inet-tg-search">InterNet</div>
       ${cards
         .map(c => {
           const msgs = store.loop.chats[c.id] ?? [];
@@ -330,6 +348,7 @@ export class InterNetApp {
         : msgs;
 
     this.threadEl.innerHTML = displayMsgs
+      .flatMap(m => m.imageUrl || m.sender === 'sys' ? [m] : m.text.split('\n').map(text => ({ ...m, text })))
       .map(m => {
         if (m.sender === 'sys') {
           return `<div class="inet-tg-sys">${escHtml(m.text)}</div>`;
@@ -343,7 +362,7 @@ export class InterNetApp {
                 m.imageUrl
                   ? `<button type="button" class="inet-img-btn" data-view-drawer>
                       <img src="${m.imageUrl}" alt="${escHtml(m.imageLabel ?? 'image')}" />
-                      <span class="inet-img-cap">${escHtml(m.imageLabel ?? '')} · 点击查看大图并收入 NotE</span>
+                      <span class="inet-img-cap">${escHtml(m.imageLabel ?? '')}</span>
                     </button>`
                   : `<div class="inet-tg-text">${escHtml(m.text)}</div>`
               }
@@ -357,18 +376,19 @@ export class InterNetApp {
       imgBtn.addEventListener('click', () => this.openDrawer01Lightbox());
     }
 
-    this.threadEl.scrollTop = this.threadEl.scrollHeight;
+    const scrollEnd = () => { this.threadEl.scrollTop = this.threadEl.scrollHeight; };
+    scrollEnd();
+    this.threadEl.querySelector('img[alt="drawer01.png"]')?.addEventListener('load', scrollEnd);
 
     // Footer contextual action bar (teaching flow + clean handoff)
     if (this.currentContact === 'fyy' && !store.loop.noteUnlocked) {
       this.footerEl.innerHTML = `
         <button type="button" class="inet-tg-act" data-inspect-drawer>
-          ${this.hasViewedDrawer ? '收进 NotE（完成查看）' : '查看 fyy 发来的 drawer01.png'}
+          drawer01.png
         </button>
       `;
       this.footerEl.querySelector('[data-inspect-drawer]')?.addEventListener('click', () => {
-        if (this.hasViewedDrawer) this.archiveDrawer01();
-        else this.openDrawer01Lightbox();
+        this.openDrawer01Lightbox();
       });
     } else if (!store.hasModule('InterTime')) {
       this.footerEl.innerHTML = `

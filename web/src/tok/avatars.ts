@@ -1,13 +1,14 @@
-// Crisp pixel-block CLI avatars, OneShot-inspired pale sky-blue low-pixel x86 icons,
-// Zelda Sheikah-eye emblem for InterTime, Telegram paper-airplane for InterNet, PowerShell >_ for Terminal,
-// and separated character headshot portrait URL resolver.
-
+// Terminal pixel avatars, desktop icons and dialogue portraits.
 export type NaviMood = 'normal' | 'happy' | 'surprised';
 
 export type PortraitId =
   | 'navi_normal'
   | 'navi_happy'
   | 'navi_sad'
+  | 'navi_angry'
+  | 'mako_crying'
+  | 'sakura_shocked'
+  | 'fyy_distant'
   | 'fyy_normal'
   | 'fyy_panic'
   | 'mako'
@@ -129,38 +130,22 @@ export function contactAvatarHtml(kind: string, size = 38): string {
   return fyyAvatarSvg(size);
 }
 
-/** Zelda Sheikah-inspired Eye Crest SVG used inside InterTime & its icon. */
-export function sheikahEyeSvg(size = 112, active = false): string {
-  const stroke = active ? '#79D4FF' : '#8BA4B8';
-  const glow = active ? '#E8FAFF' : '#B7CBD9';
-  const pupil = active ? '#38B6FF' : '#536A7D';
-  const tear = active ? '#9BE2FF' : '#7C93A6';
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 96" width="${size}" height="${Math.round(
-    (size * 96) / 120
-  )}" class="sheikah-svg${active ? ' lit' : ''}">
-    <defs>
-      <filter id="sheikahGlow" x="-40%" y="-40%" width="180%" height="180%">
-        <feGaussianBlur stdDeviation="3.5" result="b"/>
-        <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
-      </filter>
-    </defs>
-    <g ${active ? 'filter="url(#sheikahGlow)"' : ''} fill="none" stroke="${stroke}" stroke-width="4" stroke-linecap="square">
-      <!-- Three upper lashes -->
-      <path d="M60 8 L60 22" />
-      <path d="M34 15 L42 26" />
-      <path d="M86 15 L78 26" />
-      <!-- Almond eye contour -->
-      <path d="M12 46 Q60 12 108 46 Q60 78 12 46 Z" fill="${active ? 'rgba(121,212,255,0.16)' : 'rgba(139,164,184,0.08)'}" />
-      <!-- Concentric iris ring -->
-      <circle cx="60" cy="46" r="18" stroke="${glow}" stroke-width="3.2" fill="${active ? 'rgba(56,182,255,0.22)' : 'rgba(16,32,48,0.5)'}"/>
-      <!-- Glowing clickable pupil -->
-      <circle cx="60" cy="46" r="9.5" fill="${pupil}" stroke="${glow}" stroke-width="2" class="sheikah-pupil"/>
-      <circle cx="56.5" cy="42.5" r="2.8" fill="#FFFFFF" stroke="none" opacity="${active ? '0.98' : '0.45'}"/>
-      <!-- Sheikah teardrop below eye -->
-      <path d="M60 66 L60 73" stroke="${tear}" stroke-width="3"/>
-      <path d="M60 75 Q66 84 60 90 Q54 84 60 75 Z" fill="${tear}" stroke="none"/>
-    </g>
-  </svg>`;
+/** A clock iris in an interrupted orbit. The pupil is the portal's actual origin. */
+export function timeEyeSvg(size = 156, active = false): string {
+  const rim = active ? '#8bf3ff' : '#9bb4c7';
+  const fill = active ? '#2fd7fa' : '#455f74';
+  const graduations = Array.from({length: 36}, (_,i) =>
+    `<path transform="rotate(${i*10} 90 64)" d="M90 6v${i % 3 ? 3 : 7}"/>`).join('');
+  return `<svg width="${size}" height="${size*128/180}" viewBox="0 0 180 128" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <g stroke="${rim}" stroke-width="2">${graduations}
+      <path d="M5 64h170M63 26a47 47 0 0 1 54 0M63 102a47 47 0 0 0 54 0" opacity=".6"/>
+      <path d="M17 64 43 44 70 33H110L137 44 163 64 137 84 110 95H70L43 84Z" stroke-width="3" fill="#0b2138"/>
+      <circle cx="90" cy="64" r="30" fill="${fill}" fill-opacity=".32"/>
+      <circle cx="90" cy="64" r="24" stroke-dasharray="3 4"/>
+      <circle cx="90" cy="64" r="15" fill="${fill}"/>
+      <path d="m90 54 8 10-8 10-8-10z" fill="${active?'white':'#d4e1ea'}" stroke="none"/>
+      <path d="M43 64h10m74 0h10M90 15v13m0 72v13"/>
+    </g></svg>`;
 }
 
 /** Crisp OneShot-style low-pixel pale sky-blue x86 desktop icons. */
@@ -236,20 +221,13 @@ export function desktopIconSvg(
         <polygon points="12,22 15,19 12,18" fill="#478AB5"/>
       `);
     case 'intertime':
-      // Zelda Sheikah eye emblem pixel icon
+      // Clock ticks around a diamond pupil, matching the dial.
       return wrap(`
         <rect x="3" y="3" width="26" height="26" fill="#14293D"/>
-        <rect x="4" y="4" width="24" height="24" fill="#1F3E5C"/>
-        <rect x="15" y="6" width="2" height="4" fill="#9BE2FF"/>
-        <rect x="9" y="7" width="2" height="3" fill="#9BE2FF"/>
-        <rect x="21" y="7" width="2" height="3" fill="#9BE2FF"/>
-        <rect x="6" y="13" width="20" height="6" fill="#9BE2FF"/>
-        <rect x="8" y="11" width="16" height="10" fill="#9BE2FF"/>
-        <rect x="10" y="13" width="12" height="6" fill="#102235"/>
-        <rect x="13" y="12" width="6" height="8" fill="#52C4F2"/>
-        <rect x="15" y="14" width="2" height="4" fill="#EBF9FF"/>
-        <rect x="15" y="22" width="2" height="4" fill="#9BE2FF"/>
-        <rect x="14" y="24" width="4" height="2" fill="#9BE2FF"/>
+        <circle cx="16" cy="16" r="11" stroke="#7ac1ee" stroke-width="2" stroke-dasharray="1.4 2.05" fill="#1F3E5C"/>
+        <path d="M4 16 Q16 2 28 16 Q16 30 4 16 Z" fill="#9BE2FF"/>
+        <circle cx="16" cy="16" r="6" fill="#102235"/>
+        <path d="M16 12 L19 16 16 20 13 16 Z" fill="#EBF9FF"/>
       `);
     case 'note':
       // Smartphone silhouette icon

@@ -1,16 +1,17 @@
 // Desktop Overlay Widget: NotE (v0.63 — Bottom-right peeking smartphone).
 // - Collapsed: only the top edge peeks up above the taskbar at bottom-right.
 // - Expanded: slides smoothly upward into screen.
-// - Tab 1 (故事线): Preset 3-loop timeline nodes that light up dynamically + unlocked 5-digit contact codes.
+// - Tab 1 (故事线): Authored timeline nodes that light up dynamically + unlocked 5-digit contact codes.
 // - Tab 2 (道具): Collected props with Blender thumbnails; click opens interactive Three.js 3D orbit viewer;
 //   drag any item card directly into InterTime's open slot (or click '放入插槽').
 import { store, ITEM_CATALOG, PRESET_TIMELINE, type TimeItem } from '../state.ts';
 import { desktopIconSvg } from '../avatars.ts';
 import { escHtml } from '../vfs.ts';
 import { Sfx } from '../audio.ts';
-import { Prop3DViewer } from '../prop3d.ts';
+import type { Prop3DViewer } from '../prop3d.ts';
 
 export interface NotEPhoneCallbacks {
+  onReadTimeline: () => void;
   onSendItemToInterTime: (itemId: TimeItem['id']) => void;
   onDialCodeInInterTime: (code: string) => void;
 }
@@ -32,8 +33,13 @@ export class NotEPhone {
     this.render();
   }
 
+  get isOpen() { return this.expanded; }
+
   open(tab?: 'timeline' | 'items') {
-    if (tab) this.tab = tab;
+    if (tab) {
+      this.inspectingItemId = null;
+      this.tab = tab;
+    }
     this.expanded = true;
     store.note.hasUnread = false;
     this.render();
@@ -59,11 +65,14 @@ export class NotEPhone {
   }
 
   render() {
+    const inStory = this.root.parentElement!.classList.contains('reading-story');
+    this.root.classList.toggle('in-story', inStory);
     const visible = store.loop.noteUnlocked || store.hasModule('NotE');
     this.root.style.display = visible ? 'block' : 'none';
     if (!visible) return;
 
     this.root.classList.toggle('expanded', this.expanded);
+    if (this.expanded && this.tab === 'timeline' && !this.inspectingItemId) this.cb.onReadTimeline();
     const items = store.note.items.map(id => ITEM_CATALOG[id]).filter(Boolean);
     const cards = store.note.cards.filter(c => c.unlocked && c.id !== 'navi');
 
@@ -97,7 +106,7 @@ export class NotEPhone {
                             ${cards
                               .map(
                                 c => `
-                              <button type="button" class="note-code-chip" data-dial="${escHtml(c.code)}" title="点击自动拨入 InterTime">
+                              <button type="button" class="note-code-chip" data-dial="${escHtml(c.code)}" ${inStory || !store.hasModule('InterTime') ? 'disabled' : 'title="InterTime"'} >
                                 <span class="nc-name">${escHtml(c.name)}</span>
                                 <span class="nc-num">${escHtml(c.code)}</span>
                               </button>`
@@ -106,7 +115,7 @@ export class NotEPhone {
                           </div>
                         </div>
                         <div class="note-mini-section">
-                          <div class="note-mini-head">时间道具（点击 3D 检视 / 拖入 InterTime）</div>
+                          <div class="note-mini-head">时间道具</div>
                           <div class="note-prop-grid">
                             ${
                               items.length === 0
@@ -114,9 +123,9 @@ export class NotEPhone {
                                 : items
                                     .map(
                                       it => `
-                                  <div class="note-prop-card" draggable="true" data-prop-id="${it.id}">
+                                  <div class="note-prop-card" role="button" tabindex="0" draggable="${!inStory}" data-prop-id="${it.id}">
                                     <div class="note-prop-thumb">
-                                      <img src="${it.thumbUrl}" alt="${escHtml(it.name)}" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';" />
+                                      <img draggable="false" src="${it.thumbUrl}" alt="${escHtml(it.name)}" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';" />
                                       <div class="note-prop-fb">${desktopIconSvg(it.fallbackIcon, 36)}</div>
                                     </div>
                                     <div class="note-prop-name">${escHtml(it.name)}</div>
@@ -132,7 +141,7 @@ export class NotEPhone {
                     : `
                       <div class="note-phone-body timeline">
                         <div class="note-tl-list">
-                          ${PRESET_TIMELINE.map(n => {
+                          ${PRESET_TIMELINE.filter(n => store.note.unlockedNodes.includes(n.id)).map(n => {
                             const open = store.note.unlockedNodes.includes(n.id);
                             return `
                               <div class="note-tl-node${open ? ' open' : ''}">
@@ -183,6 +192,9 @@ export class NotEPhone {
     // Bind prop card click (3D inspect) & drag (drop into InterTime slot)
     for (const card of this.root.querySelectorAll<HTMLElement>('[data-prop-id]')) {
       const id = card.dataset.propId as TimeItem['id'];
+      card.addEventListener('keydown', e => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); card.click(); }
+      });
       card.addEventListener('click', () => {
         Sfx.select();
         this.inspectingItemId = id;
@@ -199,7 +211,17 @@ export class NotEPhone {
       const item = ITEM_CATALOG[this.inspectingItemId];
       const host = this.root.querySelector<HTMLElement>('[data-3d-canvas]');
       if (host && item) {
-        this.viewer = new Prop3DViewer(host, { modelUrl: item.modelUrl });
+        const thumbnail = () => {
+          const image = new Image();
+          image.src = item.thumbUrl;
+          image.alt = item.name;
+          host.replaceChildren(image);
+          this.root.querySelector('.note-3d-hint')?.replaceChildren();
+        };
+        void import('../prop3d.ts').then(({ Prop3DViewer }) => {
+          if (!host.isConnected || !this.expanded) return;
+          this.viewer = new Prop3DViewer(host, { modelUrl: item.modelUrl, onFail: thumbnail });
+        }).catch(() => { if (host.isConnected) thumbnail(); });
       }
       this.root.querySelector('[data-3d-back]')?.addEventListener('click', () => {
         Sfx.select();
@@ -230,7 +252,7 @@ export class NotEPhone {
           <div>${escHtml(item.desc)}</div>
         </div>
         ${
-          store.hasModule('InterTime')
+          store.hasModule('InterTime') && !this.root.classList.contains('in-story')
             ? `<button type="button" class="note-3d-send" data-3d-insert>放入 InterTime 道具槽</button>`
             : ''
         }

@@ -1,12 +1,12 @@
 // Interactive 3D GLB prop inspector for the NotE phone (powered by Three.js).
-// Supports smooth pointer drag orbit rotation, pinch/wheel zoom, gentle auto-turntable when idle,
+// Supports smooth pointer drag orbit rotation, wheel zoom, gentle auto-turntable when idle,
 // and clean WebGL disposal when closing the inspection modal.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 export interface Prop3DViewerOptions {
   modelUrl: string;
-  accentHex?: string;
+  onFail: () => void;
 }
 
 export class Prop3DViewer {
@@ -68,7 +68,7 @@ export class Prop3DViewer {
     // Subtle pedestal wireframe ring so depth & rotation read immediately
     const ringGeo = new THREE.RingGeometry(0.68, 0.71, 48);
     const ringMat = new THREE.MeshBasicMaterial({
-      color: opts.accentHex ? new THREE.Color(opts.accentHex) : 0x7ebce6,
+      color: 0x7ebce6,
       transparent: true,
       opacity: 0.32,
       side: THREE.DoubleSide,
@@ -79,7 +79,7 @@ export class Prop3DViewer {
     this.scene.add(ring);
 
     this.bindControls();
-    this.loadModel(opts.modelUrl);
+    this.loadModel(opts);
 
     this.resizeObserver = new ResizeObserver(() => {
       if (this.disposed) return;
@@ -87,19 +87,31 @@ export class Prop3DViewer {
       const ch = Math.max(120, container.clientHeight);
       this.camera.aspect = cw / ch;
       this.camera.updateProjectionMatrix();
-      this.renderer.setSize(cw, ch);
+      this.renderer.setSize(cw, ch, false);
     });
     this.resizeObserver.observe(container);
 
     this.animate();
   }
 
-  private loadModel(url: string) {
+  private release(group: THREE.Object3D) {
+    group.traverse(o => {
+      if (!(o instanceof THREE.Mesh)) return;
+      o.geometry.dispose();
+      const materials: THREE.Material[] = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of materials) {
+        for (const texture of Object.values(m)) if (texture instanceof THREE.Texture) texture.dispose();
+        m.dispose();
+      }
+    });
+  }
+
+  private loadModel({ modelUrl: url, onFail }: Prop3DViewerOptions) {
     const loader = new GLTFLoader();
     loader.load(
       url,
       gltf => {
-        if (this.disposed) return;
+        if (this.disposed) return this.release(gltf.scene);
         const obj = gltf.scene;
         // Center and normalize bounding box to ~1.25 units
         const box = new THREE.Box3().setFromObject(obj);
@@ -116,12 +128,8 @@ export class Prop3DViewer {
       undefined,
       () => {
         if (this.disposed) return;
-        // Graceful faceted fallback crystal if model fails to fetch
-        const fallback = new THREE.Mesh(
-          new THREE.OctahedronGeometry(0.55, 0),
-          new THREE.MeshStandardMaterial({ color: 0x8dc8ef, roughness: 0.35, metalness: 0.25 })
-        );
-        this.pivot.add(fallback);
+        this.dispose();
+        onFail();
       }
     );
   }
@@ -182,7 +190,9 @@ export class Prop3DViewer {
   };
 
   dispose() {
+    if (this.disposed) return;
     this.disposed = true;
+    this.release(this.scene);
     cancelAnimationFrame(this.rafId);
     this.resizeObserver.disconnect();
     this.renderer.dispose();

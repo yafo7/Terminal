@@ -1,5 +1,5 @@
 // Pale Sky-Blue OneShot-WM Inspired x86 Desktop Shell (v0.65).
-// Icons: 我的电脑, 回收站, InterNet (paper airplane), Terminal (PowerShell >_), InterTime (Sheikah eye).
+// Icons: 我的电脑, 回收站, InterNet (paper airplane), Terminal (PowerShell >_), InterTime (time dial).
 // Bottom-Right: Peeking NotE smartphone widget.
 // Story scenes launch in true fullscreen (cannot exit mid-story).
 // Desktop Navi dialogue strictly displays author-written sentences one by one (Space to advance).
@@ -75,6 +75,7 @@ class SkyWindow {
     this.el.appendChild(this.body);
 
     this.el.addEventListener('pointerdown', () => this.onFocus(spec.id));
+    addEventListener('resize', () => this.fit());
     titleBar.querySelector('[data-act="min"]')?.addEventListener('click', e => {
       e.stopPropagation();
       this.onMinimize(spec.id);
@@ -111,6 +112,17 @@ class SkyWindow {
     });
   }
 
+  fit() {
+    if (!this.open || this.minimized || this.maximized) return;
+    const w = Math.min(this.savedRect.w, innerWidth);
+    const h = Math.min(this.savedRect.h, innerHeight - 38);
+    Object.assign(this.el.style, {
+      width: w + 'px', height: h + 'px',
+      left: Math.max(0, Math.min(this.savedRect.x, innerWidth - w)) + 'px',
+      top: Math.max(0, Math.min(this.savedRect.y, innerHeight - h - 38)) + 'px',
+    });
+  }
+
   toggleMaximize() {
     Sfx.select();
     this.maximized = !this.maximized;
@@ -124,7 +136,7 @@ class SkyWindow {
       this.el.style.left = `${this.savedRect.x}px`;
       this.el.style.top = `${this.savedRect.y}px`;
       this.el.style.width = `${this.savedRect.w}px`;
-      this.el.style.height = `${this.savedRect.h}px`;
+      this.fit();
     }
   }
 }
@@ -251,12 +263,14 @@ export class DesktopShell {
     this.clockEl.className = 'x86-tray-clock';
     tray.appendChild(this.clockEl);
 
+    const x = Math.max(112, Math.round((innerWidth - 720) / 2));
+    const y = Math.max(16, Math.round((innerHeight - 596) / 2));
     const specs: WinSpec[] = [
       { id: 'computer', title: '我的电脑 — c:\\User', icon: 'computer', x: 112, y: 28, w: 600, h: 420 },
       { id: 'recycle', title: '回收站', icon: 'recycle', x: 148, y: 52, w: 480, h: 320 },
-      { id: 'terminal', title: 'Terminal', icon: 'terminal', x: 120, y: 44, w: 670, h: 440, themeClass: 'theme-term' },
-      { id: 'internet', title: 'InterNet', icon: 'internet', x: 122, y: 26, w: 650, h: 486, themeClass: 'theme-inet' },
-      { id: 'intertime', title: 'InterTime', icon: 'intertime', x: 240, y: 36, w: 460, h: 520, themeClass: 'theme-itime' },
+      { id: 'terminal', title: 'Terminal', icon: 'terminal', x: x + 20, y: y + 18, w: 736, h: 484, themeClass: 'theme-term' },
+      { id: 'internet', title: 'InterNet', icon: 'internet', x, y, w: 720, h: 540, themeClass: 'theme-inet' },
+      { id: 'intertime', title: 'InterTime', icon: 'intertime', x: Math.min(x+130, Math.max(0, innerWidth - 806)), y, w: 460, h: 536, themeClass: 'theme-itime' },
     ];
 
     for (const s of specs) {
@@ -284,17 +298,15 @@ export class DesktopShell {
         this.cb.onNaviEasterEgg();
       },
       onUnlockNotEWithDrawer01: () => {
-        this.notePhone.open('items');
+        this.notePhone.close();
         this.showNaviLines([
           '不知道她是怎么联系到我们的',
           '现在拥有了fyy的联系方式与 相关物品',
           '安装并使用InterTime，我们可以去看看到底发生了。',
-          '输入Install InterTime以下载',
         ]);
       },
       onOpenTerminalForInterTime: () => {
         this.openWindow('terminal');
-        this.terminal.appendHtml(`<div class="t-line t-navi">  输入Install InterTime以下载</div>`);
         this.terminal.focus();
       },
       onOpenInterTime: () => {
@@ -312,14 +324,16 @@ export class DesktopShell {
     });
 
     this.notePhone = new NotEPhone(this.root, {
+      onReadTimeline: () => this.sceneEngine?.onReadTimeline(),
       onSendItemToInterTime: (itemId: TimeItem['id']) => {
-        if (store.hasModule('InterTime')) {
+        if (!this.sceneEngine.active && store.hasModule('InterTime')) {
           this.openWindow('intertime');
           this.interTimeApp.insertItem(itemId);
+          if (innerWidth < 806) this.notePhone.close();
         }
       },
       onDialCodeInInterTime: (code: string) => {
-        if (store.hasModule('InterTime')) {
+        if (!this.sceneEngine.active && store.hasModule('InterTime')) {
           this.openWindow('intertime');
           this.interTimeApp.setCode(code);
         }
@@ -328,11 +342,15 @@ export class DesktopShell {
 
     this.sceneEngine = new SceneEngine(this.root, {
       onWhiteoutReplayEyEball: arc => {
+        this.interTimeApp.clearSlot();
         this.hide();
         this.cb.onWhiteoutReplay(arc);
       },
-      onToggleNotE: () => {
-        this.notePhone.toggle();
+      isReadingNote: () => this.notePhone.isOpen,
+      closeNotE: () => this.notePhone.close(),
+      onToggleNotE: timeline => {
+        if (timeline && !this.notePhone.isOpen) this.notePhone.open('timeline');
+        else this.notePhone.toggle();
       },
     });
 
@@ -378,6 +396,9 @@ export class DesktopShell {
     this.renderTaskbar();
     this.renderStartMenu();
     this.notePhone.render();
+    this.interNetApp.render();
+    this.interTimeApp.render();
+    for (const w of this.wins.values()) w.fit();
   }
 
   hide() {
@@ -453,20 +474,23 @@ export class DesktopShell {
   }
 
   openWindow(id: DesktopAppId) {
-    if (!this.isAppAvailable(id)) return;
+    if (this.sceneEngine?.active || !this.isAppAvailable(id)) return;
     const w = this.wins.get(id)!;
     const wasClosed = !w.open || w.minimized;
     if (wasClosed) Sfx.winOpen();
     w.open = true;
     w.minimized = false;
     w.el.style.display = 'flex';
+    w.fit();
     this.focusWindow(id);
     this.renderTaskbar();
 
     if (id === 'internet' && wasClosed) {
+      if (!store.loop.noteUnlocked) this.hideNaviCue();
+      this.interNetApp.render();
       this.interNetApp.playSplash();
     }
-    if (id === 'intertime' && !this.shownInterTimeIntro && store.loop.completedArcs.length === 0) {
+    if (id === 'intertime' && !new URLSearchParams(location.search).has('preview') && !this.shownInterTimeIntro && store.loop.completedArcs.length === 0) {
       this.shownInterTimeIntro = true;
       this.showNaviLines([
         '这是InterTime，穿梭时间的机器',
@@ -479,6 +503,10 @@ export class DesktopShell {
       ]);
     }
     if (id === 'terminal') {
+      if (store.loop.noteUnlocked && !store.hasModule('InterTime')) {
+        this.hideNaviCue();
+        this.terminal.guideInterTime();
+      }
       setTimeout(() => this.terminal.focus(), 10);
     }
   }
@@ -537,10 +565,13 @@ export class DesktopShell {
 
     for (const btn of this.iconsEl.querySelectorAll<HTMLElement>('[data-open]')) {
       const id = btn.dataset.open as DesktopAppId;
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', event => {
         Sfx.select();
         this.selectedIcon = id;
-        this.renderIcons();
+        for (const candidate of this.iconsEl.querySelectorAll('button')) {
+          candidate.classList.toggle('selected', candidate === btn);
+        }
+        if (event.detail === 0) this.openWindow(id);
       });
       btn.addEventListener('dblclick', () => {
         this.openWindow(id);

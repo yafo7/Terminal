@@ -1,334 +1,390 @@
-// Fullscreen Interactive 2D Click-Scene Stage (v0.65).
-// Rules per author v0.65:
-// - True fullscreen (100vw x 100vh), NO desktop window chrome, CANNOT exit mid-story.
-// - Story dialogue is NON-STREAMING: each single sentence appears immediately in full.
-// - Press SPACE (or click dialogue box) to advance to the next sentence.
-import { store, type ArcId } from './state.ts';
-import { STORY_ARCS, type ArcDef, type DialogLine, type HotspotDef, type SceneDef } from './story-data.ts';
-import { portraitUrl, type PortraitId } from './avatars.ts';
-import { escHtml } from './vfs.ts';
+import { store, ITEM_CATALOG, type ArcId } from './state.ts';
+import { STORY_ARCS, type ArcDef, type Cue, type Frame, type HotspotDef, type SceneDef } from './story-data.ts';
+import { portraitUrl } from './avatars.ts';
 import { Sfx, wakeAudio } from './audio.ts';
-
+import { SceneLight } from './scene-light.ts';
 export interface SceneEngineCallbacks {
   onWhiteoutReplayEyEball: (arc: ArcDef) => void;
-  onToggleNotE: () => void;
+  onToggleNotE: (timeline: boolean) => void;
+  closeNotE: () => void;
+  isReadingNote: () => boolean;
 }
 
+import { CastLayer, PEOPLE, STAGING, actorUrl, frameUrl, type Actor } from './staging.ts';
+
 export class SceneEngine {
-  readonly root: HTMLDivElement;
-  private bgImg: HTMLImageElement;
-  private snowCanvas: HTMLCanvasElement;
-  private snowCtx: CanvasRenderingContext2D;
-  private hotspotsLayer: HTMLDivElement;
-  private dialogBox: HTMLDivElement;
-  private speakerEl: HTMLDivElement;
-  private textEl: HTMLDivElement;
-  private choicesEl: HTMLDivElement;
-  private portraitEl: HTMLDivElement;
-  private nextHintEl: HTMLDivElement;
-  private whiteoutEl: HTMLDivElement;
+  readonly root = document.createElement('div');
+  private readonly cb: SceneEngineCallbacks;
+  private readonly stage: HTMLElement;
+  private readonly hotspots: HTMLElement;
+  private readonly dialog: HTMLElement;
+  private readonly choices: HTMLElement;
+  private readonly cut: HTMLButtonElement;
+  private readonly light: SceneLight;
+  private readonly note: HTMLButtonElement;
+  private readonly flash: HTMLElement;
+  private readonly flags = new Set<string>();
+  private readonly visited = new Set<string>();
+  private readonly cast: CastLayer;
+  private readonly hint: HTMLElement;
+  private readonly fast = new URLSearchParams(location.search).has('fast');
+  private arc: ArcDef | null = null;
+  private cue?: Cue;
+  private timer = 0;
+  private queue: Cue[] = [];
+  private after?: () => void;
+  private frame?: Frame;
+  private noteRead = false;
+  private pinned: HTMLImageElement[] = [];
 
-  private activeArc: ArcDef | null = null;
-  private currentScene: SceneDef | null = null;
-  private sceneFlags = new Set<string>();
-  private inspectedIds = new Set<string>();
-  private queue: DialogLine[] = [];
-  private activeLine: DialogLine | null = null;
-  private snowRaf = 0;
-  private erosionLevel = 0;
-  private fastMode = new URLSearchParams(location.search).has('fast');
-  private pendingAfterQueue: (() => void) | null = null;
-
-  constructor(parent: HTMLElement, private cb: SceneEngineCallbacks) {
-    // True fullscreen overlay — no window frame, no exit button!
-    this.root = document.createElement('div');
+  constructor(parent: HTMLElement, cb: SceneEngineCallbacks) {
+    this.cb = cb;
     this.root.className = 'tok-scene-fullscreen';
-    this.root.style.display = 'none';
-    parent.appendChild(this.root);
-
-    this.bgImg = document.createElement('img');
-    this.bgImg.className = 'tok-scene-bg';
-    this.bgImg.alt = '';
-    this.bgImg.draggable = false;
-    this.root.appendChild(this.bgImg);
-
-    this.snowCanvas = document.createElement('canvas');
-    this.snowCanvas.className = 'tok-scene-snow';
-    this.snowCanvas.width = 480;
-    this.snowCanvas.height = 270;
-    this.snowCtx = this.snowCanvas.getContext('2d')!;
-    this.root.appendChild(this.snowCanvas);
-
-    // Minimal floating NotE access button in top-right (needed for Sakura Act 3 NotE check); NO exit button!
-    const noteToggle = document.createElement('button');
-    noteToggle.type = 'button';
-    noteToggle.className = 'tok-fs-note-btn';
-    noteToggle.textContent = 'NotE';
-    noteToggle.addEventListener('click', () => {
-      Sfx.select();
-      this.cb.onToggleNotE();
-    });
-    this.root.appendChild(noteToggle);
-
-    this.hotspotsLayer = document.createElement('div');
-    this.hotspotsLayer.className = 'tok-hotspots-layer';
-    this.root.appendChild(this.hotspotsLayer);
-
-    // OneShot-style Bottom Dialogue Box with RIGHT-side character portrait (instant line, Space to advance)
-    this.dialogBox = document.createElement('div');
-    this.dialogBox.className = 'tok-os-dialog';
-    this.dialogBox.innerHTML = `
-      <div class="tok-os-dlg-left">
-        <div class="tok-os-speaker"></div>
-        <div class="tok-os-text"></div>
-        <div class="tok-os-choices"></div>
-        <div class="tok-os-next">SPACE ▾</div>
+    this.root.hidden = true;
+    this.root.innerHTML = `
+      <div class="seven-stage">
+        <div class="seven-film"></div>
+        <canvas class="tok-scene-snow" width="640" height="360"></canvas>
+        <div class="stage-cast"></div>
+        <div class="tok-hotspots-layer"></div>
       </div>
-      <div class="tok-os-portrait"></div>
-    `;
-    this.root.appendChild(this.dialogBox);
-
-    this.speakerEl = this.dialogBox.querySelector('.tok-os-speaker')!;
-    this.textEl = this.dialogBox.querySelector('.tok-os-text')!;
-    this.choicesEl = this.dialogBox.querySelector('.tok-os-choices')!;
-    this.portraitEl = this.dialogBox.querySelector('.tok-os-portrait')!;
-    this.nextHintEl = this.dialogBox.querySelector('.tok-os-next')!;
-
-    this.dialogBox.addEventListener('click', e => {
-      if ((e.target as HTMLElement).closest('.tok-os-choice-btn')) return;
-      wakeAudio();
-      this.advanceDialogue();
-    });
-
-    this.whiteoutEl = document.createElement('div');
-    this.whiteoutEl.className = 'tok-scene-whiteout';
-    this.root.appendChild(this.whiteoutEl);
+      <div class="stage-hint" hidden aria-hidden="true"></div>
+      <button class="seven-cut" hidden aria-label="继续"></button>
+      <div class="tok-os-dialog" hidden aria-live="polite">
+        <div class="tok-os-dlg-left">
+          <div class="tok-os-speaker"></div>
+          <div class="tok-os-text"></div>
+          <div class="tok-os-choices"></div>
+          <div class="tok-os-next">SPACE ▾</div>
+        </div>
+        <div class="tok-os-portrait"></div>
+      </div>
+      <div class="seven-gift" hidden></div>
+      <button type="button" class="tok-fs-note-btn">NotE</button>
+      <div class="tok-scene-whiteout"></div>`;
+    parent.append(this.root);
+    this.stage = this.root.querySelector('.seven-stage')!;
+    this.hotspots = this.root.querySelector('.tok-hotspots-layer')!;
+    this.cast = new CastLayer(this.root.querySelector('.stage-cast')!);
+    this.hint = this.root.querySelector('.stage-hint')!;
+    this.light = new SceneLight(this.root.querySelector('canvas')!);
+    this.dialog = this.root.querySelector('.tok-os-dialog')!;
+    this.choices = this.root.querySelector('.tok-os-choices')!;
+    this.note = this.root.querySelector('.tok-fs-note-btn')!;
+    this.flash = this.root.querySelector('.tok-scene-whiteout')!;
+    this.cut = this.root.querySelector('.seven-cut')!;
+    this.note.onclick = () => { Sfx.select(); this.cb.onToggleNotE(this.note.classList.contains('calling')); };
+    this.dialog.onclick = e => {
+      if (!(e.target as Element).closest('button')) this.advance();
+    };
+    this.cut.onclick = () => this.advance();
   }
 
-  get active(): boolean {
-    return this.root.style.display !== 'none';
-  }
+  get active() { return this.arc !== null; }
 
-  handleKeyDown(e: KeyboardEvent): boolean {
-    if (!this.active) return false;
-    // Story dialogue advances strictly on Space (no Escape exit allowed!)
+  handleKeyDown(e: KeyboardEvent) {
+    if (this.cb.isReadingNote()) return;
     if (e.code === 'Space' || e.key === ' ') {
-      if (this.activeLine && !this.activeLine.choices?.length) {
-        e.preventDefault();
-        this.advanceDialogue();
-        return true;
-      }
-    }
-    return true;
-  }
-
-  startArc(arcId: ArcId) {
-    const arc = STORY_ARCS[arcId];
-    if (!arc) return;
-    this.activeArc = arc;
-    this.sceneFlags.clear();
-    this.inspectedIds.clear();
-    this.root.style.display = 'block';
-    this.whiteoutEl.classList.remove('active');
-    this.startSnowLoop();
-    this.enterScene(arc.startSceneId);
-  }
-
-  private enterScene(sceneId: string) {
-    if (!this.activeArc) return;
-    const sc = this.activeArc.scenes[sceneId];
-    if (!sc) return;
-    this.currentScene = sc;
-    this.erosionLevel = sc.erosionLevel ?? 0;
-
-    this.bgImg.src = sc.bg.startsWith('..') ? `/tok/art/${sc.bg.slice(3)}` : `/tok/art/scenes/${sc.bg}`;
-
-    this.hotspotsLayer.innerHTML = '';
-    this.dialogBox.style.display = 'none';
-
-    const afterIntro = () => {
-      if (sc.endOutcome === 'whiteout') {
-        void this.playWhiteoutAndFinish();
-        return;
-      }
-      if (sc.autoNextSceneId) {
-        this.enterScene(sc.autoNextSceneId);
-        return;
-      }
-      this.renderHotspots(sc);
-    };
-
-    if (sc.introLines && sc.introLines.length > 0) {
-      this.playLines(sc.introLines, afterIntro);
-    } else {
-      afterIntro();
+      if (!this.cue || this.choices.childElementCount) return;
+      e.preventDefault();
+      if (!e.repeat) this.advance();
     }
   }
 
-  private renderHotspots(sc: SceneDef) {
-    this.hotspotsLayer.innerHTML = '';
-    const list = sc.hotspots ?? [];
-    for (const hs of list) {
-      if (hs.requireFlag && !this.sceneFlags.has(hs.requireFlag)) continue;
-      if (hs.hideIfFlag && this.sceneFlags.has(hs.hideIfFlag)) continue;
-
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      const done = this.inspectedIds.has(`${sc.id}:${hs.id}`);
-      btn.className = `tok-hs-pin ${hs.kind ?? 'inspect'}${done ? ' visited' : ''}`;
-      btn.style.left = `${hs.x}%`;
-      btn.style.top = `${hs.y}%`;
-      btn.innerHTML = `<span class="tok-hs-dot"></span><span class="tok-hs-tag">${escHtml(hs.label)}</span>`;
-      btn.addEventListener('click', () => {
-        wakeAudio();
-        Sfx.select();
-        this.inspectedIds.add(`${sc.id}:${hs.id}`);
-        this.handleHotspotClick(sc, hs);
-      });
-      this.hotspotsLayer.appendChild(btn);
+  // Only the timeline tab satisfies the script cue "玩家翻阅". No inferred answer.
+  onReadTimeline() {
+    if (this.cue && 'checkNote' in this.cue && this.cue.checkNote) {
+      this.noteRead = true;
+      this.renderChoices();
     }
   }
 
-  private handleHotspotClick(sc: SceneDef, hs: HotspotDef) {
-    const condHit = hs.linesWhenFlag && this.sceneFlags.has(hs.linesWhenFlag.flag);
-    const lines = condHit ? hs.linesWhenFlag!.lines : hs.lines;
-    const nextSc = condHit && hs.linesWhenFlag!.nextSceneId ? hs.linesWhenFlag!.nextSceneId : hs.nextSceneId;
+  startArc(id: ArcId, preview?: 'room' | 'cafe' | 'bar') {
+    if (this.active) return;
+    this.arc = STORY_ARCS[id];
+    this.flags.clear();
+    this.visited.clear();
+    this.frame = undefined;
+    this.note.disabled = false;
+    this.note.hidden = !store.loop.noteUnlocked;
+    this.noteRead = false;
+    this.root.hidden = false;
+    this.root.parentElement!.classList.add('reading-story');
+    const place = store.transient && id === 'loop1_fyy' ? preview : undefined;
+    const start = place === 'cafe' ? 'fyy_m3_cafe' : place === 'bar' ? 'fyy_m3_bar' : this.arc.startSceneId;
+    this.enter(this.arc.scenes[start], place === 'room');
+  }
 
-    const finish = () => {
-      const outcome = hs.endOutcome ?? (hs.kind === 'key' && !nextSc ? sc.endOutcome : undefined);
-      if (outcome === 'whiteout') {
-        void this.playWhiteoutAndFinish();
-        return;
-      }
-      if (nextSc) {
-        this.enterScene(nextSc);
-      } else {
-        this.renderHotspots(sc);
+  private enter(scene: SceneDef, skipOpening = false) {
+    const first = !this.visited.has(scene.id);
+    this.visited.add(scene.id);
+    this.root.dataset.scene = scene.id;
+    this.clearTargets();
+    this.dialog.hidden = this.cut.hidden = true;
+    const opening = first && !skipOpening ? scene.introLines ?? [] : [];
+    const initial = opening[0];
+    const next = scene.autoNextSceneId && this.arc?.scenes[scene.autoNextSceneId];
+    const assets = new Set<string>();
+    const preload = (id?: Frame) => { if (id && id !== 'black') assets.add(frameUrl(id)); };
+    const preloadCues = (lines: Cue[]) => {
+      for (const c of lines) {
+        preload('shot' in c ? c.shot : c.frame);
+        if (c.cast) for (const p of STAGING[c.cast]) assets.add(actorUrl(p.id));
+        if ('detail' in c && c.detail) assets.add('/tok/art/seven/' + c.detail + '.png');
+        if ('choices' in c) for (const choice of c.choices ?? []) preloadCues(choice.reply);
       }
     };
-
-    if (lines.length === 0) {
-      finish();
-      return;
+    this.showFrame(initial && ('shot' in initial ? initial.shot : initial.frame) || scene.bg);
+    this.cast.show(scene.cast ?? 'empty');
+    preload(scene.bg);
+    preloadCues(opening);
+    for (const h of scene.hotspots ?? []) {
+      preloadCues(h.lines);
+      if (h.linesWhenFlag) preloadCues(h.linesWhenFlag.lines);
+      if (h.nextSceneId) preload(this.arc?.scenes[h.nextSceneId]?.bg);
+      if (h.linesWhenFlag?.nextSceneId) preload(this.arc?.scenes[h.linesWhenFlag.nextSceneId]?.bg);
     }
-
-    this.hotspotsLayer.innerHTML = '';
-    this.playLines(lines, finish);
+    if (next) preload(next.bg);
+    this.pinned = Array.from(assets, src => {
+      const img = new Image();
+      img.src = src;
+      return img;
+    });
+    const begin = () => this.play(opening, () => {
+      if (scene.endOutcome === 'whiteout') this.finish();
+      else if (next) this.enter(next);
+      else this.explore(scene);
+    });
+    if (opening.length && scene.talkTo?.length) {
+      for (const id of scene.talkTo) this.addTarget('hs_talk_' + id, PEOPLE[id], 'talk', begin, id);
+    } else begin();
   }
 
-  private playLines(lines: DialogLine[], onDone: () => void) {
+  private showFrame(id: Frame) {
+    if (this.frame === id) return;
+    this.frame = id;
+    const film = this.stage.querySelector('.seven-film')!;
+    this.root.dataset.frame = id;
+    this.light.show(id);
+    if (id === 'black') { film.replaceChildren(); return; }
+    const img = document.createElement('img');
+    img.alt = '';
+    img.draggable = false;
+    img.src = frameUrl(id);
+    const reveal = () => {
+      if (this.frame !== id || !this.active) return;
+      film.replaceChildren(img);
+    };
+    if (img.complete) reveal();
+    else img.onload = reveal;
+  }
+
+  private clearTargets() {
+    this.hint.hidden = true;
+    this.hotspots.replaceChildren();
+    this.cast.clearTargets();
+  }
+
+  private addTarget(id: string, label: string, kind: HotspotDef['kind'], run: () => void, actor?: Actor) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.hit = id;
+    button.className = 'tok-hs-pin';
+    button.setAttribute('aria-label', label);
+    const hint = this.hint;
+    const show = (x: number, y: number) => {
+      if (this.cb.isReadingNote()) return;
+      if (hint.hidden || hint.textContent !== label) {
+        hint.dataset.kind = kind ?? 'inspect';
+        hint.textContent = label;
+        hint.hidden = false;
+      }
+      hint.style.left = Math.max(8, Math.min(x + 15, innerWidth - hint.offsetWidth - 8)) + 'px';
+      hint.style.top = (y > 56 ? y - 45 : y + 20) + 'px';
+    };
+    button.onpointermove = e => { if (e.pointerType !== 'touch') show(e.clientX, e.clientY); };
+    button.onfocus = () => {
+      const box = button.getBoundingClientRect();
+      show(box.left + box.width / 2, box.top + box.height / 2);
+    };
+    button.onpointerleave = button.onblur = () => { hint.hidden = true; };
+    button.onclick = () => {
+      if (this.cb.isReadingNote()) return;
+      wakeAudio();
+      Sfx.select();
+      this.clearTargets();
+      run();
+    };
+    if (actor) this.cast.target(actor, button);
+    else this.hotspots.append(button);
+    return button;
+  }
+
+  private explore(scene: SceneDef) {
+    this.clearTargets();
+    for (const h of scene.hotspots ?? []) {
+      if (h.requireFlag && !this.flags.has(h.requireFlag)) continue;
+      if (h.hideIfFlag && this.flags.has(h.hideIfFlag)) continue;
+      const button = this.addTarget(h.id, h.label, h.kind, () => this.inspect(h, scene), h.actor);
+      if (h.actor && !h.size) continue;
+      button.classList.remove('person');
+      const [width, height] = h.size ?? [16, 24];
+      Object.assign(button.style, { left: h.x + '%', top: h.y + '%', width: width + '%', height: height + '%' });
+    }
+  }
+
+  private inspect(h: HotspotDef, scene: SceneDef) {
+    const alt = h.linesWhenFlag && this.flags.has(h.linesWhenFlag.flag) ? h.linesWhenFlag : undefined;
+    const next = alt?.nextSceneId ?? h.nextSceneId;
+    const actions = alt?.lines ?? h.lines;
+    this.play(actions, () => {
+      if (h.endOutcome === 'whiteout') this.finish();
+      else if (next) this.enter(this.arc!.scenes[next]);
+      else {
+        if (actions.some(c => 'shot' in c && c.temporary)) {
+          this.cast.show(scene.cast ?? 'empty');
+          this.light.show(scene.bg);
+        }
+        this.explore(scene);
+      }
+    });
+  }
+
+  private play(lines: Cue[], done: () => void) {
     this.queue = [...lines];
-    this.pendingAfterQueue = onDone;
-    this.dialogBox.style.display = 'flex';
-    this.showNextLine();
+    this.after = done;
+    this.next();
   }
 
-  /** Instant non-streaming single sentence presentation. Press Space for next sentence. */
-  private showNextLine() {
-    if (this.queue.length === 0) {
-      this.activeLine = null;
-      this.dialogBox.style.display = 'none';
-      const cb = this.pendingAfterQueue;
-      this.pendingAfterQueue = null;
-      cb?.();
+  private advance() {
+    if (!this.cue || this.cb.isReadingNote()) return;
+    if ('choices' in this.cue && this.cue.choices?.length) return;
+    wakeAudio();
+    Sfx.select();
+    this.next();
+  }
+
+  private next() {
+    clearTimeout(this.timer);
+    const c = this.cue = this.queue.shift();
+    const gift = this.root.querySelector<HTMLElement>('.seven-gift')!;
+    this.dialog.hidden = this.cut.hidden = gift.hidden = true;
+    this.cast.speaker();
+    this.note.classList.remove('calling');
+    this.choices.replaceChildren();
+    if (!c) {
+      const done = this.after;
+      this.after = undefined;
+      done?.();
       return;
     }
-
-    const line = this.queue.shift()!;
-    this.activeLine = line;
-    this.applyLineSideEffects(line);
-
-    this.speakerEl.textContent = line.speaker;
-    this.speakerEl.style.display = line.speaker ? 'block' : 'none';
-    this.textEl.textContent = line.text;
-    this.choicesEl.innerHTML = '';
-    this.nextHintEl.style.display = line.choices?.length ? 'none' : 'block';
-
-    if (line.portrait) {
-      this.portraitEl.style.display = 'flex';
-      this.portraitEl.innerHTML = `<img src="${portraitUrl(line.portrait as PortraitId)}" alt="${escHtml(line.speaker)}" draggable="false" />`;
-    } else {
-      this.portraitEl.style.display = 'none';
-      this.portraitEl.innerHTML = '';
-    }
-
-    if (line.choices && line.choices.length > 0) {
-      this.choicesEl.innerHTML = line.choices
-        .map(
-          (c, i) =>
-            `<button type="button" class="tok-os-choice-btn" data-ci="${i}">▸ ${escHtml(c.label)}</button>`
-        )
-        .join('');
-      for (const btn of this.choicesEl.querySelectorAll<HTMLElement>('[data-ci]')) {
-        btn.addEventListener('click', () => {
-          Sfx.confirm();
-          const chosen = line.choices![parseInt(btn.dataset.ci!, 10)];
-          if (chosen.setFlag) this.sceneFlags.add(chosen.setFlag);
-          this.queue = [...chosen.reply, ...this.queue];
-          this.showNextLine();
-        });
+    if (c.cast) this.cast.show(c.cast);
+    if (c.setFlag) this.flags.add(c.setFlag);
+    if (c.grantItem) store.ensureItem(c.grantItem);
+    if (c.grantCard) store.ensureCard(c.grantCard);
+    if (c.sfx && c.sfx !== 'none') Sfx[c.sfx === 'phone' ? 'phonePing' : c.sfx]();
+    if (c.grantItem || c.grantCard) {
+      const item = c.grantItem && ITEM_CATALOG[c.grantItem];
+      gift.hidden = false;
+      gift.replaceChildren();
+      if (item) {
+        const icon = new Image();
+        icon.src = item.thumbUrl;
+        icon.alt = '';
+        gift.append(icon);
       }
+      gift.append([item ? item.name : c.grantCard!.name, c.grantCard?.code].filter(Boolean).join('  ·  '));
+    }
+    if ('shot' in c) {
+      this.showFrame(c.shot);
+      if (c.cast === 'washing') this.light.show(c.shot, true);
+      this.cut.hidden = false;
+      this.cut.classList.toggle('timed', !!c.holdMs);
+      this.cut.replaceChildren();
+      if (c.detail) {
+        const detail = new Image();
+        detail.className = 'seven-detail';
+        detail.alt = '';
+        detail.draggable = false;
+        detail.src = '/tok/art/seven/' + c.detail + '.png';
+        this.cut.append(detail);
+      }
+      if (c.cards) this.cards(c.cards === 'pair');
+      if (c.holdMs) {
+        const resume = () => {
+          if (this.cb.isReadingNote()) this.timer = window.setTimeout(resume, 150);
+          else this.next();
+        };
+        this.timer = window.setTimeout(resume, this.fast ? 40 : c.holdMs);
+      }
+      return;
+    }
+    if (c.frame) this.showFrame(c.frame);
+    this.cast.speaker(c.speaker);
+    this.dialog.hidden = false;
+    this.dialog.querySelector('.tok-os-speaker')!.textContent = c.speaker;
+    this.dialog.querySelector('.tok-os-text')!.textContent = c.text;
+    const face = this.dialog.querySelector<HTMLElement>('.tok-os-portrait')!;
+    face.hidden = !c.portrait;
+    if (c.portrait && face.dataset.face !== c.portrait) {
+      const image = new Image();
+      image.src = portraitUrl(c.portrait);
+      image.alt = c.speaker;
+      face.replaceChildren(image);
+      face.dataset.face = c.portrait;
+    }
+    this.renderChoices();
+  }
+
+  private renderChoices() {
+    const c = this.cue;
+    if (!c || !('text' in c)) return;
+    this.choices.replaceChildren();
+    this.dialog.querySelector<HTMLElement>('.tok-os-next')!.hidden = !!c.choices;
+    const waiting = !!c.checkNote && !this.noteRead;
+    this.note.classList.toggle('calling', waiting);
+    if (waiting) return;
+    for (const option of c.choices ?? []) {
+      const b = document.createElement('button');
+      b.className = 'tok-os-choice-btn';
+      b.textContent = option.label;
+      b.onclick = e => {
+        e.stopPropagation();
+        Sfx.confirm();
+        this.cb.closeNotE();
+        if (option.setFlag) this.flags.add(option.setFlag);
+        this.queue.unshift(...option.reply);
+        this.next();
+      };
+      this.choices.append(b);
     }
   }
 
-  private applyLineSideEffects(line: DialogLine) {
-    if (line.setFlag) this.sceneFlags.add(line.setFlag);
-    if (line.grantItem) store.ensureItem(line.grantItem);
-    if (line.grantCard) store.ensureCard(line.grantCard);
-    if (line.sfx === 'thud') Sfx.thud();
-    else if (line.sfx === 'phone') Sfx.phonePing();
-    else if (line.sfx === 'navi') Sfx.navi();
-    else if (line.sfx === 'fyy') Sfx.fyy();
-    else if (line.sfx === 'sys') Sfx.sys();
+  private cards(pair: boolean) {
+    for (const symbol of pair ? ['♣', '♦'] : ['♣']) {
+      const card = document.createElement('span');
+      card.className = 'seven-card';
+      card.innerHTML = '<b>4<br>' + symbol + '</b><i>' + ('<span>' + symbol + '</span>').repeat(4) + '</i><b>4<br>' + symbol + '</b>';
+      this.cut.append(card);
+    }
   }
 
-  private advanceDialogue() {
-    if (!this.activeLine) return;
-    if (this.activeLine.choices && this.activeLine.choices.length > 0) return;
-    Sfx.select();
-    this.showNextLine();
-  }
-
-  private async playWhiteoutAndFinish() {
-    if (!this.activeArc) return;
-    const finishedArc = this.activeArc;
-    if (finishedArc.onCompleteNode) store.unlockNode(finishedArc.onCompleteNode);
-    store.markArcComplete(finishedArc.id);
+  private finish() {
+    const arc = this.arc!;
+    this.cb.closeNotE();
+    this.note.disabled = true;
+    if (arc.onCompleteNode) store.unlockNode(arc.onCompleteNode);
+    store.markArcComplete(arc.id);
     Sfx.whiteout();
-    this.whiteoutEl.classList.add('active');
-    await new Promise(r => setTimeout(r, this.fastMode ? 120 : 1200));
-    cancelAnimationFrame(this.snowRaf);
-    this.root.style.display = 'none';
-    this.whiteoutEl.classList.remove('active');
-    this.activeArc = null;
-    this.currentScene = null;
-    this.cb.onWhiteoutReplayEyEball(finishedArc);
-  }
-
-  private startSnowLoop() {
-    cancelAnimationFrame(this.snowRaf);
-    const draw = () => {
-      this.snowRaf = requestAnimationFrame(draw);
-      const ctx = this.snowCtx;
-      const w = this.snowCanvas.width;
-      const h = this.snowCanvas.height;
-      ctx.clearRect(0, 0, w, h);
-      if (this.erosionLevel <= 0) return;
-
-      const bands = this.erosionLevel * 6;
-      for (let i = 0; i < bands; i++) {
-        const y = Math.floor(Math.random() * h);
-        const bw = 20 + Math.random() * (60 * this.erosionLevel);
-        const bx = Math.random() * (w - bw);
-        const bh = 1 + Math.floor(Math.random() * (this.erosionLevel + 1));
-        ctx.fillStyle = `rgba(242, 250, 255, ${0.14 + this.erosionLevel * 0.14})`;
-        ctx.fillRect(bx, y, bw, bh);
-      }
-      if (this.erosionLevel >= 4) {
-        ctx.fillStyle = 'rgba(248, 252, 255, 0.25)';
-        ctx.fillRect(0, 0, w, h);
-      }
-    };
-    draw();
+    this.flash.classList.add('active');
+    window.setTimeout(() => {
+      this.light.stop();
+      this.pinned = [];
+      this.arc = null;
+      this.root.hidden = true;
+      this.root.parentElement!.classList.remove('reading-story');
+      this.flash.classList.remove('active');
+      this.cb.onWhiteoutReplayEyEball(arc);
+    }, this.fast ? 90 : 1200);
   }
 }

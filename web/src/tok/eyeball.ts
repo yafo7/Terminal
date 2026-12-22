@@ -23,7 +23,6 @@ export class EyEballStage {
   private dlgChoices: HTMLDivElement;
   private dlgPortrait: HTMLDivElement;
   private dlgNext: HTMLDivElement;
-  private bannerEl: HTMLDivElement;
   private monitorHotspot: HTMLButtonElement;
 
   private fastMode = new URLSearchParams(location.search).has('fast');
@@ -79,9 +78,6 @@ export class EyEballStage {
     this.flashEl.className = 'tok-flash';
     this.root.appendChild(this.flashEl);
 
-    this.bannerEl = document.createElement('div');
-    this.bannerEl.className = 'tok-eyeball-banner';
-    this.root.appendChild(this.bannerEl);
 
     // Unified OneShot pale sky-blue bottom dialogue box with RIGHT-side portrait (instant line, Space to advance)
     this.dlgBox = document.createElement('div');
@@ -144,7 +140,11 @@ export class EyEballStage {
         return true;
       }
     }
-    if (e.key === 'Escape' && (this.interactiveRoom || this.inEasterEgg)) {
+    if (e.key === 'Escape' && this.inEasterEgg) {
+      this.dlgChoices.querySelector<HTMLButtonElement>('[data-eg="3"]')?.click();
+      return true;
+    }
+    if (e.key === 'Escape' && this.interactiveRoom) {
       e.preventDefault();
       this.inEasterEgg = false;
       this.dlgBox.style.display = 'none';
@@ -251,8 +251,7 @@ export class EyEballStage {
   private resetVisuals() {
     this.monitorHotspot.style.display = 'none';
     this.dlgBox.style.display = 'none';
-    this.bannerEl.textContent = '';
-    this.bannerEl.classList.remove('show');
+    this.root.classList.remove('facing-navi');
     for (const im of [this.cgPeek, this.cgWave, this.cgDesk]) {
       im.className = im.className.replace(/\b(visible|zoom-in|breathe)\b/g, '').trim();
     }
@@ -343,9 +342,13 @@ export class EyEballStage {
       await this.playDialogSequence(postLines);
     }
 
+    this.dlgBox.style.display = 'none';
     this.cgWave.classList.remove('visible');
     this.cgDesk.classList.add('visible');
-    await this.sleep(300);
+    await this.sleep(420);
+    this.cgDesk.classList.add('zoom-in');
+    await this.sleep(940);
+    this.cgDesk.classList.remove('zoom-in');
     this.root.style.display = 'none';
     this.playing = false;
     if (onDone) onDone();
@@ -366,35 +369,29 @@ export class EyEballStage {
     this.lidBot.className = 'tok-eyelid bot open';
     this.cgWave.classList.add('visible');
 
-    let stay = true;
-    while (stay && this.inEasterEgg) {
-      this.dlgBox.style.display = 'flex';
-      this.dlgSpeaker.textContent = 'Navi';
-      this.dlgText.textContent = 'Hey！有事为什么不当面和我说呢！';
-      this.dlgNext.style.display = 'none';
-      this.dlgPortrait.style.display = 'flex';
-      this.dlgPortrait.innerHTML = `<img src="${portraitUrl('navi_happy')}" alt="Navi" draggable="false" />`;
+    this.root.classList.add('facing-navi');
+    this.dlgBox.style.display = 'flex';
+    this.dlgSpeaker.textContent = 'Navi';
+    this.dlgText.textContent = 'Hey！有事为什么不当面和我说呢！';
+    this.dlgNext.style.display = 'none';
+    this.dlgPortrait.style.display = 'flex';
+    this.dlgPortrait.innerHTML = `<img src="${portraitUrl('navi_happy')}" alt="Navi" draggable="false" />`;
 
-      const opts = ['1.你是谁', '2.你平时都在做什么', '3.你有喜欢吃的东西吗', '返回电脑桌面'];
-      const idx = await new Promise<number>(resolve => {
-        this.dlgChoices.innerHTML = opts
-          .map((o, i) => `<button type="button" class="tok-os-choice-btn" data-eg="${i}">▸ ${escHtml(o)}</button>`)
-          .join('');
-        for (const b of this.dlgChoices.querySelectorAll<HTMLElement>('[data-eg]')) {
-          b.addEventListener('click', () => {
-            Sfx.confirm();
-            resolve(parseInt(b.dataset.eg!, 10));
-          });
-        }
-      });
-
-      if (idx < 3) {
-        await this.showLine('Navi', '（该选项回复待作者填写）', 'navi_normal');
-      } else {
-        stay = false;
+    const opts = ['1.你是谁', '2.你平时都在做什么', '3.你有喜欢吃的东西吗', '返回电脑桌面'];
+    await new Promise<void>(resolve => {
+      this.dlgChoices.innerHTML = opts
+        .map((o, i) => `<button type="button" class="tok-os-choice-btn" data-eg="${i}">▸ ${escHtml(o)}</button>`)
+        .join('');
+      for (const b of this.dlgChoices.querySelectorAll<HTMLElement>('[data-eg]')) {
+        b.addEventListener('click', () => {
+          Sfx.confirm();
+          resolve();
+        });
       }
-    }
+    });
 
+    // No replies in the manuscript yet.
+    this.dlgChoices.replaceChildren();
     this.inEasterEgg = false;
     this.dlgBox.style.display = 'none';
     this.root.style.display = 'none';
@@ -422,11 +419,7 @@ export class EyEballStage {
     this.monitorHotspot.style.display = 'none';
     Sfx.winOpen();
     this.cgDesk.classList.add('zoom-in');
-    await this.sleep(460);
-    this.bannerEl.textContent = '进入了电脑桌面';
-    this.bannerEl.classList.add('show');
-    await this.sleep(540);
-    this.bannerEl.classList.remove('show');
+    await this.sleep(940);
     this.root.style.display = 'none';
     this.cgDesk.classList.remove('zoom-in');
     this.onEnterDesktop();

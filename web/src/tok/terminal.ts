@@ -1,5 +1,5 @@
 // Pure-black Terminal + Claude Code-style ./InterNet CLI mode.
-// Strictly implements the author's verbatim Chapter 1 (Start) & Chapter 2 (GetInter-fyy篇) script (v0.58).
+// Start and the first contact with fyy, from the author's Terminal Seven manuscript.
 import { store, MODULE_INFO, type ModuleId } from './state.ts';
 import { Sfx, wakeAudio } from './audio.ts';
 import { naviAvatarSvg, fyyAvatarSvg, type NaviMood } from './avatars.ts';
@@ -57,6 +57,7 @@ export class TerminalController {
   private inetFinishedFyy = false;
   private ctrlCResolve: (() => void) | null = null;
   private isDesktopEmbedded = false;
+  private interTimeGuided = false;
 
   constructor(parent: HTMLElement, private cb: TerminalCallbacks) {
     this.root = document.createElement('div');
@@ -113,6 +114,8 @@ export class TerminalController {
     this.sink = document.createElement('input');
     this.sink.className = 'tok-term-sink';
     this.sink.autocomplete = 'off';
+    this.sink.setAttribute('aria-label', 'Terminal');
+    this.sink.setAttribute('autocapitalize', 'off');
     this.sink.spellcheck = false;
     this.root.appendChild(this.sink);
 
@@ -246,23 +249,15 @@ export class TerminalController {
       res();
       return;
     }
-    if (this.inInterNet && (this.mode === 'inet_slash' || this.mode === 'inet_pick')) {
-      this.appendHtml(`<div class="t-dim">^C</div>`);
-      if (this.mode === 'inet_pick') {
-        this.choiceEl.innerHTML = '';
-        this.choiceResolve = null;
-      }
-      if (this.commandResolve) {
-        const r = this.commandResolve;
-        this.commandResolve = null;
-        r('__CTRL_C__');
-        return;
-      }
-      this.exitInterNetUI();
-      this.enterFreeShell();
+    // The tutorial owns the pending command promise until the final attachment arrives.
+    if (this.inInterNet && this.mode === 'inet_pick') {
+      this.choiceEl.replaceChildren();
+      const cancel = this.choiceResolve;
+      this.choiceResolve = null;
+      cancel?.(-1);
       return;
     }
-    if (this.mode === 'shell') {
+    if (this.mode === 'shell' || this.mode === 'inet_slash') {
       const val = this.sink.value;
       this.sink.value = '';
       this.syncInputDisplay();
@@ -275,11 +270,11 @@ export class TerminalController {
   }
 
   private wait(ms: number): Promise<void> {
-    const scaled = this.fastMode ? Math.min(ms, 18) : ms;
+    if (this.fastMode || this.hurry) return Promise.resolve();
     return new Promise(resolve => {
       const start = performance.now();
       const tick = () => {
-        if (this.hurry || performance.now() - start >= scaled) {
+        if (this.hurry || performance.now() - start >= ms) {
           resolve();
           return;
         }
@@ -359,7 +354,6 @@ export class TerminalController {
         <div class="tok-avatar-art">${naviAvatarSvg(mood, 56)}</div>
         <div class="tok-avatar-meta">
           <div class="tok-avatar-name t-navi">Navi</div>
-          <div class="tok-avatar-sub">InterNet // 引导精灵</div>
         </div>
       </div>
     `);
@@ -374,7 +368,6 @@ export class TerminalController {
         <div class="tok-avatar-art fyy-tile">${fyyAvatarSvg(56)}</div>
         <div class="tok-avatar-meta">
           <div class="tok-avatar-name t-fyy">fyy</div>
-          <div class="tok-avatar-sub">node://blank.01 // 祈祷信号</div>
         </div>
       </div>
     `);
@@ -384,6 +377,7 @@ export class TerminalController {
   }
 
   private askChoice(options: string[], pickMode: 'choice' | 'inet_pick' = 'choice'): Promise<number> {
+    this.sink.blur();
     this.mode = pickMode;
     this.choices = options;
     this.choiceIdx = 0;
@@ -400,11 +394,13 @@ export class TerminalController {
       const btn = document.createElement('div');
       btn.className = `tok-choice-item${i === this.choiceIdx ? ' active' : ''}`;
       btn.innerHTML = `<span class="tok-choice-arrow">${i === this.choiceIdx ? '▸' : ' '}</span> <span class="tok-choice-num">${i + 1}.</span> ${escHtml(label)}`;
-      btn.addEventListener('mouseenter', () => {
-        if (this.choiceIdx !== i) {
-          this.choiceIdx = i;
-          this.renderChoices();
-        }
+      btn.addEventListener('pointermove', () => {
+        if (this.choiceIdx === i) return;
+        this.choiceIdx = i;
+        Array.from(this.choiceEl.children).forEach((row, index) => {
+          row.classList.toggle('active', index === i);
+          row.querySelector('.tok-choice-arrow')!.textContent = index === i ? '▸' : ' ';
+        });
       });
       btn.addEventListener('click', () => {
         wakeAudio();
@@ -517,6 +513,7 @@ export class TerminalController {
   }
 
   private async runInstallAnimation(mod: ModuleId) {
+    this.hurry = false;
     const info = MODULE_INFO[mod];
     this.appendHtml(`<div class="t-line t-dim">:: resolving package ${escHtml(mod)} (${info.sizeMB}M)</div>`);
     await this.wait(220);
@@ -553,12 +550,11 @@ export class TerminalController {
     Sfx.confirm();
   }
 
-  // ==================== STORY: CHAPTER 1 & CHAPTER 2 OPENING (VERBATIM v0.58) ====================
+  // ==================== STORY: START ====================
 
   async startStory() {
     if (store.loop.stage === 'ch2_desktop_ready' && store.loop.desktopUnlocked) {
       this.appendHtml(`<div class="t-line t-dim">Terminal OK // @Navi ${escHtml(store.loop.cwd)}</div>`);
-      this.appendHtml(`<div class="t-line t-dim">输入 help 查看指令，或输入 Install InterTime / Install NotE 安装其余模块。</div>`);
       this.enterFreeShell();
       return;
     }
@@ -616,7 +612,7 @@ export class TerminalController {
     // Step 2: cd WorkSpace (WorkPlace also accepted)
     store.loop.stage = 'ch1_cd';
     await this.naviSay(
-      '有感兴趣的地方，输入cd可以进入，先尝试进入这个WorkSpace吧',
+      '有感兴趣的地方，输入cd可以进入，先尝试进入这个WorkPlace吧',
       '一定要注意系统名前缀，和这个系统名后的这个文件名，这标明了我们当前正处在的区域和身份。'
     );
 
@@ -628,7 +624,7 @@ export class TerminalController {
       if (out.output) this.appendHtml(`<div class="t-out">${out.output}</div>`);
       if (store.loop.cwd === 'c:\\User\\Home\\WorkSpace') break;
       if (out.cmd !== 'help' && !out.triedSudo && out.cmd !== 'ls') {
-        await this.naviSay('试试输入 cd WorkSpace 进入里面吧。');
+        this.appendHtml('<div class="t-out t-dim">cd WorkSpace</div>');
       }
     }
 
@@ -647,7 +643,7 @@ export class TerminalController {
       if (out.output) this.appendHtml(`<div class="t-out">${out.output}</div>`);
       if (out.readFile?.toLowerCase().endsWith('conference.txt')) break;
       if (out.cmd !== 'help' && !out.triedSudo && out.cmd !== 'ls') {
-        await this.naviSay('输入 cat conference.txt 就能读出来。');
+        this.appendHtml('<div class="t-out t-dim">cat conference.txt</div>');
       }
     }
 
@@ -667,7 +663,7 @@ export class TerminalController {
       }
       if (out.output) this.appendHtml(`<div class="t-out">${out.output}</div>`);
       if (out.cmd !== 'help' && !out.triedSudo) {
-        await this.naviSay('试试用 mv conference.txt .. 移动它看看。');
+        this.appendHtml('<div class="t-out t-dim">mv conference.txt ..</div>');
       }
     }
 
@@ -694,7 +690,7 @@ export class TerminalController {
       const tokens = line.split(/\s+/);
       if (tokens[0].toLowerCase() === 'install' && tokens[1] && matchModuleName(tokens[1]) === 'InterNet') {
         if (store.loop.cwd !== 'c:\\User\\Home\\WorkSpace') {
-          await this.naviSay('先 cd WorkSpace 进入工作文件夹，再敲 Install InterNet 吧。');
+          await this.naviSay('进入WorkSpace，敲入 Install InterNet');
           continue;
         }
         await this.runInstallAnimation('InterNet');
@@ -754,7 +750,7 @@ export class TerminalController {
       if (line.toLowerCase() === 'clear') { this.logEl.innerHTML = ''; continue; }
       const norm = line.replace(/\s+/g, '').toLowerCase();
       if (norm === './eyeball' || norm === 'eyeball') {
-        await this.typeLine('进入了视觉系统-Navi', 't-sys', 'sys');
+        await this.typeLine('视觉系统-EyEball', 't-sys', 'sys');
         await this.wait(320);
         store.loop.eyeballEntered = true;
         store.loop.desktopUnlocked = true;
@@ -823,7 +819,7 @@ export class TerminalController {
     while (true) {
       const cmd = await this.readSlashCommand();
       if (cmd.toLowerCase() === '/chooseone') {
-        await this.askChoice(['Navi'], 'inet_pick');
+        if (await this.askChoice(['Navi'], 'inet_pick') < 0) continue;
         break;
       }
       this.appendHtml(`<div class="t-dim">提示：键入 /chooseone 选择联系人。</div>`);
@@ -862,7 +858,7 @@ export class TerminalController {
       if (cmd.toLowerCase() === '/chooseone') {
         const idx = await this.askChoice(['Navi', '[ 空白 ]'], 'inet_pick');
         if (idx === 1) break;
-        await this.naviBlock('happy', '我在这里呢！这次试试选下面那个空白吧。');
+        if (idx === 0) await this.naviSay('再试试有没有别人可以联系吧');
       } else {
         this.appendHtml(`<div class="t-dim">键入 /chooseone 查看联系人列表。</div>`);
       }
@@ -875,13 +871,7 @@ export class TerminalController {
     await this.naviSay('嗯？好像并没有连上任何人');
 
     // 静止 3s 后开始出现 fyy 的头像（黑色方块组成猫耳女生）
-    const silenceRow = document.createElement('div');
-    silenceRow.className = 't-line t-dim tok-silence';
-    silenceRow.textContent = '  [ 正在接入空白节点 ... ]';
-    this.logEl.appendChild(silenceRow);
-    this.scrollBottom();
     await this.waitStrict(3000);
-    silenceRow.remove();
 
     Sfx.fyySignal();
     await this.fyyBlock(
@@ -943,6 +933,14 @@ export class TerminalController {
   }
 
   // ==================== FREE SHELL (after entering desktop / sandbox) ====================
+
+  async guideInterTime() {
+    if (this.interTimeGuided || this.mode !== 'shell') return;
+    this.interTimeGuided = true;
+    await this.naviSay('输入Install InterTime以下载');
+    this.enterFreeShell();
+    if (this.root.offsetWidth) this.focus();
+  }
 
   enterFreeShell() {
     this.exitInterNetUI();

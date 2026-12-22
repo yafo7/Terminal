@@ -1,11 +1,11 @@
-// Desktop App: InterTime (v0.63 — Zelda Sheikah Eye Crest + 5-digit scrollable wheels + open/close item slot).
+// Desktop App: InterTime (v0.63 — time dial + 5-digit scrollable wheels + open/close item slot).
 // Exact spec:
-// - Top: Sheikah Eye Emblem; gray-white when unsynced, glows sky-blue when 5-digit code & item match.
+// - Top: Eye and clock ticks; gray-white when unsynced, glows sky-blue when 5-digit code & item match.
 // - Middle: 5-digit vertically scrollable number wheels for contact code input.
 // - Bottom: Clickable open/close slot shutter; drag an item from the NotE smartphone into the open slot.
 // - Click glowing pupil -> radial white flash expands from pupil to fullscreen -> enters SceneEngine!
 import { store, ITEM_CATALOG, type ArcId, type TimeItem } from '../state.ts';
-import { sheikahEyeSvg, desktopIconSvg } from '../avatars.ts';
+import { timeEyeSvg, desktopIconSvg } from '../avatars.ts';
 import { escHtml } from '../vfs.ts';
 import { Sfx } from '../audio.ts';
 
@@ -69,6 +69,7 @@ export class InterTimeApp {
   }
 
   insertItem(itemId: TimeItem['id']) {
+    if (!store.note.items.includes(itemId)) return;
     this.slotOpen = true;
     this.insertedItemId = itemId;
     Sfx.confirm();
@@ -83,7 +84,14 @@ export class InterTimeApp {
   private bumpDigit(idx: number, delta: number) {
     Sfx.wheelTick();
     this.digits[idx] = (this.digits[idx] + delta + 10) % 10;
+    const focused = this.wheelsWrap.contains(document.activeElement);
     this.render();
+    const face = this.wheelsWrap.querySelector<HTMLElement>(`[data-face="${idx}"]`)!;
+    if (focused) face.focus({preventScroll: true});
+    face.querySelector('.it2-wcurr')!.animate(
+      [{transform: 'translateY(' + (delta * 9) + 'px)', opacity:.25}, {transform: 'translateY(0)', opacity:1}],
+      {duration:145, easing:'ease-out'}
+    );
   }
 
   render() {
@@ -91,12 +99,12 @@ export class InterTimeApp {
     const res = store.resolveDive(code, this.insertedItemId);
     const lit = res.ok;
 
-    // 1. Top: Zelda Sheikah Eye Crest (clickable when lit!)
+    // 1. Top: time dial (clickable when lit!)
     this.eyeWrap.innerHTML = `
       <button type="button" class="it2-eye-btn${lit ? ' lit' : ''}" data-pupil title="${
         lit ? '点击高亮瞳孔，开始时间穿梭' : '拨通号码并放入道具以点亮瞳孔'
       }">
-        ${sheikahEyeSvg(134, lit)}
+        ${timeEyeSvg(134, lit)}
       </button>
     `;
     this.eyeWrap.querySelector<HTMLButtonElement>('[data-pupil]')?.addEventListener('click', e => {
@@ -114,7 +122,7 @@ export class InterTimeApp {
         (d, i) => `
       <div class="it2-wheel" data-widx="${i}">
         <button type="button" class="it2-wbtn" data-up="${i}" aria-label="加一">▲</button>
-        <div class="it2-wface" tabindex="0" data-face="${i}">
+        <div class="it2-wface" tabindex="0" role="spinbutton" aria-valuemin="0" aria-valuemax="9" aria-valuenow="${d}" data-face="${i}">
           <span class="it2-wghost">${(d + 9) % 10}</span>
           <span class="it2-wcurr">${d}</span>
           <span class="it2-wghost">${(d + 1) % 10}</span>
@@ -168,7 +176,7 @@ export class InterTimeApp {
         <button type="button" class="it2-shutter-btn" data-toggle-slot>
           ${this.slotOpen ? '▾ 关闭道具插槽' : '▸ 打开道具插槽'}
         </button>
-        <button type="button" class="it2-note-shortcut" data-open-note>打开 NotE 手机</button>
+        <button type="button" class="it2-note-shortcut" data-open-note>NotE</button>
       </div>
       <div class="it2-slot-bay${this.slotOpen ? ' open' : ''}${inserted ? ' filled' : ''}" data-drop-bay>
         ${
@@ -176,15 +184,15 @@ export class InterTimeApp {
             ? `<div class="it2-shutter-closed"></div>`
             : inserted
               ? `<div class="it2-inserted-card">
-                  <img class="it2-ins-thumb" src="${inserted.thumbUrl}" alt="${escHtml(inserted.name)}" onerror="this.style.display='none'" />
-                  <div class="it2-ins-fallback">${desktopIconSvg(inserted.fallbackIcon, 28)}</div>
+                  <img class="it2-ins-thumb" src="${inserted.thumbUrl}" alt="${escHtml(inserted.name)}" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'" />
+                  <div class="it2-ins-fallback" style="display:none">${desktopIconSvg(inserted.fallbackIcon, 28)}</div>
                   <div class="it2-ins-info">
                     <div class="it2-ins-name">${escHtml(inserted.name)}</div>
                     <div class="it2-ins-day">${escHtml(inserted.dayLabel)}</div>
                   </div>
                   <button type="button" class="it2-eject" data-eject title="取出道具">×</button>
                 </div>`
-              : `<div class="it2-drop-empty">将 NotE 手机中的道具拖入此处</div>`
+              : `<div class="it2-drop-empty">从 NotE 拖入道具</div>`
         }
       </div>
     `;
@@ -224,13 +232,14 @@ export class InterTimeApp {
     });
 
     // 4. Minimal status line
-    this.statusEl.textContent = lit ? `${res.reason} — 点击上方发亮的瞳孔` : res.reason;
+    this.statusEl.textContent = res.reason;
     this.statusEl.className = `it2-status${lit ? ' ok' : ''}`;
   }
 
-  /** Radial pure-white light expanding from the glowing Sheikah pupil to fullscreen whiteout. */
+  /** Radial pure-white light expanding from the glowing pupil to fullscreen whiteout. */
   private async triggerWhiteExpandDive(arcId: ArcId, cx: number, cy: number) {
     this.launching = true;
+    (document.activeElement as HTMLElement | null)?.blur();
     Sfx.timeLock();
     this.flashOverlay.style.setProperty('--px', `${cx}px`);
     this.flashOverlay.style.setProperty('--py', `${cy}px`);

@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Terminal Seven · v0.67 审图</title>
+<style>
+:root{color-scheme:dark;--paper:#d9e6ea;--soft:#91a5b3;--accent:#edbf7f}
+*{box-sizing:border-box}
+body{background:#10161e;color:var(--paper);margin:0 auto;padding:0 4.2vw 80px;max-width:1950px;font:15px/1.55 "Microsoft YaHei",sans-serif}
+header,footer,figcaption,nav{display:flex;align-items:center;gap:1rem;flex-wrap:wrap}
+header{justify-content:space-between;border-bottom:1px solid #30404c;padding:26px 0}
+h1,h2{margin:0;font-weight:500}h1{font:600 23px Consolas,monospace;letter-spacing:.035em}h1 small{font:14px Consolas,monospace;color:var(--soft)}
+h2{font-size:18px;margin:26px 0 14px}a,button{font:inherit;color:var(--paper);background:none;border:none;cursor:pointer;padding:0;text-decoration:none}
+a:hover,button:hover{color:var(--accent)}
+h2 span,figcaption span,footer a{font:13px Consolas,monospace;color:var(--soft)}
+h2 span{margin-right:.9rem;color:var(--accent)}
+section{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 1.3vw}
+figure{margin:0}figure a{display:block}img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;image-rendering:pixelated}
+figcaption{justify-content:space-between;font-size:13px;padding-top:6px}
+section:last-child{grid-template-columns:repeat(4,minmax(0,1fr))}
+section:last-child img{aspect-ratio:1}
+section.cast img{object-fit:contain;background:linear-gradient(140deg,#4b566b,#242c3c)}
+nav a.version{color:var(--accent)}
+figure a:hover img{outline:1px solid var(--accent);outline-offset:2px}
+dialog{margin:auto;background:#090e14;border:none;width:100vw;height:100dvh;max-width:none;max-height:none;padding:0;color:var(--paper)}
+dialog::backdrop{background:#090e14}
+dialog img{object-fit:contain;height:calc(100% - 62px);cursor:zoom-out}
+footer{height:62px;padding:0 3vw;flex-wrap:nowrap}
+footer a{margin-right:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+footer button{font-size:22px;padding:6px 12px}
+body:has(dialog[open]){overflow:hidden}
+@media(min-width:1600px){section{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:900px){section,section:last-child{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){section{grid-template-columns:1fr}footer{gap:4px}footer button{padding:6px}}
+</style>
+</head>
+<body>
+<header><h1>Terminal Seven <small>/ v0.67</small></h1><nav></nav></header>
+<main></main>
+<dialog aria-label="原图"><img alt=""><footer><a target="_blank" rel="noopener"></a><button aria-label="上一张">←</button><button aria-label="下一张">→</button><button aria-label="关闭">×</button></footer></dialog>
+<script>
+const previous=new URLSearchParams(location.search).get('v')==='066';
+if(previous){
+ document.title='Terminal Seven · v0.66 审图';
+ document.querySelector('h1 small').textContent='/ v0.66';
+}
+const groups=previous ? [
+ ['fyy',[
+  ['wake','幕 1 · 惊醒'],['room','幕 1 · 出租屋'],['bath','幕 1 · 卫生间'],
+  ['mirror','幕 1 · 倒影'],['wash','幕 1 · 洗漱'],['ready','幕 1 · 衣柜'],
+  ['street','幕 2 · 白天的巷道'],['cafe','幕 3 · 咖啡厅'],['sale','幕 3 · 卖画'],
+  ['invite','幕 3 · 邀请'],['cards','幕 3 · 抽牌'],['meeting','幕 3 · 联谊会'],
+  ['alone','幕 4 · 夜巷'],['fall','幕 4 · 坠落'],['fallen','幕 4 · 现场'],
+  ['static','幕 4 · 侵蚀'],['police','幕 5 · 问询室'],['paint','幕 6 · 夜间作画'],
+  ['bed','幕 7 · 疗养院'],['jade','幕 7 · 玉坠'],['window','幕 7 · 窗边'],['blank','幕 7 · 画布']]],
+ ['Sakura',[
+  ['bar','幕 1 · 会场'],['reverse','幕 1 · 名片'],['together','幕 1 · 夜巷'],
+  ['apartment','幕 3 · 家中'],['knock','幕 4 · 房门前'],['call','幕 4 · 电话'],
+  ['arrest','幕 4 · Gfish'],['badge','幕 4 · 警徽'],['cell','幕 5 · 看守所']]],
+ ['世界毁灭',[
+  ['campus','初步毁灭'],['traffic','进一步毁灭'],['collapse','开始崩塌'],['white','彻底毁灭']]],
+ ['桌面与立绘',[
+  ['sky','桌面'],['navi_angry','Navi'],['mako_crying','Mako'],['sakura_shocked','Sakura'],['fyy_distant','fyy']]]
+] : [
+ ['地点',[
+  ['bath','fyy · 幕 1 · 卫生间'],['cafe','fyy · 幕 3 · 咖啡厅'],['bar','两篇共用 · 酒馆'],
+  ['office','两篇共用 · 问询室'],['paint','fyy · 幕 6 · 出租屋夜间'],['ward','fyy · 幕 7 · 疗养院'],
+  ['window','fyy · 幕 7 · 窗边'],['witness','Sakura · 幕 1 · 夜巷'],['flat','Sakura · 幕 3 · 家中'],
+  ['gate','Sakura · 幕 4 · 门前']]],
+ ['人物',[
+  ['awake','fyy · 惊醒'],['phone','fyy · 电话'],['tired','fyy · 倒影'],['washed','fyy · 洗脸'],
+  ['dressed','fyy · 换衣'],['fyy','fyy · 酒馆'],['tian','田女士 · 咖啡厅'],['mako','Mako · 咖啡厅'],
+  ['deal','Mako · 抽牌'],['tears','Mako · 床前'],['grief','Mako · 窗边'],['sakura','Sakura · 联谊'],
+  ['card','Sakura · 名片'],['surprise','Sakura · 家中'],['gfish','Gfish · 问询'],['arrest','Gfish · 门前']]]
+];
+const main=document.querySelector('main'),nav=document.querySelector('nav');
+const dlg=document.querySelector('dialog'),view=dlg.querySelector('img'),link=dlg.querySelector('a');
+const [prev,next,closeView]=dlg.querySelectorAll('button');
+const shots=[];
+let current=0;
+function show(i){
+ current=(i+shots.length)%shots.length;
+ const shot=shots[current];
+ view.src=link.href=shot.src;
+ view.alt=shot.alt;
+ link.textContent=String(current+1).padStart(2,'0')+' / '+shots.length+'　'+shot.alt+'　'+shot.name+'.png ↗';
+ if(!dlg.open) dlg.showModal();
+}
+groups.forEach(([title,items],group)=>{
+ const id='part-'+group;
+ nav.insertAdjacentHTML('beforeend','<a href="#'+id+'">'+title+'</a>');
+ main.insertAdjacentHTML('beforeend','<h2 id="'+id+'"><span>0'+(group+1)+'</span>'+title+'</h2>');
+ const section=document.createElement('section');
+ if(!previous&&group===1) section.className='cast';
+ main.append(section);
+ for(const [name,alt] of items){
+  const src=(location.protocol==='file:'?'public/':'/')+'tok/art/'+(!previous?'v067/':group===3&&name!=='sky'?'portraits/':'seven/')+name+'.png';
+  const i=shots.push({name,alt,src})-1,figure=document.createElement('figure');
+  figure.innerHTML='<a href="'+src+'"><img loading="lazy" src="'+src+'" alt="'+alt+'"><figcaption>'+alt+'<span>'+name+'.png</span></figcaption></a>';
+  figure.querySelector('a').onclick=e=>{if(!e.ctrlKey&&!e.metaKey){e.preventDefault();show(i)}};
+  section.append(figure);
+ }
+});
+nav.insertAdjacentHTML('beforeend',previous?'<a class="version" href="?v=067">v0.67 ↗</a>':'<a class="version" href="?v=066">v0.66 ↗</a>');
+prev.onclick=()=>show(current-1);
+next.onclick=()=>show(current+1);
+closeView.onclick=view.onclick=()=>dlg.close();
+dlg.onkeydown=e=>{
+ if(e.key==='ArrowLeft') prev.click();
+ if(e.key==='ArrowRight') next.click();
+};
+</script>
+</body>
+</html>

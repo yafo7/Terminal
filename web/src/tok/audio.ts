@@ -12,7 +12,10 @@ export function toggleMute() {
 
 export function wakeAudio(): AudioContext | null {
   if (muted) return null;
+  if (!window.AudioContext) return null;
   if (!ctx) ctx = new AudioContext();
+  // A blocked context has a frozen clock. Don't queue the whole intro at t=0.
+  if (ctx.state === 'suspended' && navigator.userActivation && !navigator.userActivation.hasBeenActive) return null;
   if (ctx.state === 'suspended') void ctx.resume();
   return ctx;
 }
@@ -35,6 +38,36 @@ function tone(freq: number, dur: number, gainPeak: number, type: OscillatorType 
 }
 
 export const Sfx = {
+  knock() {
+    for (const delay of [0, 150, 340]) setTimeout(() => {
+      tone(165, .11, .13, 'triangle', 62);
+      tone(320, .045, .04, 'sine', 106);
+    }, delay);
+  },
+  water() {
+    const a = wakeAudio();
+    if (!a) return;
+    const buffer = a.createBuffer(1, a.sampleRate, a.sampleRate);
+    const samples = buffer.getChannelData(0);
+    for (let i = 0; i < samples.length; i++) {
+      const p = i / samples.length;
+      samples[i] = (Math.random() - .5) * Math.sin(Math.PI * p) * (.06 + .03 * Math.sin(39*p));
+    }
+    const src = a.createBufferSource();
+    src.buffer = buffer;
+    const band = a.createBiquadFilter();
+    band.type = 'bandpass';
+    band.frequency.value = 1900;
+    src.connect(band).connect(a.destination);
+    src.start();
+    for (const delay of [180, 422, 720]) setTimeout(() => tone(820, .047, .02, 'sine', 1400), delay);
+  },
+  ring() {
+    for (const delay of [0, 130, 400, 530]) setTimeout(() => {
+      tone(880, .15, .042);
+      tone(1108, .16, .026);
+    }, delay);
+  },
   /** Opening dots: crisp terminal pip per dot */
   dot() {
     tone(920, 0.055, 0.075, 'square', 880);
