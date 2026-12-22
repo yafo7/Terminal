@@ -3,7 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=24.0.0" },
+  "engines": {
+    "node": ">=24.0.0"
+  },
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "tsc --noEmit && vite build",
@@ -13,7 +15,11 @@
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
+    "@types/three": "^0.187.0",
     "typescript": "7.0.2",
     "vite": "8.3.8"
+  },
+  "dependencies": {
+    "three": "^0.188.0"
   }
 }
