@@ -3,6 +3,7 @@
 html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #000 }
 body { color: var(--ink); font: 14px/1.5 "Microsoft YaHei UI",system-ui,sans-serif; user-select: none }
 [hidden] { display: none !important }
+body:not(.preview) :is(.library-link,#listen,#broadcast,#clock,#card,#turn,#replace,#picker) {display:none!important}
 main { position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden }
 canvas, #still { grid-area: 1 / 1; display: block; touch-action: none; cursor: grab; max-width: 100vw; max-height: 100vh }
 canvas:active { cursor: grabbing }
@@ -85,6 +86,17 @@ progress:indeterminate::-webkit-progress-bar { background: transparent }
 @keyframes load { from { background-position: 0 50% } to { background-position: 100% 50% } }
 output { position: fixed; left: 50%; transform: translateX(-50%); top: 3%; color: var(--ink); background: #0009; font-size: 13px; padding: 4px 10px }
 output:empty { display: none }
+.cleared-cats {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  background: #060808;
+  color: #dddeda;
+  font: min(2vw, 3.3vh)/1.15 Consolas, monospace;
+  white-space: pre;
+}
 .terminal-ending {
   position: fixed;
   inset: 0;

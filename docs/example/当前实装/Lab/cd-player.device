@@ -1,9 +1,0 @@
-M-075 CD 光盘机　·　Lab:/cd-player.device
-
-操作　cd cd-player / cd cdplayer / cd DVD → mv sample.mp4 dvd → run dvd
-
-表现　三个目录入口都去 Lab:/Workbench/DVD。托盘和主轴由放入与播放分支控制。
-
-现状　run cd-player 和 run dvd 并不等价。前者走通用回复。场景点击面板选本地音频、单件模型选择 MP4、终端接受文件名是三套操作。
-
-修改意见

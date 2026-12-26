@@ -2,11 +2,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as T from 'three';
+import { BUTTON_MS, CONTACT, RELEASE, controllerKeys, motorPanel } from '../desk3d/motor-controller.ts';
+import { OpticalDrive, LOAD_MS } from '../desk3d/optical-drive.ts';
+import { Turntable } from '../desk3d/turntable.ts';
 import { PropPreview } from '../desk3d/prop-preview.ts';
 import { dialRotor } from '../desk3d/radio-tuning.ts';
 import { microphone, MicrophoneSwitch, MIC_PRESS_MS, MIC_TRAVEL } from '../desk3d/microphone.ts';
 import { deskReceiver } from '../desk3d/desk-motion.ts';
-import { diaryLeaf,liftCD,receiver,releaseBinding,slide,spinRadians,swapDisc } from '../desk3d/prop-motion.ts';
+import { diaryLeaf,liftCD,receiver,releaseBinding,slide,spinRadians } from '../desk3d/prop-motion.ts';
 
 type Node={name:string;extras?:Record<string,string|number>;children?:number[];mesh?:number;
   translation?:number[];scale?:number[];rotation?:number[]};
@@ -115,10 +118,29 @@ test('vinyl lifts independently after cueing, and playback speed is frame-indepe
   assert.ok(disc.children?.every(i=>/^(Record|Label|Groove)/.test(nodes[i].name)));
   assert.ok(Math.abs(spinRadians(1800,Number(platter.extras!.rpm))+Math.PI*2)<1e-6);
   const arm=node(nodes.find(n=>n.extras?.interaction==='tonearm')!),record=node(disc);
-  const pose=arm.quaternion.clone(),p=record.position.clone(),swap=swapDisc(arm,record);
-  swap(.22);assert.ok(arm.rotation.y>.1);assert.deepEqual(record.position,p);
-  swap(.42);assert.ok(record.position.y>p.y+.1);
-  swap(1);assert.deepEqual(record.position,p);assert.ok(record.visible);
+  const root=new T.Group(),rotor=node(platter);
+  root.add(arm,rotor);rotor.add(record);
+  const deck=new Turntable(),p=record.position.clone(),pose=arm.quaternion.clone();
+  deck.bind(root);
+  const rest=arm.quaternion.clone();
+  const contacts:boolean[]=[];
+  deck.onContact=down=>contacts.push(down);
+  deck.setPlaying(true,0);
+  deck.update(2200);
+  assert.ok(arm.quaternion.angleTo(pose)<.001);
+  deck.exchange(1000,2200);
+  deck.update(3400);
+  assert.deepEqual(record.position,p);
+  deck.update(4220);
+  assert.ok(arm.quaternion.angleTo(rest)<.001);
+  assert.ok(record.position.y>p.y+.1);
+  deck.update(4360);
+  assert.equal(record.visible,false);
+  deck.update(4860);
+  assert.deepEqual(record.position,p);assert.ok(record.visible);
+  assert.deepEqual(contacts,[true,false]);
+  deck.update(7000);
+  assert.deepEqual(contacts,[true,false,true]);
   assert.ok(arm.quaternion.angleTo(pose)<.001);
 });
 test('workbench and library both seat the record on the low platter and the needle on its grooves',()=>{
@@ -149,6 +171,31 @@ test('workbench and library both seat the record on the low platter and the need
     assert.ok(Math.abs(tip.y-record.max.y)<.00001,f);
     const center=record.getCenter(new T.Vector3());
     assert.ok(Math.abs(Math.hypot(tip.x-center.x,tip.z-center.z)-.169815)<.0002,f);
+    const motion=new Turntable();
+    motion.bind(deck);
+    const sample=(ms:number)=>{
+      motion.update(ms);
+      deck.updateWorldMatrix(true,true);
+      const v=points(/^Diamond stylus/).sort((a,b)=>a.y-b.y)[0];
+      assert.ok(v.y>=record.max.y-.00001,f+' stylus under vinyl');
+      return v;
+    };
+    const parked=sample(0);
+    assert.ok(parked.x>record.max.x+.04&&parked.y>tip.y,f);
+    motion.setPlaying(true,0);
+    const high=sample(390),middle=sample(795),over=sample(1200);
+    assert.ok(high.y>parked.y+.025&&Math.abs(high.x-parked.x)<.004,f);
+    assert.ok(high.x>middle.x&&middle.x>over.x,f);
+    for(const v of [middle,over])assert.ok(Math.abs(v.y-high.y)<.00001,f);
+    assert.ok(Math.abs(over.x-tip.x)<.005,f);
+    const easing=sample(1650);
+    assert.ok(easing.y>tip.y+.015&&easing.y<over.y-.015,f);
+    assert.ok(sample(2100).distanceTo(tip)<.00001,f);
+    motion.setPlaying(false,2300);
+    assert.ok(sample(2710).distanceTo(over)<.00001,f);
+    assert.ok(sample(3115).distanceTo(middle)<.00001,f);
+    assert.ok(sample(3520).distanceTo(high)<.00001,f);
+    assert.ok(sample(3960).distanceTo(parked)<.00001,f);
     deck.traverse(o=>{
       assert.doesNotMatch(o.name,/^(Beaded rim|Flywheel|Rubber mat|Label bar|Strobe markings|Spindle cap|Cartridge)(\.|$)/);
     });
@@ -180,6 +227,48 @@ test('CD clears its hub before moving sideways and seats on the spindle at any s
     }
   }
 });
+test('the ochre DVD key and its printed mark travel together in the library and workbench exports',()=>{
+  for(const file of ['library/M-075.glb','sets/13/stage.glb']){
+    const b=readFileSync(new URL('../desk3d/public/'+file,import.meta.url));
+    const doc=JSON.parse(b.toString('utf8',20,20+b.readUInt32LE(12)));
+    const nodes:Node[]=doc.nodes;
+    const build=(part:Node):T.Object3D=>{
+      const item=node(part);
+      let o:T.Object3D=item;
+      if(part.mesh!==undefined){
+        const prim=doc.meshes[part.mesh].primitives[0];
+        const bounds=doc.accessors[prim.attributes.POSITION];
+        const geometry=new T.BufferGeometry();
+        geometry.boundingBox=new T.Box3(new T.Vector3().fromArray(bounds.min),new T.Vector3().fromArray(bounds.max));
+        const mesh=new T.Mesh(geometry,new T.MeshStandardMaterial());
+        mesh.material.name=doc.materials[prim.material].name;
+        mesh.position.copy(item.position);
+        mesh.userData=item.userData;
+        o=mesh;
+      }
+      o.name=T.PropertyBinding.sanitizeNodeName(part.name);
+      for(const i of part.children??[])o.add(build(nodes[i]));
+      return o;
+    };
+    const root=build(nodes.find(n=>n.extras?.library_id==='M-075')!);
+    const keys=root.children.filter(k=>/^Transport_key/.test(k.name)) as T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>[];
+    const button=keys.find(k=>k.material.name.startsWith('Accent ochre'))!;
+    const drive=new OpticalDrive();
+    drive.bind(root,file.startsWith('sets'));
+    assert.ok(drive.isPlayKey(button));
+    const mark=root.children.find(o=>/^Transport_marks/.test(o.name)&&drive.isPlayKey(o))!;
+    const starts=keys.map(k=>k.position.z),line=mark.position.z;
+    drive.load(0);drive.play(200);
+    drive.update(LOAD_MS.closed);
+    drive.update(LOAD_MS.closed+BUTTON_MS*CONTACT);
+    keys.forEach((key,i)=>assert.ok(Math.abs(key.position.z-starts[i]+(key===button ? .006 : 0))<1e-6));
+    assert.ok(Math.abs(mark.position.z-line+.006)<1e-6);
+    drive.update(LOAD_MS.closed+BUTTON_MS);
+    assert.deepEqual(keys.map(k=>k.position.z),starts);
+    assert.equal(mark.position.z,line);
+  }
+});
+
 test('the Studio releases each strap before opening, and each dated leaf has a separate hinge',()=>{
   for(const id of [96,102]){
     const parts=data(id).nodes.map(node);
@@ -200,6 +289,43 @@ test('the Studio releases each strap before opening, and each dated leaf has a s
     turn(0);assert.deepEqual(leaf.position,p);
   }
 });
+test('M-090 depresses one twin key, changes the pilot on contact and fully rebounds in both GLBs',()=>{
+  for(const file of ['sets/13/stage.glb','library/M-090.glb']){
+    const b=readFileSync(new URL('../desk3d/public/'+file,import.meta.url));
+    const {nodes}:Model=JSON.parse(b.toString('utf8',20,20+b.readUInt32LE(12)));
+    const build=(n:Node)=>{
+      const obj=node(n);
+      for(const i of n.children??[])obj.add(build(nodes[i]));
+      return obj;
+    };
+    const root=build(nodes.find(n=>n.extras?.library_id==='M-090')!);
+    const keys=controllerKeys(root),rest=keys.map(k=>k.position.clone());
+    assert.equal(keys.length,11);
+    for(const k of keys.slice(0,2))assert.match(k.name,/^Rectangular key/);
+    const lamp=new T.Color(),panel=motorPanel(root,lamp);
+    for(const on of [true,false]){
+      const start=on?0:2000;
+      panel.update(start,!on,true);
+      const prior=lamp.clone(),i=on?0:1;
+      assert.ok(panel.press(on,start));
+      const frame=(t:number)=>panel.update(start+t*BUTTON_MS,on,false);
+      frame(.12);
+      assert.ok(keys[i].position.z<rest[i].z&&keys[i].position.z>rest[i].z-.0035);
+      assert.ok(lamp.equals(prior));
+      frame(CONTACT+.05);
+      assert.ok(Math.abs(keys[i].position.z-rest[i].z+.0035)<1e-8);
+      assert.equal(lamp.g>lamp.r,on);
+      keys.forEach((k,j)=>{if(j!==i)assert.deepEqual(k.position,rest[j])});
+      frame(RELEASE-.07);
+      assert.ok(keys[i].position.z>rest[i].z-.001);
+      frame(1);
+      assert.equal(lamp.g>lamp.r,on);
+      assert.deepEqual(keys.map(k=>k.position),rest);
+      assert.equal(frame(2),false);
+    }
+  }
+});
+
 test('every selectable prop keeps its independent moving parts',()=>{
   const {nodes}=data(79);
   const books=nodes.filter(n=>n.extras?.part==='volume');

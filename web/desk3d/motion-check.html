@@ -1,0 +1,21 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Terminal OK · Camera regression</title>
+<style>
+  body { background:#131819; color:#f6e7cf; font:15px monospace }
+  canvas { display:block; width:min(100%,960px); margin:auto }
+  pre { white-space:pre-wrap; columns:2 }
+  #terminal-source { display:none }
+</style>
+<canvas></canvas>
+<pre></pre>
+<script type="module">
+  import {checkMotion} from './motion-check.js';
+  const params=new URLSearchParams(location.search);
+  const report=line=>document.querySelector('pre').textContent+=line+'\n';
+  try{
+    const frames=await checkMotion(document.querySelector('canvas'),
+      Math.min(2560,Math.max(480,Number(params.get('width'))||1024)),report,params.has('raw'));
+    report('PASS · '+frames+' frames');
+  }catch(error){report('FAIL · '+error.message);throw error}
+</script>

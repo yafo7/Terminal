@@ -1,17 +1,24 @@
 import * as T from 'three';
+import { BUTTON_MS, CONTACT } from './motor-controller.ts';
+import { CASE_MS, CaseTransfer, cases } from './media-case.ts';
+import { mediaDevice } from './media-slot.ts';
+import { OpticalDrive } from './optical-drive.ts';
+import { Turntable } from './turntable.ts';
+import { shelfDrawer, shelfNotes } from './shelf-path.ts';
 import { drink } from './desk-motion.ts';
+import { DISSOLVE_MS,SETTLE_MS,type CarriedPainting } from './archive-painting.ts';
+import { archive,linkRoom,cabinetAt } from './room-files.ts';
+import { fileDrawing } from './archive-transfer.ts';
+import { drawing } from './artwork.ts';
+import type { StudioSequence } from './studio-motion.ts';
+import { diaryPath,folioPath } from './studio-files.ts';
 import type { Stage } from './stage';
 import type { SceneAction, SceneActionResult } from './scene-command-bus';
 import {
   angle,
-  diaryLeaf,
-  liftCD,
   present,
   ramp,
-  releaseBinding,
   slide,
-  spinRadians,
-  swapDisc,
   type Motion,
 } from './prop-motion.ts';
 
@@ -30,18 +37,12 @@ type ActiveRead = {
   auto: boolean;
   duration:number;
   returnAt:number;
+  finish?:()=>void;
+  onDock?:()=>void;
 };
 
 function firstObject(stage: Stage, key: string, index = 0): T.Object3D | undefined {
   return stage.interactive.get(key)?.[index];
-}
-
-function findNode(root: T.Object3D, predicate: (node: T.Object3D) => boolean): T.Object3D | undefined {
-  let result: T.Object3D | undefined;
-  root.traverse(node => {
-    if (!result && predicate(node)) result = node;
-  });
-  return result;
 }
 
 function targetBookIndex(target?: string): number {
@@ -64,10 +65,7 @@ export class ScenePropController {
   private activeRead?: ActiveRead;
   private drawers = new Map<T.Object3D,{motion:Motion,amount:number,time:number}>();
   private selectedDrawer?:T.Object3D;
-  private spinning = false;
-  private spinAngle = 0;
-  private spinLast = 0;
-  private boardLit = false;
+  readonly turntable = new Turntable();
   private receiver = 0;
   private receiverTarget = 0;
   private receiverTime = 0;
@@ -77,10 +75,129 @@ export class ScenePropController {
 
   get viewing(){return !!this.activeRead}
   get receiverOut(){return !!(this.receiver||this.receiverTarget)}
-  get returning(){return !!this.activeRead?.returning || (this.receiver>0&&!this.receiverTarget)}
+  get returning(){return !!this.filing?.leaving||!!this.activeRead?.returning || (this.receiver>0&&!this.receiverTarget)}
+  // Continuous playback and a held inspection leave the prompt available.
+  get executing(){
+    return !!this.animation||this.returning||this.refreshStart!==undefined||
+      this.dvd.busy||this.turntable.swapping||!!this.shelf;
+  }
   get autoReturning(){return this.returning||!!this.activeRead?.auto}
 
+  // Finish any remaining lift before moving the eye toward the held sheet.
+  leaveWithPainting():CarriedPainting|undefined{
+    const read=this.activeRead;
+    const exit=this.stage?.studio?.depart();
+    if(!read||!exit)return;
+    read.returning=true;
+    const from=read.progress,remaining=(1-from)*read.duration;
+    const push=2720;
+    let raised=false;
+    this.animate(remaining+push,t=>{
+      const ms=t*(remaining+push);
+      if(ms<remaining)read.motion(from+ms/read.duration);
+      else{
+        if(!raised){read.motion(1);raised=true}
+        exit.step((ms-remaining)/push);
+      }
+    },()=>{this.activeRead=undefined});
+    return {canvas:exit.canvas,pigment:exit.pigment};
+  }
+
+  private albumRead(album:NonNullable<Stage['album']>):ActiveRead{
+    const {step,duration}=album.route();
+    return {key:'archive',motion:step,progress:album.progress,returning:false,
+      auto:false,duration,returnAt:Infinity,finish:album.reset};
+  }
+
+  private liftAlbum(album:NonNullable<Stage['album']>,picture?:string){
+    this.selectDrawer(album.drawer);
+    // Do not lift through the cabinet roof on a nested cd or a quick cat.
+    const wait=(1-this.drawers.get(album.drawer)!.amount)*650;
+    const from=album.progress,to=picture?1:album.raised;
+    if(to===from)return;
+    const read=this.albumRead(album);
+    if(picture){
+      const canvas=drawing(picture);
+      album.display(canvas?{canvas,pigment:1}:undefined);
+      this.activeRead=read;
+    }
+    const duration=(to-from)*album.total;
+    this.animate(wait+duration,t=>{
+      const ms=Math.max(0,t*(wait+duration)-wait);
+      read.progress=T.MathUtils.lerp(from,to,Math.min(1,ms/duration));
+      read.motion(read.progress);
+    });
+  }
+
+  private stowAlbum(onDock?:()=>void){
+    const album=this.stage?.album;
+    if(!album?.holding||this.activeRead)return;
+    this.activeRead={...this.albumRead(album),onDock};
+    this.closeRead();
+  }
+
+  arriveWithPainting(art:CarriedPainting,blend:(amount:number)=>void){
+    const album=this.stage?.album;
+    if(!album){blend(1);return}
+    this.selectDrawer(album.drawer);
+    album.display(art);
+    album.arrive(0);
+    const duration=DISSOLVE_MS+SETTLE_MS;
+    // Match the painting on the right page from the very first archive
+    // frame. Don't replay a pickup or open the cover during the dissolve.
+    this.animate(duration,t=>{
+      blend(ramp(t*duration,0,DISSOLVE_MS));
+      album.arrive(t*duration);
+    },()=>{
+      this.cancelArrival=undefined;
+      this.activeRead=this.albumRead(album);
+    });
+    this.cancelArrival=()=>{blend(1);album.reset()};
+  }
+  private cancelArrival?:()=>void;
+
+  private filing?:{cancel:()=>void;leaving:boolean};
+  private filePicture(stage:Stage,album:NonNullable<Stage['album']>,action:SceneAction){
+    const target=firstObject(stage,'drawer:'+cabinetAt(linkRoom));
+    if(!target||this.animation||this.activeRead)return {handled:false,reply:'[busy]'};
+    // Borrow the exact drawer tracks, including any partial extension from a
+    // quick cd. No second slide can overwrite the choreography in update().
+    const borrow=(node:T.Object3D)=>{
+      const track=this.drawers.get(node)??{motion:slide(node),amount:0,time:0};
+      this.drawers.delete(node);
+      if(this.selectedDrawer===node)this.selectedDrawer=undefined;
+      return track;
+    };
+    const source=borrow(album.drawer);
+    const destination=borrow(target);
+    const keepBook=action.cwd===action.paper!.from;
+    const keepSource=keepBook||action.cwd===archive;
+    const canvas=drawing(action.paper!.name);
+    album.display(canvas?{canvas,pigment:1}:undefined);
+    const seq=fileDrawing(stage.camera,album,target,source,destination,keepBook,keepSource);
+    this.filing={cancel:seq.cancel,leaving:false};
+    this.animate(seq.duration,seq.step,now=>{
+      const leaving=this.filing?.leaving;
+      this.filing=undefined;
+      if(keepSource){
+        source.amount=1;
+        source.time=now;
+        this.drawers.set(album.drawer,source);
+        this.selectedDrawer=album.drawer;
+      }
+      if(leaving)this.stowAlbum();
+    });
+  }
+  private cancelFiling(){
+    if(!this.filing)return;
+    this.filing.cancel();
+    this.filing=undefined;
+    this.animation=undefined;
+  }
+
   returnToRest(){
+    if(this.filing){this.filing.leaving=true;return}
+    if(!this.cancelArrival)this.stowAlbum();
     if(this.activeRead&&!this.activeRead.returning)this.closeRead();
     if(this.receiverTarget)this.hang();
   }
@@ -89,12 +206,45 @@ export class ScenePropController {
     this.receiverTime=performance.now();
     if(!this.receiver&&!this.activeRead)this.stage?.setInteractiveLive(false);
   }
-  private openedBooks = new Set<string>();
-  private cdSpinning = false;
-  private cdSpinAngle = 0;
-  private cdSpinLast = 0;
+  readonly dvd = new OpticalDrive();
+  private shelf?:{route:CaseTransfer,start:number};
+
+  resetFiles(){
+    this.cancelFiling();
+    if(this.cancelArrival){this.cancelArrival();this.animation=undefined}
+    this.cancelArrival=undefined;
+    if(this.activeRead){
+      this.activeRead.motion(0);
+      this.activeRead.finish?.();
+    }else if(this.animation){
+      if(this.stage?.studio){
+        this.animation.step(1);
+        this.animation.done?.(performance.now());
+      }else this.animation.step(0);
+    }
+    this.stage?.album?.reset();
+    this.stage?.studio?.reset();
+    this.stage?.portableRadio?.reset();
+    this.activeRead=this.animation=undefined;
+    for(const {motion} of this.drawers.values())motion(0);
+    this.drawers.clear();
+    this.selectedDrawer=undefined;
+    this.shelf?.route.dispose();
+    this.shelf=undefined;
+    this.dvd.reset();
+    this.turntable.reset();
+    this.receiverTarget=this.receiver=0;
+    this.stage?.setReceiverMotion?.(0);
+    if(this.refreshStart!==undefined)this.stage?.refreshScreen(1);
+    this.refreshStart=undefined;
+    this.stage?.exposeRack?.(false);
+    this.stage?.setInteractiveLive(false);
+  }
 
   attach(stage: Stage) {
+    this.cancelFiling();
+    this.cancelArrival?.();
+    this.cancelArrival=undefined;
     if (this.receiver) this.stage?.setReceiverMotion(0);
     if (this.activeRead) {
       this.activeRead.motion(0);
@@ -102,6 +252,7 @@ export class ScenePropController {
     }
     if(this.refreshStart!==undefined)this.stage?.refreshScreen(1);
     this.refreshStart=undefined;
+    this.stage?.album?.reset();
     // The Room keeps its meshes when the camera turns back to the desk.
     this.selectDrawer();
     if(stage!==this.stage){
@@ -109,17 +260,21 @@ export class ScenePropController {
       this.drawers.clear();
       this.darkSince=undefined;
     }
+    if(stage!==this.stage){
+      const rack=firstObject(stage,'M-091');
+      if(this.shelf){
+        this.shelf.route.bind(rack);
+        if(!rack)this.shelf=undefined;
+      }
+      this.dvd.bindRack(rack);
+      this.turntable.bindRack(rack);
+    }
     this.stage = stage;
     this.animation = undefined;
     this.activeRead = undefined;
-    this.spinning = false;
-    this.spinAngle = 0;
-    this.boardLit = false;
+    this.turntable.bind(firstObject(stage, 'M-089'));
     this.receiverTarget = this.receiver = 0;
-    this.openedBooks.clear();
-    this.cdSpinning = false;
-    this.cdSpinAngle = 0;
-    this.cdSpinLast = 0;
+    this.dvd.bind(firstObject(stage,'M-075'),true);
     stage.setInteractiveLive(false);
   }
 
@@ -168,29 +323,19 @@ export class ScenePropController {
         animation.done?.(now);
       }
     }
-    if (this.spinning && this.stage) {
-      const player = firstObject(this.stage, 'M-089');
-      const spinNode = player && findNode(player, node => node.userData.interaction === 'spin');
-      if (spinNode) {
-        this.spinAngle += spinRadians(Math.max(0, now - this.spinLast), 33.333333333333336);
-        spinNode.rotation.y = this.spinAngle;
-      }
-      this.spinLast = now;
+    const turning = this.turntable.update(now);
+    // The spindle is hidden while playing. Only the tray and key need a full
+    // frame rate. The rack invalidates the display on each second boundary.
+    const optical = this.dvd.busy;
+    this.dvd.update(now);
+    const shelf=this.shelf;
+    if(shelf){
+      const ms=Math.max(0,now-shelf.start);
+      shelf.route.update(ms,undefined,true);
+      if(ms>=CASE_MS.closed)this.shelf=undefined;
     }
-    if (this.cdSpinning && this.stage) {
-      const dvd = firstObject(this.stage, 'M-075');
-      const motor = dvd && findNode(dvd, node => node.userData.part === 'cd_motor');
-      if (motor) {
-        const rpm = Number(motor.userData.preview_rpm) || 34;
-        this.cdSpinAngle += spinRadians(Math.max(0, now - this.cdSpinLast), rpm);
-        // The spindle, retaining teeth and the disc are children of the same
-        // authored motor node. Rotating that node keeps the hub concentric
-        // with the recessed tray while the tray is extended.
-        motor.rotation.y = this.cdSpinAngle;
-      }
-      this.cdSpinLast = now;
-    }
-    return adapting || refreshing || sliding || lifting || !!animation || this.spinning || this.cdSpinning;
+    this.stage?.exposeRack?.(!!this.shelf||this.turntable.movingCase||this.dvd.movingCase);
+    return adapting || refreshing || sliding || lifting || !!animation || turning || optical || !!shelf;
   }
 
   private animate(duration: number, step: Motion, done?: (now:number) => void) {
@@ -198,27 +343,31 @@ export class ScenePropController {
   }
 
   private finishRead() {
+    this.activeRead?.finish?.();
     if(!this.receiverOut)this.stage?.setInteractiveLive(false);
     this.activeRead = undefined;
   }
 
-  private present(key: string, index = 0, orientation = angle('x', 0), auto = false): SceneActionResult {
+  private present(key: string, index = 0, orientation = angle('x', 0), auto = false, body?:string): SceneActionResult {
     const stage = this.stage;
-    const object = stage && firstObject(stage, key, index);
+    const book=body!==undefined?stage?.notebook:undefined;
+    const object = book?.root??(stage && firstObject(stage, key, index));
     if (!stage || !object) {
       return { handled: false, reply: '[error] 当前场景没有这个对象', description: `未找到可交互对象：${key}` };
     }
     if(this.animation||this.activeRead)return {handled:false,reply:'[busy]',description:'请先放回当前道具。'};
     const isCup=key==='cup';
     // Lift the wide frame above the handle of the mug before moving left.
-    const lift=key==='card'?.225:key==='photo1'?.286:key==='photo2'?.242:0;
+    const lift=key==='card'?.225:key==='photo1'?.286:key==='photo2'?.242:(key==='key'&&stage.album ? .31 : 0);
     const side=key==='photo2'||key==='card'?-1:1;
     const pose=angle('z',.027*side).multiply(angle('y',-.119*side))
       .multiply(angle('x',-.056)).multiply(orientation);
-    const motion=isCup&&auto?drink(object,stage.camera):present(object,stage.camera,pose,undefined,true,.74,true,lift);
-    stage.setInteractiveLive(true,object);
-    const duration=isCup&&auto?2020:1340;
-    const read:ActiveRead={key,motion,progress:0,returning:false,auto,duration,returnAt:Infinity};
+    book?.take(key,body??'');
+    const motion=isCup&&auto?drink(object,stage.camera):present(object,stage.camera,pose,book?.open,true,.74,true,lift,stage.shelf?.readingPosition,
+      key==='key'&&stage.shelf?.boxOpen?'key':undefined);
+    if(!book)stage.setInteractiveLive(true,object);
+    const duration=isCup&&auto?2020:book?1650:1340;
+    const read:ActiveRead={key,motion,progress:0,returning:false,auto,duration,returnAt:Infinity,finish:book?.restore};
     this.activeRead=read;
     this.animate(duration,t=>{read.progress=t;motion(t)},now=>{if(auto)read.returnAt=now+3000});
     return {reply:'[ok] 对象已移至镜头前',description:isCup?'现在时间比你更渴了。':auto?'':'输入 q、quit 或按 Esc 放回。'};
@@ -226,13 +375,16 @@ export class ScenePropController {
 
   private closeRead(now=performance.now()):SceneActionResult{
     const active=this.activeRead;
-    if(!active)return {reply:'[ok] 已退出阅读',description:'当前没有悬浮阅读对象。'};
+    if(!active)return {reply:'[ok] 已退出阅读'};
     if(!active.returning){
       active.returning=true;
       active.returnAt=Infinity;
       const from=active.progress;
       this.animation={start:now,duration:Math.max(1,active.duration*from),
-        step:t=>active.motion(from*(1-t)),done:()=>this.finishRead()};
+        step:t=>active.motion(from*(1-t)),done:()=>{
+          active.onDock?.();
+          this.finishRead();
+        }};
     }
     return {reply:'[ok] 已退出阅读',description:'道具正在沿原路径返回原位。'};
   }
@@ -253,61 +405,49 @@ export class ScenePropController {
   private moveDrawer(target?: string): SceneActionResult | undefined {
     const stage = this.stage;
     const key = cabinetKey(target);
-    const shelfDrawer = stage && target?.toLowerCase() === 'x02-y02'
-      ? firstObject(stage, 'M-083')
-      : undefined;
-    if(!key)this.selectDrawer();
-    if (!stage || (!key && !shelfDrawer)) return undefined;
-    const drawer = shelfDrawer ?? firstObject(stage, key!);
-    if (!drawer) return undefined;
-    const slideNode = findNode(drawer, node =>
-      node.userData.part === 'drawer' ||
-      node.userData.travel_axis === '-Y' ||
-      node.name === 'Sliding drawer',
-    ) ?? drawer;
-    if(key)this.selectDrawer(slideNode);
-    else{
-      const motion=slide(slideNode);
-      stage.setInteractiveLive(true);
-      this.animate(650,t=>motion(ramp(t)),()=>stage.setInteractiveLive(false));
-    }
+    // Room drawer roots are already the sliding nodes. Lab M-083 belongs
+    // to BookshelfView so an open binder and the drawer cannot overlap.
+    const drawer=stage&&key?firstObject(stage,key):undefined;
+    this.selectDrawer(drawer);
+    if(!drawer)return;
     return {
       reply: '[ok] 抽屉已打开',
-      description: shelfDrawer ? 'x02-y02 单层金属抽屉沿滑轨拉出。' : `${target} 抽屉沿滑轨拉出。`,
+      description: `${target} 抽屉沿滑轨拉出。`,
     };
   }
 
-  private openBook(key: 'diary' | 'sketchbook'): SceneActionResult | undefined {
-    const stage = this.stage;
-    const book = stage && firstObject(stage, key);
-    if (!stage || !book) return undefined;
-    if (this.openedBooks.has(key)) {
-      return {
-        handled: false, reply: key === 'diary' ? '[ok] 日记已打开' : '[ok] 画册已打开',
-        description: key === 'diary' ? '日记页面已经展开。' : '画册封面已经展开。',
-      };
+  private sequence(seq:StudioSequence,key?:string,auto=false){
+    const {step,duration,finish}=seq;
+    if(!key){
+      this.animate(duration,step,finish);
+      return;
     }
-    const cover = findNode(book, node => node.userData.book_part === 'cover');
-    const band = findNode(book, node => node.userData.book_part === 'fastening');
-    if (!cover) return undefined;
-    const binding = band ? releaseBinding(cover, band) : (t: number) => {
-      cover.rotation.z = cover.userData.open_radians * ramp(t);
-    };
-    const leaf = key === 'diary'
-      ? findNode(book, node => node.userData.part === 'diary_page')
-      : undefined;
-    const page = leaf ? diaryLeaf(leaf) : undefined;
-    this.openedBooks.add(key);
-    stage.setInteractiveLive(true);
-    this.animate(920, t => {
-      const eased = ramp(t);
-      binding(eased);
-      if (page) page(ramp(t, .42, 1));
-    }, () => stage.setInteractiveLive(false));
-    return {
-      reply: key === 'diary' ? '[ok] 日记已打开' : '[ok] 画册已打开',
-      description: key === 'diary' ? '日记本翻开，日期页面已露出。' : '画册封面翻开，画作目录已露出。',
-    };
+    const read:ActiveRead={key,motion:step,progress:0,returning:false,auto,duration,returnAt:Infinity,finish};
+    this.activeRead=read;
+    this.animate(duration,t=>{read.progress=t;step(t)},now=>{if(auto)read.returnAt=now+3000});
+    return {reply:'[ok] 对象已移至镜头前'};
+  }
+
+  private studioAction(action:SceneAction,studio:NonNullable<Stage['studio']>):SceneActionResult|undefined{
+    const {kind,target='',args=[],paper,cwd}=action;
+    if(kind==='change-directory'){
+      const sequence=studio.directory(cwd);
+      if(sequence)this.sequence(sequence);
+    }else if(kind==='move'&&paper){
+      this.sequence(studio.transfer(paper));
+    }else if(kind==='run'&&target==='easel'){
+      if(args.length)this.sequence(studio.paint());
+    }else if(kind==='read'){
+      if(target==='easel'&&args.length)return args[0]==='close'?this.closeRead():undefined;
+      if(target!=='easel'&&paper?.from===folioPath)
+        return this.sequence(studio.readBook('sketchbook',paper.name),'sketchbook');
+      if(target==='easel'||paper)return this.sequence(studio.readPaper(paper),target);
+      if(target==='diary'||cwd===diaryPath&&target.endsWith('.txt'))
+        return this.sequence(studio.readBook('diary',target),'diary');
+      if(target==='sketchbook')return this.sequence(studio.readBook('sketchbook',target),'sketchbook');
+    }else if(kind==='run'&&(target==='diary'||target==='sketchbook')){
+      return this.sequence(studio.readBook(target,target),target,true);
+    }
   }
 
   private run(target = '', args: string[] = []): SceneActionResult | undefined {
@@ -322,56 +462,34 @@ export class ScenePropController {
       return {reply:lamp.off?'[ok] 台灯已关闭':'[ok] 台灯已点亮'};
     }
     if(key==='cup'&&firstObject(stage,'cup'))return this.present('cup',0,angle('x',0),true);
-    if (key === 'key') return firstObject(stage,'key') ? this.present('key', 0, angle('x', Math.PI / 2),true) : undefined;
-    if (key === 'board') {
-      this.boardLit = !this.boardLit;
-      const board = firstObject(stage, 'M-074');
-      if (board) {
-        const base = board.scale.clone();
-        this.animate(420, t => board.scale.copy(base).multiplyScalar(1 + .015 * ramp(t)));
-      }
-      if (!args[0]) return;
-      return {
-        reply: '[ok] 拓图板已点亮',
-        description: this.boardLit ? '板面亮度已增强，二维码区域可供查看。' : '拓图板恢复待机亮度。',
-      };
-    }
+    if (key === 'key') return firstObject(stage,'key')?.visible ?
+      this.present('key',0,angle('z',Math.PI/2).multiply(angle('x',Math.PI/2)),true):undefined;
     if (key === 'controller'||key==='player') {
+      if(key==='controller'&&!args[0])return;
       const yes=key==='player'||/^(y|yes)$/i.test(args[0]??'');
-      this.spinning = yes;
-      this.spinLast = performance.now();
+      if(yes&&this.turntable.ejected)return {handled:false,reply:'[error] player',description:'(empty)'};
+      const now=performance.now();
+      const pressing=key==='controller'&&stage.rack?.pressMotor(yes,now);
+      this.turntable.setPlaying(yes,now,pressing?BUTTON_MS*CONTACT:0);
       return {
         reply: yes ? '[ok] 播放开始' : '[ok] 播放停止',
-        description: yes ? '黑胶唱片开始旋转，唱针保持在唱片沟槽。' : '唱片停止旋转。',
+        description: yes ? '黑胶唱片开始旋转，唱臂抬起并移向沟槽。' : '唱片停止旋转，唱臂抬起归位。',
       };
     }
     if (key === 'dvd') {
-      const dvd = firstObject(stage, 'M-075');
-      const motor = dvd && findNode(dvd, node => node.userData.part === 'cd_motor');
-      if (!dvd || !motor) {
+      if (!this.dvd.available) {
         return {
           handled: false, reply: '[error] 当前场景没有 DVD 播放机',
           description: '请先进入 Lab 工作台。',
         };
       }
-      this.cdSpinning = true;
-      this.cdSpinLast = performance.now();
+      if(this.dvd.ejected)return {handled:false,reply:'[error] DVD',description:'(empty)'};
+      this.dvd.play();
       return {
         reply: '[ok] DVD 播放开始',
-        description: '托盘中心主轴开始旋转，光盘由圆形槽位和中心柱固定。',
+        description: '播放键按下，右侧数码屏显示剩余时长。',
       };
     }
-    if (key === 'easel') {
-      const easel = firstObject(stage, 'easel');
-      if (easel) {
-        const base = easel.scale.clone();
-        this.animate(820, t => easel.scale.copy(base).multiplyScalar(1 + .02 * Math.sin(Math.PI * ramp(t))));
-      }
-      if (!args[0]) return;
-      return { reply: '[ok] 画架已准备', description: args[0] ? `正在绘制：${args[0]}` : '画布已准备。' };
-    }
-    if (key === 'diary') return this.present('diary', 0, angle('x', Math.PI / 2),true);
-    if (key === 'sketchbook') return this.present('sketchbook', 0, angle('x', .18),true);
     if (key === 'computer') {
       this.refreshStart=performance.now();
       return { reply: '[ok] 屏幕已刷新', description: '电脑从上到下完成一次扫描刷新。' };
@@ -390,42 +508,59 @@ export class ScenePropController {
       if (action.target) return;
       return this.closeRead();
     }
+    if(stage.studio&&action.scene==='Studio'&&(
+      action.kind==='read'||action.kind==='move'||action.kind==='change-directory'||
+      action.kind==='run'&&['easel','diary','sketchbook'].includes(action.target??''))){
+      return this.studioAction(action,stage.studio);
+    }
     if (action.kind === 'read') {
       const target = (action.target ?? '').toLowerCase();
+      if(action.scene==='Room'&&action.paper&&stage.album){
+        this.liftAlbum(stage.album,action.paper.name);
+        return;
+      }
+      if(stage.notebook&&shelfNotes.includes(target)){
+        return this.present(target,0,angle('x',0),false,action.description??'');
+      }
       if (target === 'photo1' || target === 'photo1.txt') return this.present('photo1');
       if (target === 'photo2' || target === 'photo2.txt') return this.present('photo2');
       if (target === 'card' || target === 'card.txt') return this.present('card', 0, angle('x', Math.PI/2));
       if(target==='cup')return this.present('cup');
-      if (target === 'easel' && action.args?.length) return this.closeRead();
-      if (target === 'diary' || target.endsWith('.txt') && action.cwd.toLowerCase().includes('/diary')) {
-        return this.present('diary', 0, angle('x', Math.PI / 2));
+      if (target === 'easel' && action.args?.[0]==='close') return this.closeRead();
+      if(action.scene==='Studio'&&action.cwd===folioPath&&/\.(?:png|jpe?g|webp)$/i.test(target)){
+        return this.present('sketchbook',0,angle('x',.18));
       }
-      if (action.cwd.toLowerCase().includes('/sketchbook') &&
-        /\.(?:png|jpe?g|webp)$/i.test(target)) {
-        return this.present('sketchbook', 0, angle('x', .18));
-      }
-      if (target === 'easel') return this.present('easel', 0, angle('x', Math.PI / 2));
-      if (target === 'sketchbook') return this.present('sketchbook', 0, angle('x', .18));
       if (/^x07-y03-\d+(\.txt)?$/i.test(target)) {
-        return this.present('book:x07-y03', targetBookIndex(target), angle('x', Math.PI / 2));
+        return this.present('book:x07-y03', targetBookIndex(target), angle('y', Math.PI / 2));
       }
       if (target === 'key' || target === 'key.obj') return this.present('key', 0, angle('x', Math.PI / 2));
-      if (target === 'box') return this.present('box', 0, angle('x', Math.PI / 2));
+      if (target === 'box'&&!stage.shelf?.boxOpen) return this.present('box', 0, angle('x', Math.PI / 2));
       if (target === 'papers') return this.present('papers', 0, angle('x', Math.PI / 2));
       return;
     }
     if (action.kind === 'change-directory') {
       const target = action.target?.toLowerCase();
-      if (target === 'diary' || target === 'sketchbook') {
-        return this.openBook(target);
-      }
       if (target === 'dvd' || target === 'cd-player' || target === 'cdplayer') {
         return {
           reply: '[ok] 已打开 DVD 目录',
           description: 'DVD 托盘目录已打开，可使用 mv <文件>.mp4 dvd。',
         };
       }
-      return this.moveDrawer(action.target);
+      if(action.scene==='Room'){
+        if(stage.album&&action.cwd===archive+'/sketchbook'){
+          this.liftAlbum(stage.album);
+          return;
+        }
+        if(stage.album?.holding){
+          this.stowAlbum(()=>this.moveDrawer(action.target));
+          return;
+        }
+        return this.moveDrawer(action.target);
+      }
+      if(action.cwd===shelfDrawer)return {
+        reply:'[ok] 抽屉已打开',description:'cb2-2 单层金属抽屉沿滑轨拉出。',
+      };
+      return;
     }
     if (action.kind === 'phone') {
       this.receiverTarget = action.target === 'phone' ? 1 : 0;
@@ -438,50 +573,34 @@ export class ScenePropController {
       return this.run(action.target, action.args);
     }
     if (action.kind === 'move') {
-      const target = (action.args?.[0] ?? '').toLowerCase().split(/[\\/]/).at(-1) ?? '';
-      if (target.includes('player')) {
-        const player = firstObject(stage, 'M-089');
-        const turntableArm = player && findNode(player, node => node.userData.interaction === 'tonearm');
-        const vinyl = player && findNode(player, node => node.userData.part === 'vinyl');
-        const swap = turntableArm && vinyl ? swapDisc(turntableArm, vinyl) : undefined;
-        if (swap) {
-          stage.setInteractiveLive(true);
-          this.animate(980, t => {
-            const eased = ramp(t);
-            swap?.(eased);
-          }, () => stage.setInteractiveLive(false));
-          return {
-            reply: '[ok] 已放入 player',
-            description: '唱针划开，黑胶沿中轴落到唱盘，唱针随后回到唱片沟槽。',
-          };
+      if(stage.album&&action.scene==='Room'&&action.paper?.to===linkRoom)
+        return this.filePicture(stage,stage.album,action);
+      const target = (action.args?.[0] ?? '').toLowerCase().split(/[\\/]/).filter(Boolean).at(-1) ?? '';
+      const device=action.media?.device??mediaDevice(target);
+      if(device){
+        const dvd=device==='dvd',remove=!!action.media?.remove;
+        const index=action.media?.index;
+        const rack=firstObject(stage,'M-091');
+        if(!(dvd?this.dvd.available:this.turntable.available))
+          return {handled:false,reply:'[error] '+device,description:'请先进入 Lab 工作台。'};
+        const blocked={handled:false,reply:'[busy]',description:device};
+        if(this.dvd.busy||this.turntable.swapping||this.shelf)return blocked;
+        const route=rack&&index!==undefined&&cases(rack,device)[index]
+          ?new CaseTransfer(device,index,action.media?.caseOnly?!remove:remove,this.turntable.onCaseSound):undefined;
+        route?.bind(rack);
+        const now=performance.now();
+        if(action.media?.caseOnly){
+          if(!route)return {handled:false,reply:'[error] cd-rack'};
+          this.shelf={route,start:now};
+          route.update(0,undefined,true);
+          return {reply:'[ok] 已移动对象'};
         }
-      }
-      if (target === 'dvd' || target === 'cd-player' || target === 'cdplayer') {
-        const cdPlayer = firstObject(stage, 'M-075');
-        const tray = cdPlayer && findNode(cdPlayer, node => node.userData.interaction === 'slide');
-        const motor = cdPlayer && findNode(cdPlayer, node => node.userData.part === 'cd_motor');
-        const disc = cdPlayer && findNode(cdPlayer, node => node.userData.part === 'cd_disc');
-        const trayMotion = tray ? slide(tray) : undefined;
-        if (trayMotion) {
-          this.cdSpinning = true;
-          this.cdSpinLast = performance.now();
-          stage.setInteractiveLive(true);
-          this.animate(980, t => {
-            const eased = ramp(t);
-            trayMotion(eased);
-            // Keep the authored disc seated on the optical well. This is
-            // deliberately a no-op transform that documents the invariant and
-            // prevents future tray edits from detaching the disc and spindle.
-            if (disc && motor && disc.parent !== motor) motor.add(disc);
-          }, () => stage.setInteractiveLive(false));
-          return {
-            reply: '[ok] 已放入 DVD',
-            description: '托盘拉出，光盘落入圆形槽位，中心固定柱开始旋转。',
-          };
-        }
-      }
-      if (target.includes('board')) {
-        return this.run('board');
+        const ok=dvd?(remove?this.dvd.eject(now,route):this.dvd.load(now,route))
+          :this.turntable.transfer(remove,now,route);
+        if(!ok)return blocked;
+        if(remove)return {reply:'[ok] 已移出 '+(dvd?'DVD':'player'),description:action.target+' → '+action.args?.[0]};
+        return dvd?{reply:'[ok] 已放入 DVD',description:'托盘弹出，光盘落入中心槽，托盘收回。'}
+          :{reply:'[ok] 已放入 player',description:'唱臂让开后，黑胶沿中轴落到唱盘。'};
       }
       if (target.includes('sketchbook')) {
         return { reply: '[ok] 已放入 sketchbook', description: '画作已加入画册，可使用 cat easel 或 cat 画作阅读。' };

@@ -1,8 +1,9 @@
 import { mix } from './sound-mix.ts';
-import { book, clockBeep, drawer, effect, floating, paint, record, swap, tray } from './prop-sound.ts';
+import { book, clockBeep, drawer, effect, floating, motorClick, recordContact, recordMotor } from './prop-sound.ts';
 import type { Cue } from './sound-cues.ts';
 import type { SceneAction } from './scene-command-bus.ts';
 import { setNumber } from './shots.ts';
+import type { ArchiveCue } from './archive-transfer.ts';
 import { LOCK_MS, TUNE_RATE } from './radio-tuning.ts';
 
 export function soundView(id:number) {
@@ -58,6 +59,7 @@ export class SceneSound {
     mix.bed('space',view.air,view.space,'space',1.05,view.air==='rain'?-.19:0);
     if(setNumber(id)===1)void mix.prepare('call');
     if([13,14,15].includes(setNumber(id)))void mix.prepare('send','receive','station');
+    if(setNumber(id)===16)void mix.prepare('station');
     if(setNumber(id)===14)void mix.prepare('record');
     if(setNumber(id)===16)mix.bed('curtain','cloth',.036,'space',1,-.35);
     else mix.stop('curtain',.55);
@@ -159,20 +161,67 @@ export class SceneSound {
     if(playing)this.offRadio();
     this.duck();
   }
-  motor(on:boolean,offset=0){
+  motor(on:boolean){
+    if(this.ended)return;
     if(on)this.offRadio();
+    recordMotor(on);
+  }
+  needle(on:boolean,offset:number){
+    if(this.ended)return;
     this.recordOn=on;
-    record(on,offset);
+    recordContact(on,offset);
     this.duck();
   }
-  end(){
+  stopRecord(){
+    this.recordOn=false;
+    mix.stop('motor');
+    mix.stop('disc');
+    this.duck();
+  }
+  resetFiles(){
+    this.external=false;
+    this.stopRecord();
+    this.reading=undefined;
+    this.stopVoice();
+    this.offRadio();
+    mix.stop('dvd');
+  }
+  end(timeout=false){
     this.ended=true;
     this.recordOn=this.tuning=this.station=false;
     this.stopVoice();
     mix.clear(.085);
-    effect('switch',.31,0,0,.61);
+    if(timeout)effect('long',.24,-.12);
+    else effect('switch',.31,0,0,.61);
   }
-  action({kind,target='',args=[],scene,cwd}:SceneAction){
+  // These contacts follow the animation timeline, including a partial
+  // reverse. The command only controls ambience and the reading mix.
+  studioCue=(cue:ArchiveCue)=>{
+    if(this.ended)return;
+    switch(cue){
+      case 'sourceOpen':drawer(true,.42);break;
+      case 'sourceClose':drawer(false,.42);break;
+      case 'extract':floating('folio',false,.46);break;
+      case 'glide':effect('air',.085,-.08,0,.88);break;
+      case 'linkOpen':drawer(true,-.18,true);break;
+      case 'land':effect('leaf',.25,-.18,0,1.19);break;
+      case 'linkClose':drawer(false,-.18,true);break;
+      case 'tie':effect('peel',.15,.33,0,1.1);break;
+      case 'hinge':effect('leather',.19,.28,0,1.47);break;
+      case 'page':effect('turn',.19,.03,0,1.74);break;
+      case 'pull':floating('folio',false,-.08);break;
+      case 'lift':floating('leaf',false,.23);break;
+      case 'settle':effect('card',.16,.14,0,.89);break;
+      case 'cover':effect('cover',.21,.28,0,1.42);break;
+      case 'brush':effect('brush',.15,-.14,0,1.92);break;
+      case 'paint':effect('brush',.18,-.24,0,1.59);break;
+    }
+  };
+  // Trigger on actual rail motion, after the shelf camera and binder settle.
+  shelfDrawer=(open:boolean)=>{
+    if(!this.ended)drawer(open,.26,true);
+  };
+  action({kind,target='',args=[],scene,cwd,media,paper,placingDrawing}:SceneAction){
     if(this.ended)return;
     const key=target.toLowerCase().replace(/\.(txt|device|obj)$/,'');
     const arg=args[0];
@@ -193,7 +242,7 @@ export class SceneSound {
       this.offRadio();
       this.tuning=true;
       const pan=scene==='Studio' ? .28 : .39;
-      const moving=scene==='Lab'&&(arg==='noise'||arg==='tuned');
+      const moving=arg==='noise'||arg==='tuned';
       this.sweep=effect('tune',.16,pan,0,moving?TUNE_RATE:1);
       if(arg==='tuned'){
         this.station=true;
@@ -217,25 +266,30 @@ export class SceneSound {
       if(key==='radio'||key==='mic'||(!this.reading&&this.tuning)){
         this.offRadio();effect('switch',.22,-.2);return;
       }
-      if(this.reading)floating(this.reading,true);
+      if(this.reading){
+        if(scene==='Studio'||key==='easel'||scene==='Room'&&this.reading==='folio')effect('air',.072,.08,0,1.12);
+        else floating(this.reading,true);
+      }
       this.reading=undefined;
       this.duck();
       return;
     }
     if(kind==='read'){
-      if(/^world:/i.test(cwd))return;
       if(key==='photo3'||key==='photo4'){effect('card',.11);return}
       const cue:Cue=key==='key'?'brass':key.startsWith('photo')||key==='card'?'card':
         key==='easel'||/sketchbook/i.test(cwd)?'folio':key==='diary'||/diary/i.test(cwd)?'turn':
         key==='box'?'case':key.startsWith('x07-y03')?'leather':'leaf';
       this.reading=cue;
-      floating(cue,false,key==='photo1' ? .26 : key==='photo2' ? .38 : 0);
+      if(scene!=='Studio'&&!(scene==='Room'&&paper))floating(cue,false,key==='photo1' ? .26 : key==='photo2' ? .38 : 0);
       this.duck();
       return;
     }
     if(kind==='change-directory'){
-      if(key==='diary'||key==='sketchbook')book(true);
-      if(/^cb\d-\d$/.test(key)||key==='x02-y02')drawer(true,key.startsWith('cb')?(Number(key[2])-2.5)*.28:-.31,key==='x02-y02');
+      if(scene!=='Studio'&&(key==='diary'||key==='sketchbook'))book(true);
+      if(scene==='Room'&&key!==arg){
+        if(arg&&/^cb\d-\d$/.test(arg))drawer(false,(Number(arg[2])-2.5)*.28);
+        if(/^cb\d-\d$/.test(key))drawer(true,(Number(key[2])-2.5)*.28);
+      }
       if(key==='cd-rack')effect('sleeve',.23,.28);
       if(key==='drafting-board')effect('card',.14,-.3);
       if(key==='easel')effect('folio',.17,-.32);
@@ -243,9 +297,10 @@ export class SceneSound {
       return;
     }
     if(kind==='move'){
-      const dest=arg?.toLowerCase().split(/[\\/]/).pop();
-      if(dest==='player')swap(.98);
-      else if(dest==='dvd'){tray(true);mix.bed('dvd','motor',.054,'effects',.86,.28)?.pitch(1.3)}
+      if(media||paper)return;
+      const dest=arg?.toLowerCase().split(/[\\/]/).filter(Boolean).pop();
+      if(dest==='player')return; // Sleeve sound follows the actual disc lift.
+      else if(dest==='dvd'||dest==='cd-player'||dest==='cdplayer')return; // Timed by the tray.
       else if(key==='key')effect('brass',.35);
       else if(dest==='board'||dest==='easel')effect('folio',.28,-.33);
       else effect('leaf',.25);
@@ -253,15 +308,18 @@ export class SceneSound {
     }
     if(kind!=='run')return;
     switch(key){
+      case 'controller':if(arg)motorClick(arg==='yes');break;
       case 'clock':clockBeep();break;
       case 'computer':effect('scan',.18,scene==='Studio' ? .33 : -.15);break;
       case 'cup':floating('ceramic');break;
       case 'light':effect('switch',.27,.24);break;
       case 'key':effect('brass',.32);effect('lock',.25,.17,.59);break;
-      case 'board':effect('switch',.25,-.31);effect(arg?'card':'scan',.14,-.3,.09,1.35);break;
-      case 'dvd':effect('switch',.19,.25);mix.bed('dvd','motor',.074,'effects',.38,.28)?.pitch(1.83);break;
-      case 'easel':if(arg)paint();else effect('leather',.13,-.3);break;
-      case 'sketchbook':case 'diary':book(true);break;
+      case 'board':
+        if(placingDrawing)effect('card',.17,-.3);
+        else{effect('switch',.25,-.31);effect('scan',.14,-.3,.09,1.35)}
+        break;
+      case 'easel':if(!arg)effect('leather',.13,-.3);break;
+      case 'sketchbook':case 'diary':if(scene!=='Studio')book(true);break;
     }
   }
 }

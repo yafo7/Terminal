@@ -1,3 +1,5 @@
+import { assetRoot } from './asset-root.ts';
+import {PUZZLE_CONFIG as puzzle} from './puzzleConfig.ts';
 type Lettering={name:string;number:string;script:string;figures:string};
 const storageKey='desk3d.room.lettering.v1';
 const fields=['name','number','script','figures'] as const;
@@ -41,20 +43,25 @@ function draw(canvas:HTMLCanvasElement,style:Lettering,proof:boolean){
   }
 }
 
-export function cardEditor(apply:(canvas:HTMLCanvasElement)=>void){
+export function cardEditor(apply:(canvas:HTMLCanvasElement)=>void,preview=true){
   const dialog=document.querySelector<HTMLDialogElement>('#card-proof')!;
   const form=dialog.querySelector('form')!;
   const proof=dialog.querySelector('canvas')!;
   const input=(key:keyof Lettering)=>form.elements.namedItem(key) as HTMLInputElement;
   const values=()=>Object.fromEntries(fields.map(k=>[k,input(k).value])) as Lettering;
   let defaults:Lettering|undefined;
-  let saved=remembered();
-  function restore(){
-    if(!saved)return;
+  let saved=preview?remembered():undefined;
+  async function original(){
+    defaults??=await fetch(assetRoot+'sets/01/card.json').then(res=>res.json() as Promise<Lettering>);
+    return defaults!;
+  }
+  async function restore(){
+    const initial=await original();
+    if(!saved&&initial.number===puzzle.labPhone)return;
     const map=document.createElement('canvas');
     map.width=proof.width;
     map.height=proof.height;
-    draw(map,saved,false);
+    draw(map,saved??{...initial,number:puzzle.labPhone},false);
     apply(map);
   }
   function fill(v:Lettering){
@@ -67,11 +74,11 @@ export function cardEditor(apply:(canvas:HTMLCanvasElement)=>void){
     try{localStorage.setItem(storageKey,JSON.stringify(saved))}catch{ /* Session only. */ }
     restore();
   };
-  dialog.querySelector<HTMLButtonElement>('#original')!.onclick=()=>fill(defaults!);
+  dialog.querySelector<HTMLButtonElement>('#original')!.onclick=()=>fill({...defaults!,number:puzzle.labPhone});
   dialog.querySelector<HTMLButtonElement>('#dismiss')!.onclick=()=>dialog.close();
   async function open(){
-    defaults??=await fetch('./sets/01/card.json').then(res=>res.json() as Promise<Lettering>);
-    fill(saved??defaults!);
+    const initial=await original();
+    fill(saved??{...initial,number:puzzle.labPhone});
     dialog.showModal();
   }
   return {restore,open,visible:()=>dialog.open};

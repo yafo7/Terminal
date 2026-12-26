@@ -1,15 +1,23 @@
-import { findFileInDir, getEntries, resolveDir } from '../src/tok/vfs.ts';
+import { RoomFiles, archive, bench, board, fileRoom, cabinetAt, linkRoom, rack, roots as SCENE_ROOT, type SceneKey } from './room-files.ts';
+export type { SceneKey } from './room-files.ts';
+import { binderPath, bookshelf, onBookshelf, shelfHint, shelfNote } from './shelf-path.ts';
+import { loadedName, slots, validName, type RoomStorage, type RoomChange } from './room-storage.ts';
+import { caseIndex, mediaDevice, type MediaMove, type Slot } from './media-slot.ts';
+import { directoryCols, directoryRows, pagingHelp } from './directory-index.ts';
+import { sudoReply } from '../src/tok/sudo.ts';
 import { noteText } from './lab-note.ts';
+import { studioFiles, easelPath, folioPath, isPicture, type Paper } from './studio-files.ts';
 import type { Reception } from './radio-signal.ts';
-import { WORLD_DIRS } from '../src/tok/world-vfs.ts';
-
-export type SceneKey = 'Room' | 'Lab' | 'Studio';
+import { isBroadcast, tuneChannel } from './mainline.ts';
+import { PUZZLE_CONFIG as puzzle } from './puzzleConfig.ts';
+const deleteParts=puzzle.finalDeleteCommand.trim().toLowerCase().split(/\s+/);
 
 export type SceneActionKind =
   | 'run'
   | 'read'
   | 'quit'
   | 'move'
+  | 'mount' | 'unmount'
   | 'change-directory'
   | 'phone'
   | 'radio'
@@ -18,6 +26,9 @@ export type SceneActionKind =
 
 export interface SceneAction {
   kind: SceneActionKind;
+  media?: MediaMove;
+  paper?:Paper;
+  placingDrawing?:boolean;
   target?: string;
   args?: string[];
   description?: string;
@@ -31,6 +42,15 @@ export interface SceneActionResult {
   handled?: boolean;
 }
 
+export interface TerminalFrame {
+  scene: SceneKey;
+  cwd: string;
+  entries: string[];
+  command: string;
+  reply: string;
+  description: string;
+}
+
 export interface SceneCommandBusOptions {
   ids: {
     room: number;
@@ -41,15 +61,19 @@ export interface SceneCommandBusOptions {
     studio: number;
   };
   getScene: () => SceneKey;
-  select: (id: number, transition?: 'broadcast') => void;
+  select: (id: number, transition?: 'broadcast'|'painting') => void;
   action?: (action: SceneAction) => void | SceneActionResult;
   onLocked?: () => void;
+  onCommandSuccess?:(cmd:string,target:string,emptyDirectory?:string)=>void;
+  onCommandError?:()=>void;
   recordPlaying?: () => boolean;
   viewing?: () => boolean;
-  showSceneState: (command: string, reply: string, description: string) => void;
-  setPrompt: (prompt?: string) => void;
+  present: (frame: TerminalFrame) => void;
+  storage?: RoomStorage;
+  onFilesReset?:()=>void;
+  onExternalMedia?:(slot:Slot,occupied:boolean)=>void;
   initialNote?: string;
-  writeNote?: (value: string) => void;
+  writeNote?: (value: string,origin:RoomChange['origin']) => void;
   onDelete?: (address: string) => void;
   /** Optional author-filled answers for the puzzle lock. */
   expectedRadioFrequency?: string;
@@ -63,49 +87,9 @@ type Pending =
   | { kind: 'mic-content' }
   | { kind: 'controller-choice'; playing: boolean }
   | { kind: 'easel-choice' }
-  | { kind: 'easel-return' }
+  | { kind: 'easel-return';paper?:Paper }
   | { kind: 'board-choice' }
   | { kind: 'delete-address' };
-
-const SCENE_ROOT: Record<SceneKey, string> = {
-  Room: 'Room:/',
-  Lab: 'Lab:/',
-  Studio: 'Studio:/',
-};
-const WORLD_ROOT = 'c:\\User\\Home\\World';
-const WORLD_PREFIX = 'World:/';
-
-function worldPhysical(path: string): string {
-  const suffix = path.slice(WORLD_PREFIX.length).replace(/\//g, '\\').replace(/^\\+/, '');
-  return suffix ? `${WORLD_ROOT}\\${suffix}` : WORLD_ROOT;
-}
-
-function worldDisplay(path: string): string {
-  const suffix = path.slice(WORLD_ROOT.length).replace(/\\/g, '/').replace(/^\/+/, '');
-  return suffix ? `${WORLD_PREFIX}${suffix}` : WORLD_PREFIX;
-}
-
-function isWorldPath(path: string): boolean {
-  return path === WORLD_PREFIX || path.startsWith(WORLD_PREFIX);
-}
-
-const READ_DESCRIPTIONS: Record<string, string> = {
-  card: '11098',
-  'card.txt': '11098',
-  photo1: '这是和你最爱之人的合影',
-  'photo1.txt': '这是和你最爱之人的合影',
-  photo2: 'so cute！Just save the world for her',
-  'photo2.txt': 'so cute！Just save the world for her',
-  photo3: '旅游时的照片',
-  'photo3.txt': '旅游时的照片',
-  photo4: '自拍ing',
-  'photo4.txt': '自拍ing',
-};
-const DIARY_DESCRIPTIONS: Record<string, string> = {
-  '2026-12-25.txt': '2026/12/25，明明一直播放音乐的频道，突然出现了一个陌生的声音，他说着，画下你的梦境，这太奇怪了，也许是指引，我选择画下来',
-  '2026-12-24.txt': '（空白日记页）',
-  '2026-12-23.txt': '（空白日记页）',
-};
 
 function clean(value: string): string {
   return value.trim().replace(/^['"]|['"]$/g, '');
@@ -118,23 +102,6 @@ function basename(value: string): string {
 
 function commandName(value: string): string {
   return value.toLowerCase().replace(/\.(txt|obj|png|mp3|mp4|device)$/i, '');
-}
-
-function normalizeSignal(value: string): string {
-  return value.replace(/\s+/g, '').replace(/[，、]/g, ',').toLowerCase();
-}
-
-function normalizeMessage(value: string): string {
-  return basename(value)
-    .replace(/\.(txt|md)$/i, '')
-    .replace(/[_-]+/g, '')
-    .replace(/\s+/g, '')
-    .toLowerCase();
-}
-
-function isDreamMessage(value: string): boolean {
-  const normalized = normalizeMessage(value);
-  return normalized.includes('画下你的梦境') || normalized.includes('drawyourdream');
 }
 
 /**
@@ -156,25 +123,115 @@ export class SceneCommandBus {
   /** Only transient device feedback expires. Never clear a subsequent
    * command, a held inspection, an input draft or an active media device. */
   update(now:number){
+    if(this.boardUntil&&now>=this.boardUntil)this.boardUntil=0;
     if(now<this.resetAt||this.pending||this.options.viewing?.())return;
     this.resetAt=Infinity;
-    this.options.showSceneState('','','');
+    this.present();
   }
-  private lastResult={reply:'',description:'',accepted:false};
+  private lastResult={command:'',reply:'',description:'',accepted:false,typo:false};
   private unlockedCb32 = false;
-  private noteValue = '';
   private tunedFrequency = '';
   private radioTuned = false;
   private boardItem = '';
-  private transferred = new Map<string, string>();
-  private mediaSlots = new Map<string, string>();
+  // Drawing selection holds the light. A preloaded sheet uses the one-shot
+  // duration, independently of subsequent terminal commands.
+  private boardUntil=0;
+  get boardActive(){return this.pending?.kind==='board-choice'||this.boardUntil>0}
+  get boardDrawing(){return this.boardItem&&isPicture(this.boardItem)?this.boardItem:undefined}
+  get revealingCode(){return this.boardUntil>0&&this.boardDrawing===puzzle.dreamPaintingFile}
+  get viewingBoard(){return this.pending?.kind==='board-choice'||(!this.pending&&this.boardUntil>0)}
+  private readonly files:RoomFiles;
+  private readonly unsubscribe:()=>void;
+  private current?:TerminalFrame;
+  private readingFile?:{dir:string,name:string};
+  private easelItem='';
+  private readingArchive=false;
+  private get album(){return this.files.mirror(folioPath)??archive+'/sketchbook'}
+  private ejected=new Set<Slot>();
 
   constructor(options: SceneCommandBusOptions) {
     this.options = options;
-    this.noteValue=options.initialNote??'';
-    this.syncPrompt();
+    this.files=new RoomFiles(undefined,options.storage);
+    if(options.initialNote!==undefined&&options.initialNote!==this.files.lookup(SCENE_ROOT.Lab,'note.txt')?.text){
+      this.files.put(SCENE_ROOT.Lab,'note.txt',options.initialNote);
+    }
+    this.unsubscribe=this.files.storage.subscribe(change=>this.filesChanged(change));
+    this.present();
   }
 
+  dispose(){this.unsubscribe()}
+  resetFiles(){this.files.storage.reset()}
+
+  private filesChanged({origin,before,after,edits}:RoomChange){
+    const note=(snapshot:typeof before)=>snapshot.files[SCENE_ROOT.Lab]?.['note.txt'];
+    if(origin==='reset'||note(before)!==note(after)){
+      this.options.writeNote?.(note(after)??'',origin);
+    }
+    for(const edit of edits){
+      const path=edit.type==='move'?edit.to:edit.type==='write'?edit.path:'';
+      if(path.startsWith(easelPath+'/')&&isPicture(path))this.easelItem=basename(path);
+    }
+    if(origin==='game')return;
+    if(origin==='reset'){
+      const old=this.cwd;
+      Object.assign(this.paths,SCENE_ROOT);
+      // Retain the current camera but leave any now closed drawer or book.
+      for(const path of [fileRoom,bench,bookshelf]){
+        if(old===path||old.startsWith(path+'/'))this.paths[this.scene()]=path;
+      }
+      this.pending=this.readingFile=undefined;
+      this.resetAt=Infinity;
+      this.lastResult={command:'',reply:'',description:'',accepted:false,typo:false};
+      this.ejected.clear();
+      this.unlockedCb32=this.radioTuned=false;
+      this.boardUntil=0;
+      this.readingArchive=false;
+      this.boardItem=this.easelItem=this.tunedFrequency='';
+      this.options.onFilesReset?.();
+      this.present();
+      return;
+    }
+    for(const scene of Object.keys(SCENE_ROOT) as SceneKey[]){
+      if(!this.files.exists(this.paths[scene]))this.paths[scene]=SCENE_ROOT[scene];
+    }
+    for(const slot of ['dvd','player'] as const){
+      const name=loadedName(after,slot);
+      if(name===loadedName(before,slot))continue;
+      if(name)this.ejected.delete(slot);
+      else this.ejected.add(slot);
+      this.options.onExternalMedia?.(slot,!!name);
+    }
+    if(this.boardItem&&!this.files.lookup(board,this.boardItem)){
+      this.boardItem='';
+      this.boardUntil=0;
+    }
+    if(this.easelItem&&!this.files.lookup('Studio:/easel',this.easelItem)&&
+       !this.files.lookup('Studio:/sketchbook',this.easelItem))this.easelItem='';
+    const frame=this.current;
+    if(!frame||frame.cwd!==this.cwd){this.readingFile=undefined;this.present();return}
+    const entries=this.entries();
+    const changed=entries.length!==frame.entries.length||entries.some((name,i)=>name!==frame.entries[i]);
+    const {command}=frame;
+    let {reply,description}=frame;
+    if(/^ls(?:\s|$)/i.test(command))reply=this.listing(entries);
+    if(this.readingFile){
+      const {dir,name}=this.readingFile;
+      const file=this.files.lookup(dir,name);
+      description=file?this.body(file):'';
+    }
+    if(!changed&&description===frame.description)return;
+    // No action dispatch here: an external edit must not replay an animation
+    // or consume an answer currently being typed at a two-step prompt.
+    this.present({command,reply,description});
+  }
+
+  private body(file:{dir:string,name:string,text:string}){
+    return file.dir===SCENE_ROOT.Lab&&file.name==='note.txt'&&!file.text
+      ?'用 echo <内容> > note 记录便签内容，长度不超过 15 字。':file.text;
+  }
+
+  get studioFiles(){return studioFiles(this.files.storage.snapshot,this.easelItem)}
+  get dvdDisc(){return this.files.dvdDisc()}
   get radioChannel(){return this.tunedFrequency}
   get reception(): Reception {
     if (this.pending?.kind === 'radio-frequency') return 'search';
@@ -182,6 +239,7 @@ export class SceneCommandBus {
     return this.radioTuned ? 'tuned' : 'noise';
   }
 
+  get awaitingAnswer(){return !!this.pending}
   get microphoneActive(){return this.pending?.kind==='mic-content'}
   get controllerActive(){return this.pending?.kind==='controller-choice'}
 
@@ -190,33 +248,34 @@ export class SceneCommandBus {
   }
 
   setNote(value: string) {
-    this.noteValue = Array.from(value).slice(0, 15).join('');
-    this.options.writeNote?.(this.noteValue);
+    const text=Array.from(value).slice(0,15).join('');
+    this.files.put(SCENE_ROOT.Lab,'note.txt',text);
+    return text;
   }
 
   unlockCb32() {
     this.unlockedCb32 = true;
   }
 
-  refreshPrompt() {
-    this.syncPrompt();
-  }
-
   /** Reset transient input state after a user changes the catalogue camera. */
   visit(id: number) {
+    this.readingArchive=false;
+    this.boardUntil=0;
     this.resetAt=Infinity;
     this.pending = undefined;
     if (id === this.options.ids.room) this.paths.Room = SCENE_ROOT.Room;
-    else if (id === this.options.ids.cabinet) this.paths.Room = 'Room:/file-cabinet';
+    else if (id === this.options.ids.cabinet) this.paths.Room = fileRoom;
     else if (id === this.options.ids.lab) this.paths.Lab = SCENE_ROOT.Lab;
-    else if (id === this.options.ids.workbench) this.paths.Lab = 'Lab:/Workbench';
-    else if (id === this.options.ids.bookshelf) this.paths.Lab = 'Lab:/Bookshelf';
+    else if (id === this.options.ids.workbench) this.paths.Lab = bench;
+    else if (id === this.options.ids.bookshelf) this.paths.Lab = bookshelf;
     else if (id === this.options.ids.studio) this.paths.Studio = SCENE_ROOT.Studio;
-    this.syncPrompt();
+    this.present();
   }
 
   suggestions(): string[] {
-    return ['ls', 'pwd', 'cd', 'cat', 'quit', 'run', 'mv', 'echo', 'del'];
+    const names=['ls', 'pwd', 'cd', 'cat', 'quit', 'run', 'mv', 'echo', deleteParts[0], 'help'];
+    if(onBookshelf(this.cwd))names.push('mount','umount','unmount');
+    return names;
   }
 
   /** Tutorial commands use the regular parser, path and scene actions. */
@@ -229,12 +288,20 @@ export class SceneCommandBus {
     const line = rawLine.trim();
     if (!line) return false;
 
-    this.update(performance.now());
+    // A move can still change a directory after its animation is accepted.
+    // Publish only the final state, including the target location of a call.
     this.resetAt=Infinity;
+    this.readingFile=undefined;
+    const handled=this.dispatch(line);
+    if(handled)this.present(this.lastResult);
+    return handled;
+  }
+
+  private dispatch(line:string):boolean {
     const exit = /^(?:q|quit)$/i.test(line);
     if (this.pending && exit) {
       const pending = this.pending.kind;
-      if (pending === 'easel-return') return this.quit(line);
+      if (pending === 'easel-return'||pending==='board-choice'||pending==='delete-address'||pending==='easel-choice') return this.quit(line);
       const device = pending === 'phone-number' ? 'phone' : pending === 'radio-frequency' ? 'radio' : pending === 'mic-content' ? 'mic' : '';
       if (device) {
         this.pending = undefined;
@@ -242,7 +309,10 @@ export class SceneCommandBus {
       }
     }
     if (this.pending) return this.handlePending(line);
-    if (exit) return this.quit(line);
+    if (exit) {
+      this.options.onCommandSuccess?.('quit','');
+      return this.quit(line);
+    }
     if (this.options.viewing?.()) {
       return this.emit(line, '[busy]', '输入 q、quit 或按 Esc 放回。');
     }
@@ -252,28 +322,63 @@ export class SceneCommandBus {
     const cmd = raw.toLowerCase();
     const args = tokens.slice(1);
 
-    if (cmd === 'cd') return this.cd(line, args[0] ?? '');
+    const handled=this.execute(line,cmd,raw,args);
+    if(this.lastResult.typo)this.options.onCommandError?.();
+    else if(this.lastResult.accepted){
+      const empty=(cmd==='cd'||cmd==='ls')&&!this.entries().length?this.cwd:undefined;
+      this.options.onCommandSuccess?.(cmd,commandName(basename(clean(args[0]??''))).replace(/^keyboar$/,'keyboard'),empty);
+    }
+    return handled;
+  }
+
+  private execute(line:string,cmd:string,raw:string,args:string[]){
+    if (cmd === 'help'){
+      const commands=this.suggestions();
+      const rows=[];
+      for(let i=0;i<commands.length;i+=5)rows.push(commands.slice(i,i+5).join('   '));
+      const help=[...rows,pagingHelp].join('\n');
+      return this.emit(line,help,help);
+    }
+    if (cmd === 'sudo') return this.emit(line,'',sudoReply);
+    if (cmd==='mount'||cmd==='umount'||cmd==='unmount'){
+      const target=clean(args.join(' ')).toLowerCase();
+      if(!onBookshelf(this.cwd)||!this.files.lookup(bookshelf,'computer.device')||
+        (target!=='computer'&&(target!==''||cmd==='mount'&&this.cwd!==bookshelf))){
+        return this.typo(line,cmd+': No such device',cmd+': No such device');
+      }
+      const kind=cmd==='mount'?'mount':'unmount';
+      return this.emit(line,'[ok] '+kind+' computer','',this.action(kind,'computer'));
+    }
+    if (cmd === 'cd') return this.cd(line, args.join(' '));
     if (cmd === 'ls') return this.ls(line);
     if (cmd === 'pwd') return this.pwd(line);
-    if (cmd === 'cat') return this.cat(line, args[0] ?? '');
+    if (cmd === 'cat') return this.cat(line, args.join(' '));
     if (cmd === 'quit') return this.quit(line);
     if (cmd === 'run') return this.run(line, args);
     if (cmd === 'mv') return this.mv(line, args);
     if (cmd === 'echo') return this.echo(line);
-    if (cmd === 'del') return this.del(line, args);
+    if (cmd === deleteParts[0]) return this.del(line, args);
 
-    return this.emit(line, `bash: ${raw}: command not found`, `未知命令：${raw}`);
+    return this.typo(line, `bash: ${raw}: command not found`, `未知命令：${raw}`);
   }
 
   private scene(): SceneKey {
     return this.options.getScene();
   }
 
-  private syncPrompt() {
-    this.options.setPrompt(`${this.cwd}$`);
+  private present({command,reply,description}={command:'',reply:'',description:''}){
+    const scene=this.scene();
+    const cwd=this.paths[scene];
+    if(!command)this.readingFile=undefined;
+    this.current={scene,cwd,entries:this.entries(cwd),command,reply,description};
+    this.options.present(this.current);
   }
 
-  private emit(command: string, reply: string, description: string, action?: SceneAction): boolean {
+  private typo(line:string,reply:string,description:string){
+    return this.emit(line,reply,description,undefined,true);
+  }
+
+  private emit(command: string, reply: string, description: string, action?: SceneAction,typo=false): boolean {
     let nextReply = reply;
     let accepted = true;
     let nextDescription = action?.description ?? description;
@@ -281,11 +386,9 @@ export class SceneCommandBus {
       const result = this.options.action?.(action);
       accepted = result?.handled !== false;
       if (result?.reply) nextReply = result.reply;
-      if (result?.description && !action.description) nextDescription = result.description;
+      if (result?.description && action.description===undefined) nextDescription = result.description;
     }
-    this.lastResult={reply:nextReply,description:nextDescription,accepted};
-    this.options.showSceneState(command, nextReply, nextDescription);
-    this.syncPrompt();
+    this.lastResult={command,reply:nextReply,description:nextDescription,accepted,typo};
     return true;
   }
 
@@ -293,240 +396,132 @@ export class SceneCommandBus {
     return { kind, target, args, description, scene: this.scene(), cwd: this.cwd };
   }
 
-  private setPath(path: string, select?: number) {
-    this.paths[this.scene()] = path;
-    this.syncPrompt();
-    if (select !== undefined) this.options.select(select);
+
+  private locked(path:string){
+    return !this.unlockedCb32&&this.files.lock(path)==='key.obj';
   }
 
-  private cd(line: string, target: string): boolean {
-    const value = clean(target);
-    const low = value.toLowerCase().replace(/\\/g, '/');
-    const scene = this.scene();
-
-    if (!value || low === '.' || low === './') {
-      return this.emit(line, '[ok] 当前目录', `当前层级：${this.cwd}`);
-    }
-
-    if (low === '/' || low === 'room:/') {
-      this.paths.Room = SCENE_ROOT.Room;
-      this.paths.Lab = SCENE_ROOT.Lab;
-      this.paths.Studio = SCENE_ROOT.Studio;
-      if (scene === 'Room') this.options.select(this.options.ids.room);
-      else if (scene === 'Lab') this.options.select(this.options.ids.lab);
-      else this.options.select(this.options.ids.studio);
-      return this.emit(line, '[ok] 已返回根目录', SCENE_ROOT[scene], this.action('change-directory', '/'));
-    }
-
-    if (low === '..') {
-      if (isWorldPath(this.cwd)) {
-        const physical = worldPhysical(this.cwd);
-        const parent = physical.slice(0, physical.lastIndexOf('\\')) || WORLD_ROOT;
-        if (physical === WORLD_ROOT) {
-          this.setPath(SCENE_ROOT[scene]);
-          return this.emit(line, '[ok] 已返回场景根目录', SCENE_ROOT[scene]);
-        }
-        this.setPath(worldDisplay(parent));
-        return this.emit(line, '[ok] 已返回上一级', `当前层级：${this.cwd}`);
-      }
-      if (scene === 'Room' && this.cwd.toLowerCase().includes('file-cabinet')) {
-        this.setPath(SCENE_ROOT.Room, this.options.ids.room);
-        return this.emit(line, '[ok] 已返回电脑桌', 'Room:/', this.action('change-directory', '/'));
-      }
-      if (scene === 'Lab' && this.cwd !== SCENE_ROOT.Lab) {
-        this.setPath(SCENE_ROOT.Lab, this.options.ids.lab);
-        return this.emit(line, '[ok] 已返回电台桌', 'Lab:/', this.action('change-directory', '/'));
-      }
-      if (scene === 'Studio' && this.cwd !== SCENE_ROOT.Studio) {
-        this.setPath(SCENE_ROOT.Studio, this.options.ids.studio);
-        return this.emit(line, '[ok] 已返回画室桌面', 'Studio:/', this.action('change-directory', '/'));
-      }
-      return this.emit(line, '[ok] 已在根目录', `当前层级：${this.cwd}`);
-    }
-
-    if (low === 'world' || low === 'world:/') {
-      this.setPath(WORLD_PREFIX);
-      return this.emit(line, '[ok] 已打开 World 资料库', '作者文本资料库已打开。');
-    }
-    if (isWorldPath(this.cwd)) {
-      const next = resolveDir(worldPhysical(this.cwd), value);
-      if (next && WORLD_DIRS.has(next)) {
-        this.setPath(worldDisplay(next));
-        return this.emit(line, '[ok] 已进入资料目录', `当前层级：${this.cwd}`);
-      }
-      return this.emit(line, `cd: ${value}: No such file or directory`, `路径不存在：${value}`);
-    }
-
-    if (scene === 'Room') {
-      if (low === 'file-cabinet' || low === 'filecabinet') {
-        this.setPath('Room:/file-cabinet', this.options.ids.cabinet);
-        return this.emit(line, '[ok] 已打开档案柜', '档案柜目录已打开。', this.action('change-directory', 'file-cabinet'));
-      }
-      if (low.startsWith('cb') && /^cb[1-4]-[1-5]$/.test(low)) {
-        if (low === 'cb3-2' && !this.unlockedCb32) {
-          this.options.onLocked?.();
-          return this.emit(line, 'permission denied', '该柜格处于锁定状态。');
-        }
-        this.setPath(`Room:/file-cabinet/${low}`, this.options.ids.cabinet);
-        return this.emit(line, '[ok] 已打开柜格', `当前层级：${this.cwd}`, this.action('change-directory', low));
-      }
-    }
-
-    if (scene === 'Lab') {
-      if (low === 'workbench' || low === '/workbench') {
-        this.setPath('Lab:/Workbench', this.options.ids.workbench);
-        return this.emit(line, '[ok] 已进入工作台', 'Lab:/Workbench', this.action('change-directory', 'Workbench'));
-      }
-      if (low === 'bookshelf' || low === '/bookshelf') {
-        this.setPath('Lab:/Bookshelf', this.options.ids.bookshelf);
-        return this.emit(line, '[ok] 已进入图书墙', 'Lab:/Bookshelf', this.action('change-directory', 'Bookshelf'));
-      }
-      if (low === 'drafting-board' || low === 'board') {
-        this.setPath('Lab:/Workbench/drafting-board', this.options.ids.workbench);
-        return this.emit(line, '[ok] 已打开拓图板', '拓图板目录已打开。', this.action('change-directory', 'drafting-board'));
-      }
-      if (low === 'player') {
-        this.setPath('Lab:/Workbench/player', this.options.ids.workbench);
-        return this.emit(line, '[ok] 已打开唱片机目录', 'player 只接受一个音频文件。', this.action('change-directory', 'player'));
-      }
-      if (low === 'dvd' || low === 'cd-player' || low === 'cdplayer') {
-        this.setPath('Lab:/Workbench/DVD', this.options.ids.workbench);
-        return this.emit(line, '[ok] 已打开 DVD 目录', 'DVD 只接受一个 .mp4 文件。', this.action('change-directory', 'dvd'));
-      }
-      if (low === 'cd-rack' || low === 'cdrack') {
-        this.setPath('Lab:/Workbench/cd-rack', this.options.ids.workbench);
-        return this.emit(line, '[ok] 已打开 CD 架', 'CD 架目录已打开。', this.action('change-directory', 'cd-rack'));
-      }
-      if (/^x\d{2}-y\d{2}$/.test(low)) {
-        this.setPath(`Lab:/Bookshelf/${low}`, this.options.ids.bookshelf);
-        return this.emit(line, '[ok] 已打开书格', `当前层级：${this.cwd}`, this.action('change-directory', low));
-      }
-    }
-
-    if (scene === 'Studio') {
-      if (low === 'diary') {
-        this.setPath('Studio:/diary', this.options.ids.studio);
-        return this.emit(line, '[ok] 已打开日记目录', '日记目录已打开。', this.action('change-directory', 'diary'));
-      }
-      if (low === 'sketchbook') {
-        this.setPath('Studio:/sketchbook', this.options.ids.studio);
-        return this.emit(line, '[ok] 已打开画册', '画册目录已打开。', this.action('change-directory', 'sketchbook'));
-      }
-      if (low === 'easel') {
-        this.setPath('Studio:/easel', this.options.ids.studio);
-        return this.emit(line, '[ok] 已打开画架', '画架目录已打开。', this.action('change-directory', 'easel'));
-      }
-    }
-
-    return this.emit(line, `cd: ${value}: No such file or directory`, `路径不存在：${value}`);
+  private denied(line:string){
+    this.options.onLocked?.();
+    return this.emit(line,'permission denied','该柜格处于锁定状态。');
   }
 
-  private pwd(line: string): boolean {
-    return this.emit(line, this.cwd, `当前层级：${this.cwd}`);
+  private cd(line:string,target:string){
+    const value=clean(target);
+    const old=this.cwd;
+    const next=this.files.directory(old,old===fileRoom&&value==='.'?'..':value);
+    if(!next)return this.typo(line,'cd: '+value+': No such file or directory','路径不存在：'+value);
+    if(this.locked(next))return this.denied(line);
+    if(old===next)return this.pwd(line);
+    const {ids}=this.options;
+    const camera=(path:string)=>path.startsWith(fileRoom)?ids.cabinet:
+      path.startsWith(bench)?ids.workbench:onBookshelf(path)?ids.bookshelf:
+      path.startsWith('Lab:/')?ids.lab:path.startsWith('Studio:/')?ids.studio:ids.room;
+    if(old===board||camera(next)!==camera(old))this.boardUntil=0;
+    this.readingArchive=false;
+    this.paths[this.scene()]=next;
+    if(camera(next)!==camera(old))this.options.select(camera(next));
+    const leaf=basename(next).toLowerCase()||'/';
+    const previous=cabinetAt(old);
+    const action=this.action('change-directory',cabinetAt(next)??leaf,previous?[previous]:[]);
+    return this.emit(line,'[ok] '+(leaf==='/'?next:leaf),'',action);
   }
 
-  private ls(line: string): boolean {
-    const path = this.cwd.toLowerCase();
-    if (path.includes('/cb3-2') && !this.unlockedCb32) {
-      return this.emit(line, 'permission denied', '该柜格处于锁定状态。');
-    }
-    const entries: Record<string, string[]> = {
-      'room:/': ['World/', 'card.txt', 'clock.device', 'computer.device', 'file-cabinet/', 'light.device', 'phone.device', 'photo1.txt', 'photo2.txt'],
-      'room:/file-cabinet': Array.from({ length: 4 }, (_, i) =>
-        Array.from({ length: 5 }, (_, j) => `cb${i + 1}-${j + 1}/`),
-      ).flat(),
-      'room:/file-cabinet/cb3-2': ['sketchbook/'],
-      'room:/file-cabinet/cb3-1': ['diary.txt'],
-      'room:/file-cabinet/cb4-2': ['20c_broadcast.txt'],
-      'lab:/': ['World/', 'board/', 'bookshelf/', 'cd-player.device', 'computer.device', 'mic.device', 'note.txt', 'phone.device', 'radio.device'],
-      'lab:/workbench': ['drafting-board/', 'player/', 'controller.device', 'DVD/'],
-      'lab:/workbench/drafting-board': ['board', 'drafting1'],
-      'lab:/workbench/player': ['player'],
-      'lab:/bookshelf': ['x01-y01/', 'x02-y02/', 'x07-y03/'],
-      'lab:/bookshelf/x02-y02': ['box/', 'folder1/'],
-      'lab:/bookshelf/x07-y03': ['1.txt', '2.txt', '3.txt', '4.txt'],
-      'studio:/': ['World/', 'computer.device', 'diary/', 'easel.device', 'radio.device', 'sketchbook/'],
-      'studio:/diary': ['2026-12-23.txt', '2026-12-24.txt', '2026-12-25.txt'],
-      'studio:/sketchbook': ['coast_v03.png'],
-      'studio:/easel': ['painting.png'],
-    };
-    if (isWorldPath(this.cwd)) {
-      const names = Object.keys(getEntries(worldPhysical(this.cwd))).map(name =>
-        getEntries(worldPhysical(this.cwd))[name].kind === 'dir' ? `${name}/` : name,
-      );
-      return this.emit(line, names.join('    ') || '(empty)', `目录 ${this.cwd} · ${names.length} 项`);
-    }
-    const names = entries[path] ?? [];
-    const dynamic = [...names];
-    for (const [item, location] of this.transferred) {
-      if (location.toLowerCase() === path) dynamic.push(item);
-    }
-    // Columns follow the four physical cabinets, top to bottom. Indent
-    // subsequent rows under the first entry following the "ls  " prefix.
-    const listing=path==='room:/file-cabinet'
-      ? Array.from({length:5},(_,row)=>dynamic.filter((_,i)=>i%5===row).join('    ')).join('\n    ')
-      : dynamic.join('    ');
-    return this.emit(line, listing || '(empty)', `目录 ${this.cwd} · ${dynamic.length} 项`);
+  completionEntries(scope:string){
+    const path=this.files.directory(this.cwd,scope,false);
+    return path?this.entries(path):[];
   }
 
-  private cat(line: string, target: string): boolean {
-    if (!target) return this.emit(line, 'cat: missing file operand', 'cat 需要一个文件名。');
-    const raw = clean(target);
-    if (isWorldPath(this.cwd)) {
-      const hit = findFileInDir(worldPhysical(this.cwd), raw);
-      if (!hit) return this.emit(line, `cat: ${raw}: No such file or directory`, `资料不存在：${raw}`);
-      if (hit.entry.kind === 'dir') return this.emit(line, `cat: ${raw}: Is a directory`, `这是资料目录：${raw}`);
-      const content = hit.entry.content ?? '';
-      return this.emit(line, '[ok] 已读取作者文本', content || '文件为空。');
-    }
-    const key = basename(raw).toLowerCase();
-    const normalized = commandName(key);
-    const targetBook =
-      /^x07-y03-4(?:\.txt)?$/i.test(key) ||
-      this.cwd.toLowerCase().endsWith('/x07-y03') && /^4(?:\.txt)?$/i.test(key);
-    if (normalized === 'note') {
-      if (this.scene() !== 'Lab') return this.emit(line, 'cat: note: No such file or directory', '当前场景没有便签。');
-      return this.emit(line, '[ok] 已读取文件', this.noteValue || '用 echo <内容> > note 记录便签内容，长度不超过 15 字。');
-    }
-    const known = READ_DESCRIPTIONS[key] ??
-      READ_DESCRIPTIONS[normalized] ??
-      (this.scene() === 'Studio' && this.cwd.toLowerCase().includes('/diary') ? DIARY_DESCRIPTIONS[key] : undefined);
-    const description =
-      targetBook
-        ? '此处记录着终局所需的世界物理地址：待作者填入具体字符串'
-        : known ?? '文件已打开。其正文来自当前场景资料。';
-    const readTarget = targetBook ? 'x07-y03-4' : raw;
+  entries(path=this.cwd){
+    if(this.locked(path))return [];
+    return this.files.names(path);
+  }
 
-    const result = this.emit(
-      line,
-      '[ok] 已读取文件',
-      description,
-      this.action('read', readTarget, [], description),
-    );
+  private pwd(line:string){return this.emit(line,this.cwd,this.cwd)}
 
-    if (normalized === 'easel' && this.scene() === 'Studio') {
-      this.pending = { kind: 'easel-return' };
-      this.syncPrompt();
-      this.options.showSceneState(line, '[ok] 已读取画架', `${description}\nmay u want back to room？y/n`);
+  private listing(names:string[]){
+    return directoryRows(names,directoryCols(this.scene())).join('\n')||'(empty)';
+  }
+
+  private ls(line:string){
+    if(this.locked(this.cwd))return this.denied(line);
+    return this.emit(line,this.listing(this.entries()),this.files.describe(this.cwd));
+  }
+
+  private cat(line:string,target:string){
+    if(!target)return this.typo(line,'cat: missing file operand','cat 需要一个文件名。');
+    const raw=clean(target);
+    const key=commandName(basename(raw));
+    const scene=this.scene();
+    const coordinate=/^x(\d{2})-y(\d{2})-(\d+)$/.exec(key);
+    const value=coordinate?'/bookshelf/x'+coordinate[1]+'-y'+coordinate[2]+'/'+coordinate[3]+'.txt':raw;
+    const hit=this.files.lookup(this.cwd,value)??(!raw.includes('/')?this.files.lookup(SCENE_ROOT[scene],raw):undefined);
+    if(hit&&this.locked(hit.dir))return this.denied(line);
+    const notebook=hit?.dir===bookshelf?shelfNote(hit.name):undefined;
+    if(hit&&notebook){
+      this.readingFile=hit;
+      const read=onBookshelf(this.cwd)?this.action('read',notebook,[],hit.text):undefined;
+      return this.emit(line,'[ok] 已读取文件',hit.text,read);
     }
-    return result;
+    if(hit?.dir===SCENE_ROOT.Lab&&hit.name==='note.txt'){
+      this.readingFile=hit;
+      return this.emit(line,'[ok] 已读取文件',this.body(hit));
+    }
+    if(scene==='Studio'&&hit?.name==='easel.device'){
+      const paper=this.studioFiles.preview;
+      this.pending={kind:'easel-return',paper};
+      const painting=paper&&this.files.lookup(paper.from,paper.name);
+      const body=[painting?.text||paper?.name,'may u want back to room？y/n'].filter(Boolean).join('\n');
+      return this.emit(line,'[ok] 已读取画架',body,{...this.action('read','easel',[],body),paper});
+    }
+    if(!hit||/\.device$/i.test(hit.name)){
+      const prop=!/[\\/:]/.test(raw)&&((scene==='Room'&&key==='cup')||(scene==='Lab'&&['box','papers'].includes(key))||
+        (scene==='Studio'&&['diary','sketchbook'].includes(key)));
+      if(prop)return this.emit(line,'[ok] 已读取文件','',this.action('read',key));
+      return this.typo(line,'cat: '+raw+': No such file or directory','文件不存在：'+raw);
+    }
+    const book=hit.dir.match(/\/(x\d{2}-y\d{2})$/);
+    let name=hit.name;
+    if(book&&/^\d+\.txt$/i.test(name))name=book[1]+'-'+commandName(name);
+    if(/^(card|photo1|photo2|key)$/i.test(commandName(name)))name=commandName(name);
+    const action=this.action('read',name,[],hit.text);
+    this.readingFile=hit;
+    action.cwd=hit.dir;
+    if(scene==='Room'&&hit.dir===this.album&&isPicture(hit.name)){
+      action.paper={name:hit.name,from:hit.dir};
+      this.readingArchive=this.cwd===this.album;
+    }
+    if(scene==='Studio'&&isPicture(hit.name)&&(hit.dir===folioPath||hit.dir===easelPath)){
+      action.paper={name:hit.name,from:hit.dir};
+    }
+    return this.emit(line,'[ok] 已读取文件',hit.text,action);
   }
 
   private quit(line: string): boolean {
+    if(this.readingArchive&&this.cwd===this.album)this.paths.Room=archive;
+    this.readingArchive=false;
+    this.boardUntil=0;
     this.pending = undefined;
-    return this.emit(line, '[ok] 已退出阅读', '道具已回到原位。', this.action('quit'));
+    return this.emit(line, '[ok] 已退出阅读', '', this.action('quit'));
   }
 
   private run(line: string, args: string[]): boolean {
     const target = clean(args[0] ?? '').toLowerCase();
-    if (!target) return this.emit(line, 'run: missing operand', 'run 需要一个对象名。');
-    const normalized = commandName(target);
+    if (!target) return this.typo(line, 'run: missing operand', 'run 需要一个对象名。');
+    const folder=this.files.directory(this.cwd,target);
+    const normalized=folder===slots.dvd?'dvd':commandName(basename(target)).replace(/^keyboar$/,'keyboard');
+    const scene=this.scene();
+    const local=/[\\/:]/.test(target);
+    const entry=local?this.files.lookup(this.cwd,target):undefined;
+    const device=folder===slots.dvd?this.files.canRun(scene,'dvd',folder):
+      (!local||!!entry?.name.endsWith('.device'))&&this.files.canRun(scene,normalized,entry?.dir);
+    if(!device&&normalized!=='key')return this.typo(line,'run: '+target+': No such device','设备不存在：'+target);
 
     // Only a one-step command can arm the timer. A reply to a prompt may
     // also trigger a 'run' action, but never goes through this helper.
     const singleRun = (reply: string, description: string, params: string[] = []) => {
-      const handled = this.emit(line, reply, description, this.action('run', normalized, params));
-      if (this.lastResult.accepted && !this.pending && normalized !== 'dvd') {
+      const handled = this.emit(line, reply, description, this.action('run', normalized, params,normalized==='cup'?description:undefined));
+      if (this.lastResult.accepted && !this.pending) {
         this.resetAt = performance.now() + 3000;
       }
       return handled;
@@ -541,7 +536,7 @@ export class SceneCommandBus {
         return this.emit(line, '[error] 当前场景没有收音机', '请在 Lab 或 Studio 使用 radio。');
       }
       this.pending = { kind: 'radio-frequency' };
-      return this.emit(line, '[ok] 收音机已开启', '请输入 AM,FM 频道。', this.action('radio', 'radio'));
+      return this.emit(line, '[ok] 收音机已开启', 'FM', this.action('radio', 'radio'));
     }
     if (normalized === 'mic') {
       if (this.scene() !== 'Lab') {
@@ -549,6 +544,11 @@ export class SceneCommandBus {
       }
       this.pending = { kind: 'mic-content' };
       return this.emit(line, '[ok] 麦克风已开启', '请选择要播报的文本文件。', this.action('mic', 'mic'));
+    }
+    if(normalized==='dvd'){
+      const disc=this.dvdDisc;
+      if(!disc)return this.emit(line,'[error] DVD','(empty)');
+      return this.emit(line,'[ok] DVD',disc.name,this.action('run','dvd',[disc.name],disc.name));
     }
     if (normalized === 'player') {
       return this.emit(line,'[ok] 播放开始','唱片开始转动。',this.action('run','player'));
@@ -564,15 +564,23 @@ export class SceneCommandBus {
       return this.emit(line, '[ok] 画架已准备', '你想要画下的内容是？请输入日记文件名。', this.action('run', 'easel'));
     }
     if (normalized === 'board') {
-      if (!this.boardItem) {
+      const drawings=this.files.names(board).filter(name=>name!=='board');
+      if (!this.boardItem||drawings.length>1) {
+        this.boardUntil=0;
         this.pending = { kind: 'board-choice' };
-        return this.emit(line, '[ok] 拓图板已点亮', '请输入要放上去查看的图纸名，例如 drafting1。', this.action('run', 'board'));
+        return this.emit(line, '[ok] 拓图板已点亮', '请输入图纸名。\n'+drawings.join('    '), this.action('run', 'board'));
       }
-      return singleRun('[ok] 拓图板已点亮', `${this.boardItem} 已放置，二维码区域可供查看。`, [this.boardItem]);
+      const scan=this.boardItem===puzzle.dreamPaintingFile;
+      const description=this.boardItem;
+      const handled=singleRun('[ok] 拓图板已点亮',description,[this.boardItem]);
+      if(this.lastResult.accepted)this.boardUntil=scan?Infinity:this.resetAt;
+      return handled;
     }
     if (normalized === 'key') {
-      this.unlockedCb32 = true;
-      return singleRun('[ok] 钥匙已使用', 'cb3-2 已解锁。');
+      if(scene!=='Room'||!(this.files.lookup(this.cwd,'key.obj')??this.files.lookup(linkRoom,'key.obj')))return this.denied(line);
+      const handled=singleRun('[ok] 钥匙已使用', 'cb3-2 已解锁。');
+      if(this.lastResult.accepted)this.unlockedCb32=true;
+      return handled;
     }
 
     const descriptions: Record<string, string> = {
@@ -580,8 +588,7 @@ export class SceneCommandBus {
       clock: '计时器发出一阵电子音。',
       computer: '电脑屏幕已刷新。',
       keyboard: '不是在你手中了吗？',
-      cup: '现在时间比你更渴了。',
-      dvd: 'DVD 播放器已响应当前媒体。',
+      cup: '杯壁还留着一点余温，水却早已凉透。\n\n现在时间比你更渴了。',
       easel: '画架已响应当前指令。',
       radio: '收音机已响应当前指令。',
     };
@@ -589,52 +596,134 @@ export class SceneCommandBus {
   }
 
   private mv(line: string, args: string[]): boolean {
-    if (args.length < 2) return this.emit(line, 'mv: missing destination file operand', 'mv 需要源文件和目标目录。');
-    const source = clean(args[0]);
-    const target = clean(args[1]);
+    if (args.length < 2) return this.typo(line, 'mv: missing destination file operand', 'mv 需要源文件和目标目录。');
+    const source = clean(args.slice(0,-1).join(' '));
+    const target = clean(args.at(-1)!);
     const destination = target.toLowerCase().replace(/\\/g, '/').replace(/^\/+/, '');
-    const slot = destination.split('/').at(-1) ?? destination;
+    const directory=destination.replace(/\/+$/, '');
+    const location=this.files.directory(this.cwd,target);
+    const leaf=basename(location?.toLowerCase()??directory);
+    const slot = mediaDevice(leaf);
+    const parts=source.toLowerCase().split(/[\\/]/).filter(Boolean);
+    const bareDevice=mediaDevice(parts.at(-1)??'');
+    const file=basename(bareDevice?source.replace(/[\\/]+$/,''):source);
+    const from=bareDevice??mediaDevice(parts.at(-2)??'');
+    const rackTarget=leaf==='cd-rack'||leaf==='cdrack';
+    const origin=from??(['player','dvd'] as const).find(s=>this.files.loaded(s)?.name.toLowerCase()===file.toLowerCase());
     if (slot === 'player' && !/\.mp3$/i.test(source)) {
       return this.emit(line, '[error] 格式不支持', 'player 只接受 .mp3 音频文件。');
     }
     if (slot === 'dvd' && !/\.mp4$/i.test(source)) {
       return this.emit(line, '[error] 格式不支持', 'DVD 只接受 .mp4 视频文件。');
     }
-    if ((slot === 'player' || slot === 'dvd') && this.mediaSlots.has(slot)) {
-      return this.emit(line, '[error] 设备已占用', `${slot} 已经放入 ${this.mediaSlots.get(slot)}。`);
+    if (slot && this.files.loaded(slot)) {
+      return this.emit(line, '[error] 设备已占用', `${slot} 已经放入 ${this.files.loaded(slot)?.name}。`);
     }
-    const result = this.emit(line, '[ok] 已移动对象', `${source} → ${target}`, this.action('move', source, [target]));
-    if (slot === 'player' || slot === 'dvd') this.mediaSlots.set(slot, source);
-    if (destination.includes('x02-y02') && commandName(source) === 'key') {
-      this.transferred.set(basename(source), 'Room:/file-cabinet/cb2-2');
-      this.unlockedCb32 = false;
+    const action=this.action('move',source,[target]);
+    const mediaType=/\.mp4$/i.test(file)?'dvd':/\.mp3$/i.test(file)?'player':undefined;
+    const onRack=parts.at(-2)??basename(this.cwd.toLowerCase());
+    const caseOnly=!slot&&!origin&&mediaType&&(rackTarget||onRack==='cd-rack'||onRack==='cdrack');
+    const device=slot??origin??(caseOnly?mediaType:undefined);
+    if(device){
+      if(!location||this.scene()!=='Lab'||!validName(file))return this.typo(line,'mv: No such file or directory','路径不存在：'+target);
+      const loaded=this.files.loaded(device);
+      // Short names may address the rack from the workbench. An explicit
+      // path must identify that exact file, including during an eject.
+      const scoped=/[\\/]/.test(source)&&!bareDevice;
+      const named=scoped?this.files.lookup(this.cwd,source):undefined;
+      const item=slot||caseOnly?(named??this.files.media(file)):loaded;
+      if(device==='dvd'&&(!item||item.dir===location||
+          (scoped&&named?.dir!==item.dir)||
+          (bareDevice&&this.files.directory(this.cwd,source)!==slots.dvd))){
+        return this.typo(line,'mv: No such file or directory',source);
+      }
+      const loose=item&&item.dir!==rack;
+      const known=caseIndex(device,item?.name??file);
+      if(!item&&known!==undefined&&!bareDevice)return this.typo(line,'mv: No such file or directory',source);
+      const index=known??0;
+      // A bare drive can still eject the GLB's unnamed demonstration disc.
+      if((!rackTarget&&caseOnly&&loose)||(!slot&&!caseOnly&&
+        (this.ejected.has(device)||(!bareDevice&&file.toLowerCase()!==loaded?.name.toLowerCase())))){
+        return this.typo(line,'[error] No such file or directory',source);
+      }
+      action.media=caseOnly?{device,index,remove:!rackTarget,caseOnly:true}
+        :{device,remove:!slot,index:(slot&&!loose)||rackTarget?index:undefined};
+      const result=this.emit(line,'[ok] 已移动对象',source+' → '+target,action);
+      if(this.lastResult.accepted){
+        if(item)this.files.move(item,location);
+        else if(slot||caseOnly)this.files.put(location,file);
+        if(slot)this.ejected.delete(device);
+        else if(!caseOnly)this.ejected.add(device);
+      }
+      return result;
     }
-    if ((destination === 'cb2-2' || destination.endsWith('/cb2-2')) && commandName(source) !== 'key') {
-      this.transferred.set(basename(source), 'Lab:/Bookshelf/x02-y02');
+    const scene=this.scene();
+    const dest=location&&this.files.transfer(location);
+    if(!dest||!this.files.exists(dest))return this.typo(line,'mv: No such file or directory','路径不存在：'+target);
+    if(this.locked(dest))return this.denied(line);
+    const key=commandName(file)==='key';
+    const fallback=key&&scene==='Lab'?binderPath:scene==='Studio'?'Studio:/easel':
+      scene==='Room'?archive+'/sketchbook':undefined;
+    const sourceFile=this.files.lookup(this.cwd,source)??
+      (fallback&&file===source?this.files.lookup(fallback,file):undefined);
+    if(sourceFile&&this.locked(sourceFile.dir))return this.denied(line);
+    if(!sourceFile||/\.device$/i.test(sourceFile.name))return this.typo(line,'mv: No such file or directory','文件不存在：'+source);
+    const name=sourceFile.name;
+    if((sourceFile.dir===bookshelf||dest===bookshelf)&&name.toLowerCase()===shelfHint){
+      return this.emit(line,'permission denied','note67: read-only');
     }
-    if (destination === 'board' || destination.endsWith('/board')) this.boardItem = source;
-    if (destination === 'sketchbook' || destination.endsWith('/sketchbook')) {
-      this.transferred.set(basename(source), 'Room:/file-cabinet/cb3-2/sketchbook');
+    if(scene==='Studio'&&isPicture(name)&&sourceFile.dir!==dest&&
+       [sourceFile.dir,dest].every(path=>path===folioPath||path===easelPath)){
+      action.paper={name,from:sourceFile.dir,to:dest};
+    }
+    // Animate the physical Room drawer. Storage still commits to the linked
+    // Lab path immediately, independently of how long the shot takes.
+    if(scene==='Room'&&this.cwd.startsWith(fileRoom)&&isPicture(name)&&
+       sourceFile.dir===this.album&&location===linkRoom){
+      action.paper={name,from:sourceFile.dir,to:location};
+    }
+    const result=this.emit(line,'[ok] 已移动对象',source+' → '+target,action);
+    if(this.lastResult.accepted){
+      this.files.move(sourceFile,dest);
+      if(sourceFile.dir===board&&this.boardItem===name&&dest!==board){
+        this.boardItem='';
+        this.boardUntil=0;
+      }
+      if(dest===board&&sourceFile.dir!==board){
+        this.boardItem=name;
+        this.boardUntil=0;
+      }
     }
     return result;
   }
 
   private echo(line: string): boolean {
     const literal = noteText(line);
-    if (literal === undefined) return this.emit(line, 'echo: unsupported target', '仅支持 echo <内容> > note。');
+    if (literal === undefined) return this.typo(line, 'echo: unsupported target', '仅支持 echo <内容> > note。');
     if (this.scene() !== 'Lab') {
       return this.emit(line, 'echo: note: No such file or directory', '便签只存在于 Lab 场景。');
     }
-    this.setNote(literal);
-    return this.emit(line, '[ok] note 已写入', this.noteValue || '便签为空。');
+    const text=this.setNote(literal);
+    return this.emit(line, '[ok] note 已写入', text || '便签为空。');
   }
 
   private del(line: string, args: string[]): boolean {
-    if (args[0]?.toLowerCase() !== 'all') {
-      return this.emit(line, 'del: unsupported target', '终局删除使用 del all。');
+    if(this.scene()!=='Room')return this.emit(line,'permission denied','del: permission denied');
+    const words=deleteParts.slice(1);
+    if (args.length>words.length+1||words.some((word,i)=>args[i]?.toLowerCase()!==word)) {
+      return this.typo(line, 'del: unsupported target', puzzle.finalDeleteCommand);
     }
+    if(args.length>words.length)return this.checkAddress(line,args[words.length]);
     this.pending = { kind: 'delete-address' };
-    return this.emit(line, '[ok] 删除范围已确认', '请输入物理地址。', this.action('delete', 'all'));
+    return this.emit(line, '[ok] 删除范围已确认', '请输入物理地址。', this.action('delete', words.join(' ')));
+  }
+
+  private checkAddress(line:string,answer:string){
+    const expected=this.options.expectedPhysicalAddress?.trim()||puzzle.finalDeleteAddress;
+    if(answer!==expected)return this.emit(line,'del: address mismatch','物理地址错误');
+    this.pending=undefined;
+    this.options.onDelete?.(answer);
+    return this.emit(line,'[ok] 404 Not Found','',this.action('delete',answer));
   }
 
   private handlePending(line: string): boolean {
@@ -648,12 +737,14 @@ export class SceneCommandBus {
         this.pending = pending;
         return this.emit(line, 'phone: invalid number', '请输入数字电话号码。');
       }
-      if (answer === '11098') {
+      if (answer === puzzle.labPhone) {
+        this.boardUntil=0;
         this.paths.Lab = SCENE_ROOT.Lab;
         this.options.select(this.options.ids.lab);
-        return this.emit(line, '[ok] 已接通研究员', 'Lab:/ · 调查员号码：82460', this.action('phone', answer, ['connected']));
+        return this.emit(line, '[ok] 已接通研究员', 'Lab:/ · 调查员号码：'+puzzle.roomPhone, this.action('phone', answer, ['connected']));
       }
-      if (answer === '82460') {
+      if (answer === puzzle.roomPhone) {
+        this.boardUntil=0;
         this.paths.Room = SCENE_ROOT.Room;
         this.options.select(this.options.ids.room);
         return this.emit(line, '[ok] 已接通调查员', 'Room:/', this.action('phone', answer, ['connected']));
@@ -662,30 +753,35 @@ export class SceneCommandBus {
     }
 
     if (pending.kind === 'radio-frequency') {
-      if (!/^[^,\s]+,[^,\s]+$/.test(answer)) {
+      const station=tuneChannel(answer,this.tunedFrequency,this.options.expectedRadioFrequency);
+      if (!station) {
         this.pending = pending;
-        return this.emit(line, '[error] 频道格式错误', '请使用 AM,FM 格式。');
+        return this.emit(line, '[error] 频道格式错误', 'FM');
       }
-      const expected = this.options.expectedRadioFrequency?.trim() || 'xxx,yyy';
-      this.tunedFrequency = answer;
-      this.radioTuned = normalizeSignal(answer) === normalizeSignal(expected);
-      if (!this.radioTuned) {
-        return this.emit(line, '[error] 频道错误', '我不知道自己在和谁对话。', this.action('radio', answer, ['noise']));
+      if(this.scene()==='Lab'){
+        this.tunedFrequency = station.channel;
+        this.radioTuned = station.tuned;
       }
-      return this.emit(line, '[ok] 频道已调谐', `当前频道：${answer}`, this.action('radio', answer, ['tuned']));
+      if (!station.tuned) {
+        return this.emit(line, '[error] 频道错误', '我不知道自己在和谁对话。', this.action('radio', station.channel, ['noise']));
+      }
+      return this.emit(line, '[ok] 频道已调谐', `当前频道：${answer}`, this.action('radio', station.channel, ['tuned']));
     }
 
     if (pending.kind === 'mic-content') {
       if (!this.radioTuned) {
         return this.emit(line, '[error] 频道错误', '我不知道自己在和谁对话。', this.action('mic', answer, ['rejected']));
       }
-      const expected = this.options.expectedMicContent?.trim() || '画下你的梦境';
-      const matches = normalizeMessage(answer) === normalizeMessage(expected) || isDreamMessage(answer);
+      const message=this.files.lookup(this.cwd,answer);
+      const matches=isBroadcast(answer,this.options.expectedMicContent)||
+        (!!message&&message.name.endsWith('.txt')&&isBroadcast(message.text,this.options.expectedMicContent));
       if (!matches) {
         return this.emit(line, '[error] 内容错误', '我到底在说什么呢？这太蠢了！', this.action('mic', answer, ['rejected']));
       }
       this.radioTuned = false;
       this.tunedFrequency = '';
+      this.boardUntil=0;
+      this.paths.Studio=SCENE_ROOT.Studio;
       this.options.select(this.options.ids.studio, 'broadcast');
       return this.emit(
         line,
@@ -711,7 +807,14 @@ export class SceneCommandBus {
         this.pending = pending;
         return this.emit(line, 'easel: missing diary file', '请输入日记文件名。');
       }
-      return this.emit(line, '[ok] 作画开始', `正在绘制：${answer}`, this.action('run', 'easel', [answer]));
+      const diary=this.files.lookup('Studio:/diary',answer.replace(/^draw\s+/i,'').replace(/^diary\//i,''));
+      if(!this.files.exists('Studio:/easel')||!diary||diary.dir!=='Studio:/diary'||!diary.name.endsWith('.txt')){
+        this.pending=pending;
+        return this.emit(line,'easel: missing diary file','请输入日记文件名。');
+      }
+      const output=commandName(diary.name)===commandName(puzzle.dreamDiaryName)?puzzle.dreamPaintingFile:commandName(diary.name)+'.png';
+      this.files.put(easelPath,output,diary.text);
+      return this.emit(line, '[ok] 作画开始',diary.text||`正在绘制：${answer}`, this.action('run', 'easel', [answer],diary.text));
     }
 
     if (pending.kind === 'board-choice') {
@@ -719,12 +822,18 @@ export class SceneCommandBus {
         this.pending = pending;
         return this.emit(line, 'board: missing drawing', '请输入要查看的图纸名。');
       }
-      this.boardItem = answer;
+      const drawing=this.files.lookup(board,answer);
+      if(!drawing||drawing.dir!==board||/\.device$/i.test(drawing.name)){
+        this.pending=pending;
+        return this.emit(line,'board: No such file or directory','文件不存在：'+answer);
+      }
+      this.boardItem = drawing.name;
+      this.boardUntil=Infinity;
       return this.emit(
         line,
         '[ok] 图纸已放置',
-        `${answer} 已放到拓图板上，二维码区域可供查看。`,
-        this.action('run', 'board', [answer]),
+        drawing.name,
+        {...this.action('run', 'board', [drawing.name]),placingDrawing:true},
       );
     }
 
@@ -735,10 +844,14 @@ export class SceneCommandBus {
         return this.emit(line, 'expected y/n', '请输入 y/yes 或 n/no。');
       }
       if (yes) {
-        this.paths.Room = 'Room:/file-cabinet/cb3-2';
-        this.options.select(this.options.ids.cabinet);
+        // Looking at an unfiled work must not copy it to the mirrored inventory.
+        this.readingArchive=false;
+        this.paths.Room=archive;
+        this.options.select(this.options.ids.cabinet,'painting');
       }
-      return this.emit(line, yes ? '[ok] 返回调查员房间' : '[ok] 阅读结束', yes ? 'Room:/file-cabinet/cb3-2' : '道具已回到原位。', this.action('read', 'easel', [yes ? 'return-room' : 'close']));
+      const body=yes?'这是刚才的画，但是好像已经过去，很多年了':'道具已回到原位。';
+      return this.emit(line,yes?'[ok] 返回调查员房间':'[ok] 阅读结束',body,
+        this.action('read','easel',[yes?'return-room':'close'],yes?body:undefined));
     }
 
     if (pending.kind === 'delete-address') {
@@ -746,13 +859,8 @@ export class SceneCommandBus {
         this.pending = pending;
         return this.emit(line, 'del: missing physical address', '请输入物理地址。');
       }
-      const expected = this.options.expectedPhysicalAddress?.trim();
-      if (expected && normalizeMessage(answer) !== normalizeMessage(expected)) {
-        this.pending = pending;
-        return this.emit(line, 'del: address mismatch', '物理地址与 x07-y03-4 的记录不一致。');
-      }
-      this.options.onDelete?.(answer);
-      return this.emit(line, '[ok] 404 Not Found', '终局删除已触发。', this.action('delete', answer));
+      this.pending=pending;
+      return this.checkAddress(line,answer);
     }
 
     return false;

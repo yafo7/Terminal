@@ -1,10 +1,24 @@
 import * as T from 'three';
+import { propSurface } from './prop-surface.ts';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { TracingLight } from './tracing-light';
+import { tracingPrint,reverseInk } from './tracing-print';
+import {paperAge} from './paper-age';
+import { PUZZLE_CONFIG as puzzle } from './puzzleConfig';
+import { BookshelfView } from './bookshelf-view';
+import { shelfFinish } from './shelf-finish';
+import {batchTrim,shelfColumns} from './geometry-batches';
+import { surfaceLighting } from './surface-light';
+import { shelfNotebook } from './shelf-notebook';
 import { flatPanel, tube } from './crt';
-import { atelierPicture, studioTexture } from './artwork';
+import { studioTexture, portfolioPicture, loadPuzzleArt } from './artwork';
+import { studioDesk } from './studio-desk';
+import { archiveAlbum } from './archive-painting';
+import { assetRoot } from './asset-root';
+import { studioRadio } from './studio-radio';
 import { rainSheet, seaSurface } from './atelier-weather';
-import { cabinetId, inRoom, labDesk, root, setNumber, shotIndex, stageURL } from './shots';
+import { cabinetId, inRoom, labDesk, labTable, root, setNumber, shotIndex, stageURL } from './shots';
 import { radioLED } from './radio-led';
 import { radioScope } from './radio-scope';
 import { dialRotor, fingerFinish } from './radio-tuning';
@@ -83,27 +97,81 @@ function addLights(scene:T.Scene,rig:Rig,id:number) {
 const projectFunctions=`
   uniform sampler2D mainMap,negMap,posMap,mainZ,negZ,posZ;
   uniform float cacheEnabled,displayMask,revealBehind;
+  uniform vec4 revealRect;
   uniform vec2 angles;
   varying vec4 primaryCoord,leftCoord,rightCoord;
-  // Sample only the frontmost visible surface from each capture. Fwidth covers
-  // oblique surfaces; the comparison is bounded so distant walls don't bleed.
+  // A filtered colour texel covers more than one depth texel. Discard the
+  // *whole* footprint at a foreground silhouette, including the soft Cycles
+  // edge. Checking its centre alone paints the foreground onto the back wall.
+  float nearDepth(sampler2D zbuf,vec2 uv,vec2 r){
+    vec2 other=vec2(r.x,-r.y);
+    return min(min(textureLod(zbuf,uv+r,0.).r,textureLod(zbuf,uv-r,0.).r),
+               min(textureLod(zbuf,uv+other,0.).r,textureLod(zbuf,uv-other,0.).r));
+  }
   vec4 sampleView(vec4 coord,sampler2D tex,sampler2D zbuf){
-    vec3 q=coord.xyz/coord.w*.5+.5;
-    vec2 edge=smoothstep(vec2(0.),vec2(.009),min(q.xy,1.-q.xy));
-    float slope=min(.00023,1.22*fwidth(q.z));
-    float diff=q.z-texture2D(zbuf,q.xy).r;
-    float lit=(1.-smoothstep(.000018+slope,.000055+slope,diff))*edge.x*edge.y*step(0.,coord.w);
+    vec3 q=coord.xyz/max(coord.w,.0001)*.5+.5;
+    vec2 edge=smoothstep(vec2(0.),vec2(.028,.048),min(q.xy,1.-q.xy));
+    vec2 dx=dFdx(q.xy),dy=dFdy(q.xy);
+    vec2 radius=1.45/vec2(textureSize(zbuf,0))+.45*min(abs(dx)+abs(dy),vec2(.003));
+    float z=texture2D(zbuf,q.xy).r;
+    float nearest=nearDepth(zbuf,q.xy,radius);
+    float slope=min(.00033,1.3*fwidth(q.z));
+    float diff=max(q.z-z-slope,q.z-nearest-.00022-3.*slope);
+    float lit=(1.-smoothstep(.000018,.000075,diff))*edge.x*edge.y*step(.14,coord.w);
     return vec4(texture2D(tex,q.xy).rgb,lit);
+  }
+
+  // A raised eye can see a strip of wall or desk hidden in all three
+  // photographs. Extend its local irradiance from the same plane, never
+  // from the nearer object. Distances are in the original film gate.
+  vec3 backgroundLight(vec3 live,vec3 q,vec3 plane,sampler2D tex,sampler2D zbuf){
+    if(q.z<0.||q.z>1.)return live;
+    vec2 gradient=-plane.xy/plane.z;
+    vec2 guard=2.75/vec2(textureSize(zbuf,0));
+    vec4 sum=vec4(0.);
+    float d=.005;
+    for(int i=0;i<5;i++){
+      for(int j=0;j<4;j++){
+        vec2 delta=(j<2?vec2(0.,d):vec2(d*.45,0.))*(j%2==0?1.:-1.);
+        vec2 tap=q.xy+delta;
+        vec2 edge=min(tap,1.-tap);
+        float z=q.z+dot(gradient,delta);
+        float error=abs(textureLod(zbuf,tap,0.).r-z);
+        if(error>=.00038)continue;
+        error=max(error,z-nearDepth(zbuf,tap,guard)-dot(abs(gradient),guard));
+        float w=(1.-smoothstep(.00007,.00038,error))*smoothstep(.0,.003,min(edge.x,edge.y));
+        sum+=vec4(textureLod(tex,tap,.65).rgb,1.)*w;
+      }
+      if(sum.a>.9)break;
+      d*=2.05;
+    }
+    // Fade to local lighting near the outermost search radius. Otherwise
+    // crossing the top of the capture draws a horizontal line on the wall.
+    vec2 outside=max(abs(q.xy-.5)-.5,0.);
+    float field=1.-smoothstep(0.,.085,max(outside.x/.45,outside.y));
+    return mix(live,sum.rgb/max(sum.a,.001),field*smoothstep(.0,.9,sum.a));
   }
 `;
 
 // Rebind three captures without rebuilding the scene or allocating additional samplers.
-function projections(views:Cache[]){
+function projections(views:Cache[],bench?:Cache[],occupied?:Cache){
+  const desk=occupied&&{
+    deskLit:{value:occupied.map},deskZ:{value:occupied.depth},deskVisible:{value:true},
+    deskLift:{value:0},deskBounds:{value:new T.Vector4(2,2,3,3)}
+  };
+  // The two Lab photographs share geometry, lens and all dynamic props.
+  // Interpolate their lighting in a single rasterization during the step.
+  const cross=bench&&{
+    benchBlend:{value:0},benchReveal:{value:new T.Vector4()},
+    benchVP:{value:bench[0].vp},benchLeftVP:{value:bench[1].vp},benchRightVP:{value:bench[2].vp},
+    benchMap:{value:bench[0].map},benchNegMap:{value:bench[1].map},benchPosMap:{value:bench[2].map},
+    benchZ:{value:bench[0].depth},benchNegZ:{value:bench[1].depth},benchPosZ:{value:bench[2].depth}
+  };
   const uniforms={
-    revealBehind:{value:0},
-    mainVP:{value:views[0].vp},negVP:{value:views[1].vp},posVP:{value:views[2].vp},
-    mainMap:{value:views[0].map},negMap:{value:views[1].map},posMap:{value:views[2].map},
-    mainZ:{value:views[0].depth},negZ:{value:views[1].depth},posZ:{value:views[2].depth}
+    revealBehind:{value:0},revealRect:{value:new T.Vector4(-1,-1,2,2)},
+    mainVP:{value:views[0]?.vp},negVP:{value:views[1]?.vp},posVP:{value:views[2]?.vp},
+    mainMap:{value:views[0]?.map},negMap:{value:views[1]?.map},posMap:{value:views[2]?.map},
+    mainZ:{value:views[0]?.depth},negZ:{value:views[1]?.depth},posZ:{value:views[2]?.depth}
   };
   const set=(next:Cache[])=>{
     if(views===next)return;
@@ -114,10 +182,12 @@ function projections(views:Cache[]){
       uniforms[`${k}Z`].value=views[i].depth;
     }
   };
-  return {uniforms,set};
+  return {uniforms,set,cross,desk};
 }
 function project(mat:T.MeshStandardMaterial, projection:ReturnType<typeof projections>, enabled:{value:number}, angles:T.Vector2, display:boolean,painting:boolean,card:boolean,bay?:T.Texture,drawerHome?:T.Matrix4,cap?:{center:T.Vector3;recess:T.Vector3}) {
-  mat.customProgramCacheKey=()=>(painting?'lit-canvas':card?'printed-card':'projected')+(bay?'-studio':'')+(drawerHome?'-drawer':cap?'-dial-cap':'');
+  const {cross,desk}=projection;
+  const benchCoords=cross?'varying vec4 benchCenter,benchLeft,benchRight;'+(cap?'varying vec4 benchCap;':''):'';
+  mat.customProgramCacheKey=()=>(painting?'lit-canvas':card?'printed-card':'projected')+(bay?'-studio':'')+(drawerHome?'-drawer':cap?'-dial-cap':'')+(cross?'-bench':desk?'-desk':'');
   mat.onBeforeCompile=shader=>{
     if(bay)shader.uniforms.bayMap={value:bay};
     if(drawerHome)shader.uniforms.drawerHome={value:drawerHome};
@@ -125,13 +195,15 @@ function project(mat:T.MeshStandardMaterial, projection:ReturnType<typeof projec
       shader.uniforms.recess={value:cap.recess};
       shader.uniforms.fillOffset={value:cap.center.clone().sub(cap.recess).setY(0)};
     }
-    Object.assign(shader.uniforms,projection.uniforms,{
+    Object.assign(shader.uniforms,projection.uniforms,cross,desk,{
       cacheEnabled:enabled,angles:{value:angles},displayMask:{value:Number(display)}
     });
     shader.vertexShader=`
       ${bay?'varying float outdoor;':''}
       varying vec4 primaryCoord,leftCoord,rightCoord;
       uniform mat4 mainVP,negVP,posVP;
+      ${benchCoords}
+      ${cross?'uniform mat4 benchVP,benchLeftVP,benchRightVP;':''}
       ${drawerHome?'uniform mat4 drawerHome;':''}
       ${cap?'uniform vec3 recess, fillOffset; varying vec3 fromRecess; varying vec4 cleanCap;':''}
     `+shader.vertexShader.replace('#include <project_vertex>',`
@@ -142,26 +214,65 @@ function project(mat:T.MeshStandardMaterial, projection:ReturnType<typeof projec
       ${cap?'fromRecess=world.xyz-recess; cleanCap=mainVP*(world+vec4(fillOffset,0.));':''}
       leftCoord=negVP*world;
       rightCoord=posVP*world;
+      ${cross?'benchCenter=benchVP*world;benchLeft=benchLeftVP*world;benchRight=benchRightVP*world;':''}
+      ${cross&&cap?'benchCap=benchVP*(world+vec4(fillOffset,0.));':''}
     `);
     shader.fragmentShader=(bay?'varying float outdoor; uniform sampler2D bayMap;':'')+
-      (cap?'varying vec3 fromRecess; varying vec4 cleanCap;':'')+projectFunctions+shader.fragmentShader.replace('#include <opaque_fragment>',`
-      vec3 live=outgoingLight/(.94+max(vec3(0.),outgoingLight)*.93);
+      (cap?'varying vec3 fromRecess; varying vec4 cleanCap;':'')+projectFunctions+benchCoords+`
+      ${cross?`
+        uniform float benchBlend;
+        uniform vec4 benchReveal;
+        uniform sampler2D benchMap,benchNegMap,benchPosMap,benchZ,benchNegZ,benchPosZ;
+      `:''}
+      ${desk?`
+        uniform sampler2D deskLit,deskZ;
+        uniform bool deskVisible;
+        uniform float deskLift;
+        uniform vec4 deskBounds;
+      `:''}
+      vec3 projectedColour(vec3 live,vec4 primaryCoord,vec4 leftCoord,vec4 rightCoord,
+        sampler2D mainMap,sampler2D negMap,sampler2D posMap,
+        sampler2D mainZ,sampler2D negZ,sampler2D posZ,vec4 revealRect${cap?',vec4 cleanCap':''}){
+      // Exactly the centre photo at rest. Avoid sampling two extra images
+      // and three depth buffers until parallax or a lifted object needs them.
+      ${cap?'':`if(revealBehind==0.&&dot(angles,angles)==0.)
+        return mix(live,texture2D(mainMap,primaryCoord.xy/primaryCoord.w*.5+.5).rgb,cacheEnabled);`}
       vec4 center=sampleView(primaryCoord,mainMap,mainZ);
       vec4 neg=sampleView(leftCoord,negMap,negZ);
       vec4 pos=sampleView(rightCoord,posMap,posZ);
       float favor=smoothstep(-.109,.109,angles.x);
       float wL=neg.a*(1.-.96*favor),wR=pos.a*(.04+.96*favor);
       vec3 sides=(neg.rgb*wL+pos.rgb*wR)/max(.00001,wL+wR);
-      vec3 fill=mix(live,sides,max(neg.a,pos.a));
+      vec3 q=primaryCoord.xyz/max(primaryCoord.w,.0001)*.5+.5;
+      vec3 plane=cross(dFdx(q),dFdy(q));
+      float side=max(neg.a,pos.a);
+      // Evaluate the plane before the visibility branch. Derivatives inside
+      // divergent fragments are undefined at the very edges we must repair.
+      if(abs(plane.z)>1e-12&&center.a<1.&&side<1.&&primaryCoord.w>.14&&cacheEnabled>0.)
+        live=backgroundLight(live,q,plane,mainMap,mainZ);
+      vec3 fill=mix(live,sides,side);
       ${bay?`
         vec2 bayUV=.5+primaryCoord.xy/primaryCoord.w*(.5/1.6);
         vec3 exterior=texture2D(bayMap,bayUV).rgb;
         fill=mix(fill,exterior,outdoor*(1.-max(neg.a,pos.a)));
       `:''}
-      float moved=max(revealBehind,smoothstep(0.,.024,length(angles)));
-      float sideWeight=smoothstep(.015,.159,length(angles*vec2(1.,.65)))*.58;
-      sideWeight*=mix(neg.a,pos.a,favor);
-      float weight=mix(1.,center.a,moved)*(1.-sideWeight);
+      vec2 uvp=primaryCoord.xy/primaryCoord.w*.5+.5;
+      vec2 bounds=min(uvp-revealRect.xy,revealRect.zw-uvp);
+      float liftMask=revealBehind*smoothstep(-.009,0.,min(bounds.x,bounds.y));
+      // The side photographs fill disocclusions only. Never dissolve an
+      // offset copy of a visible object into a vertical camera movement.
+      float moved=max(liftMask,smoothstep(0.,.002,length(angles)));
+      float weight=mix(1.,center.a,moved);
+      ${desk?`
+        // Keep the shadows of the cup, frames and handset across the
+        // first pixel of motion. Only their exposed footprints go clean.
+        if(deskVisible){
+          vec4 lit=sampleView(primaryCoord,deskLit,deskZ);
+          vec2 gap=min(uvp-deskBounds.xy,deskBounds.zw-uvp);
+          float reveal=deskLift*smoothstep(-.014,0.,min(gap.x,gap.y));
+          center.rgb=mix(center.rgb,lit.rgb,mix(1.,lit.a,moved)*(1.-reveal));
+        }
+      `:''}
       // The baked panel shows the original 25 mm finger recess. Fill just
       // that footprint from adjacent metal, keeping the reflection stationary.
       ${cap?`
@@ -170,7 +281,19 @@ function project(mat:T.MeshStandardMaterial, projection:ReturnType<typeof projec
         fill=mix(fill,metal,hole);
         center.rgb=mix(center.rgb,metal,hole);
       `:''}
-      outgoingLight=mix(live,mix(fill,center.rgb,weight),cacheEnabled);
+      return mix(live,mix(fill,center.rgb,weight),cacheEnabled);
+      }
+    `+shader.fragmentShader.replace('#include <opaque_fragment>',`
+      vec3 live=outgoingLight/(.94+max(vec3(0.),outgoingLight)*.93);
+      outgoingLight=projectedColour(live,primaryCoord,leftCoord,rightCoord,mainMap,negMap,posMap,
+        mainZ,negZ,posZ,revealRect${cap?',cleanCap':''});
+      ${cross?`
+        if(benchBlend>0.){
+          vec3 other=projectedColour(live,benchCenter,benchLeft,benchRight,benchMap,benchNegMap,benchPosMap,
+            benchZ,benchNegZ,benchPosZ,benchReveal${cap?',benchCap':''});
+          outgoingLight=mix(outgoingLight,other,benchBlend);
+        }
+      `:''}
       ${card?'outgoingLight*=mix(vec3(1.),texture2D(map,vMapUv).rgb,cacheEnabled);':''}
       ${painting?`
         // Neutral cloth capture supplies contact shadows and the room's colour.
@@ -223,11 +346,12 @@ function roomSurface(front:Cache,corner:Cache,right:Cache,lit?:T.Texture){
     side:T.DoubleSide,
     uniforms:{a:{value:front.vp},b:{value:corner.vp},c:{value:right.vp},
       front:{value:front.map},corner:{value:corner.map},right:{value:right.map},
-      night:{value:false},lit:{value:lit??front.map},cleared:{value:new T.Vector4(2,2,3,3)}},
+      liftMask:{value:0},night:{value:false},lit:{value:lit??front.map},cleared:{value:new T.Vector4(2,2,3,3)}},
     vertexShader:`
       uniform mat4 a,b,c;
       varying vec4 f,m,r;
       void main(){
+        #include <finish_vertex>
         vec4 p=modelMatrix*vec4(position,1.);
         f=a*p;m=b*p;r=c*p;
         gl_Position=projectionMatrix*viewMatrix*p;
@@ -235,6 +359,7 @@ function roomSurface(front:Cache,corner:Cache,right:Cache,lit?:T.Texture){
     fragmentShader:`
       uniform sampler2D front,corner,right,lit;
       uniform bool night;
+      uniform float liftMask;
       uniform vec4 cleared;
       varying vec4 f,m,r;
       vec2 projected(vec4 p){return p.xy/max(.00001,p.w)*.5+.5;}
@@ -242,12 +367,13 @@ function roomSurface(front:Cache,corner:Cache,right:Cache,lit?:T.Texture){
         vec2 l=projected(f),h=projected(r);
         vec3 color=texture2D(corner,projected(m)).rgb;
         vec2 gap=min(l-cleared.xy,cleared.zw-l);
-        float reveal=smoothstep(-.014,0.,min(gap.x,gap.y));
+        float reveal=liftMask*smoothstep(-.014,0.,min(gap.x,gap.y));
         vec3 desk=mix(texture2D(lit,l).rgb,texture2D(front,l).rgb,reveal);
         // Keep the outer picture frame out of the neighbouring cabinet view.
         if(night)color*=vec3(.006,.013,.029);
         color=mix(color,desk,1.-smoothstep(.985,1.,l.x));
         color=mix(color,texture2D(right,h).rgb,smoothstep(0.,.015,h.x));
+        #include <finish_fragment>
         gl_FragColor=vec4(color,0.);
       }`
   });
@@ -281,20 +407,29 @@ function drapery(mesh:T.Mesh,layer:T.Texture,view:T.Matrix4,enabled:{value:numbe
   mesh.material=mat;
 }
 
-export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:number},screen:HTMLCanvasElement,note?:HTMLCanvasElement) {
+// The comparison page can supply a test emulsion. Production calls keep the
+// original ink program and never import the proof textures or barcode tools.
+type PrintProof={header:string;fragment:string;uniforms:Record<string,T.IUniform>};
+export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:number},screen:HTMLCanvasElement,note?:HTMLCanvasElement,proof?:PrintProof) {
   const room=inRoom(id);
   const atelier=id===atelierId;
   const lab=labDesk(id);
   const glass=lab?new T.Vector2(.755,.595):new T.Vector2(.792,.586);
-  const dir=root(room?0:id);
+  // Shots 13 and 14 are two cameras on one GLB with identical lamps.
+  // Retain both sets of projection maps and one set of working mechanisms.
+  const table=labTable(id);
+  const dir=root(room?0:table?shotIndex(13):id);
+  const benchDir=root(shotIndex(14));
   const texture=new T.TextureLoader();
   const getRig=async(folder:string)=>{
     const res=await fetch(folder+'rig.json');
     if(!res.ok)throw Error('灯光文件读取失败');
     return res.json() as Promise<Rig>;
   };
-  const [model,rig,painting,bay,rightRig,corner,rest,night,...maps]=await Promise.all([
+  const [model,albumModel,keyModel,rig,painting,bay,rightRig,corner,rest,night,coast,deskClear,benchRig,benchMaps,reverse,...maps]=await Promise.all([
     new GLTFLoader().loadAsync(stageURL(id)),
+    room?new GLTFLoader().loadAsync(assetRoot+'library/M-096.glb'):undefined,
+    room?new GLTFLoader().loadAsync(assetRoot+'library/M-078.glb'):undefined,
     getRig(dir),
     id===studioId?studioTexture(dir):undefined,
     id===studioId?texture.loadAsync(dir+'bay.webp'):undefined,
@@ -302,7 +437,12 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
     room?texture.loadAsync(dir+'corner.webp'):undefined,
     room?texture.loadAsync(dir+'desk-lit.webp'):undefined,
     room?Promise.all(['lit','clear','left','right'].map(name=>texture.loadAsync(dir+'night-'+name+'.webp'))):undefined,
-    ...(room?['desk-clear','desk-left','desk-right']:[id===studioId?'canvas-light':atelier?'room':'main','left','right']).map(name=>texture.loadAsync(dir+name+'.webp')),
+    atelier?portfolioPicture():undefined,
+    atelier?texture.loadAsync(dir+'desk-clear.webp'):undefined,
+    table?getRig(benchDir):undefined,
+    table?Promise.all(['main','left','right'].map(name=>texture.loadAsync(benchDir+name+'.webp'))):undefined,
+    table?Promise.all([texture.loadAsync(assetRoot+puzzle.dreamQrLitTexture.slice(1)),loadPuzzleArt()]):undefined,
+    ...(setNumber(id)===15?[]:room?['desk-clear','desk-left','desk-right']:[id===studioId?'canvas-light':atelier?'room':'main','left','right']).map(name=>texture.loadAsync(dir+name+'.webp')),
     ...(atelier?['velvet','voile','water'].map(name=>texture.loadAsync(dir+name+'.webp')):[]),
     ...(room?['main','left','right'].map(name=>texture.loadAsync(root(cabinetId)+name+'.webp')):[])
   ]);
@@ -327,6 +467,13 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
   let water:T.Mesh|undefined;
   const mixer=atelier?new T.AnimationMixer(curtains):undefined;
   const textures=new Set<T.Texture>();
+  if(reverse){
+    reverse[0].flipY=false;
+    // This is a coverage mask. Mip averaging destroys its narrow clear gaps.
+    reverse[0].generateMipmaps=false;
+    reverse[0].minFilter=reverse[0].magFilter=T.NearestFilter;
+    textures.add(reverse[0]);
+  }
   const interactive=new Map<string,T.Object3D[]>();
   const interactiveRoots:T.Object3D[]=[];
   const interactiveMaterials:InteractiveMaterial[]=[];
@@ -341,7 +488,6 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
   let ink:T.CanvasTexture|undefined;
   const cabinetGlass=new T.Vector2();
   let facingCabinet=false;
-  let standby:T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>|undefined;
   let sheet:T.Mesh<T.BufferGeometry,T.MeshStandardMaterial|T.MeshBasicMaterial>|undefined;
   let vellum:T.MeshStandardMaterial|undefined;
   let replacement:T.MeshBasicMaterial|undefined;
@@ -373,6 +519,7 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
     const mount=new T.Group();
     mount.applyMatrix4(micBody.matrixWorld);
     mic.key.material=mic.key.material.clone();
+    propSurface(mic.lens.material);
     mount.add(mic.key,mic.lens,mic.halo);
     for(const base of micBase){
       base.material=base.material.clone();
@@ -401,6 +548,7 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
       if(print)return print.userData.artwork==='photo-1'?'photo1':'photo2';
     }
     if(room&&data.part==='drawer')return drawerKey(o);
+    if(setNumber(id)===15&&data.library_id==='M-024')return 'computer';
     if(data.library_id==='M-078')return 'key';
     if(data.library_id==='M-085')return 'box';
     if(data.library_id==='M-086')return 'papers';
@@ -421,30 +569,56 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
     list.push(o);
     interactive.set(key,list);
   });
+  let pickupArm:T.Object3D|undefined;
   for(const root of interactiveRoots){
     root.updateWorldMatrix(true,true);
     scene.attach(root);
+    batchTrim(root);
     root.traverse(o=>{
+      if(table&&o.userData.interaction==='tonearm')pickupArm=o;
       if(!(o instanceof T.Mesh))return;
+      if(o.userData.surface==='catalogue'&&root.userData.library_id==='M-024'){
+        // The live CRT, housing and knobs share the original computer transform.
+        ink=new T.CanvasTexture(screen);
+        textures.add(ink);
+        o.material=tube(clock,ink,glass);
+        panel=o as Panel;
+        return;
+      }
       // These GLB nodes have been lifted out of the static batch. Keep the
       // existing controller's hit target and indicator wired to the motor.
-      if(root.userData.library_id==='M-090'&&rack?.take(o)){
+      if((root.userData.library_id==='M-090'||root.userData.library_id==='M-075')&&rack?.take(o)){
         o.visible=false;
         return;
       }
       const source=o.material;
-      if(root.userData.library_id==='M-089'&&o.parent?.userData.part==='vinyl'&&!Array.isArray(source)){
-        // Projected room lighting would pin the label to its start angle.
+      const optical=root.userData.library_id==='M-075';
+      const trayFront=optical&&/^(Eject_face|Inset_line)/.test(o.name);
+      if(optical&&!trayFront&&!Array.isArray(source)&&
+          (o.parent?.userData.interaction==='slide'||/^cd_(well|motor|disc)$/.test(o.parent?.userData.part)||o.name==='Slot')){
+        // The closed light capture contains neither the open slot nor the
+        // moving surfaces. Keep the optical assembly under the live Lab lights.
+        const surface=source.clone();
+        surface.emissive.copy(surface.color).multiplyScalar(.26);
+        surface.emissiveIntensity=1;
+        o.material=propSurface(surface);
+        return;
+      }
+      if(root.userData.library_id==='M-089'&&!Array.isArray(source)&&
+        (o.parent?.userData.part==='vinyl'||o.parent?.userData.interaction==='tonearm'||/^Low[ _]platter/.test(o.name))){
+        // Neither the moving arm nor the rotating label can use a fixed room projection.
         const record=source.clone();
         record.emissive.copy(record.color).multiplyScalar(.21);
         record.emissiveIntensity=1;
-        o.material=record;
+        o.material=propSurface(record);
         for(const p of Object.values(record))if(p instanceof T.Texture)textures.add(p);
         return;
       }
       // Keep the handles, labels and steel front registered to the closed
       // pose while the drawer slides out of the side wall.
-      const drawerHome=room&&root.userData.part==='drawer'?o.matrixWorld.clone():undefined;
+      const shelfPart=setNumber(id)===15&&['M-024','M-083'].includes(root.userData.library_id);
+      const binding=atelier&&['M-096','M-102'].includes(root.userData.library_id);
+      const drawerHome=binding||trayFront||shelfPart||(room&&root.userData.part==='drawer')?o.matrixWorld.clone():undefined;
       if(Array.isArray(source)){
         o.material=source.map(m=>m.clone()) as T.MeshStandardMaterial[];
         for(const mat of o.material as T.MeshStandardMaterial[]){
@@ -453,15 +627,11 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
         }
       }else{
         const mat=(source as T.MeshStandardMaterial).clone();
+        if(root.name.startsWith('Volume'))mat.userData.binding=true;
         if(room&&mat.userData.portable_tint&&mat.map){
           card=mat;
           mat.color.fromArray(mat.userData.portable_tint);
           mat.map.anisotropy=Math.min(16,renderer.capabilities.getMaxAnisotropy());
-        }
-        if(atelier&&o.userData.artwork==='painting'&&painting){
-          mat.map=painting;
-          sheet=o as T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>;
-          vellum=mat;
         }
         if(lab&&o.userData.surface==='tracing'){
           sheet=o as T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>;
@@ -489,11 +659,15 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
       interactive.set(key,list);
     });
   }
+  const portable=interactive.get('computer')?.[0];
+  const shelf=portable?new BookshelfView(model.scene,portable,camera):undefined;
   // Preserve the handset frame and morph targets separately from the static
   // material batches. Both rooms use the single-asset motion in local space.
   let setReceiver:Motion|undefined;
   const handsetMeshes=new Set<T.Mesh>();
   const liveHandset=new Map<T.Mesh,T.Material>();
+  const receiverLift={value:0};
+  let movingSleeve=false;
   let receiverBody:T.Object3D|undefined;
   if(room||lab){
     const phone=model.scene.children.find(node=>node.userData.library_id==='M-008')??model.scene.getObjectByName('Wall_intercom');
@@ -529,8 +703,8 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
         const offHook=t>0;
         if(room)uncover(offHook?moving:undefined);
         // Recheck the capture depths to reveal the cradle under the receiver.
-        projection.uniforms.revealBehind.value=Number(offHook&&!room);
-        for(const [mesh,mat] of liveHandset)mesh.material=offHook?mat:batches.get(mesh)!;
+        receiverLift.value=T.MathUtils.smoothstep(t,0,.34);
+        if(room)for(const [mesh,mat] of liveHandset)mesh.material=offHook?mat:batches.get(mesh)!;
       };
     }
   }
@@ -566,7 +740,7 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
       scene.add(face);
       return;
     }
-    if((lab&&o.userData.surface==='tracing')||(atelier&&o.userData.artwork==='painting')){
+    if(lab&&o.userData.surface==='tracing'){
       vellum=mat.clone();
       sheet=new T.Mesh(o.geometry,vellum);
       sheet.applyMatrix4(o.matrixWorld);
@@ -584,6 +758,7 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
         const bounds=o.geometry.boundingBox!.getSize(new T.Vector3());
         size.set(bounds.x,bounds.y);
       }
+      // Always bind the live canvas. Keyboard focus must never reveal the GLB's reference image.
       // Both Room monitors sample the same texture, including while turning.
       ink??=new T.CanvasTexture(screen);
       textures.add(ink);
@@ -593,12 +768,6 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
       scene.add(face);
       if(archive)cabinetPanel=face;
       else panel=face;
-      if(lab){
-        standby=new T.Mesh(o.geometry,mat.clone());
-        standby.applyMatrix4(o.matrixWorld);
-        scene.add(standby);
-        face.visible=false;
-      }
       return;
     }
     const display=!!((o.userData.screen && setNumber(id)!==2)||o.userData.surface==='screen');
@@ -606,9 +775,12 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
     const g=o.geometry.clone().applyMatrix4(onDial?o.matrix:o.matrixWorld);
     // The source objects stay editable. Merge static meshes only in this viewer.
     const isNote=lab&&o.userData.surface==='lab_note';
-    const key=mat.uuid+Number(display)+Object.keys(g.attributes).sort().join()+(g.index?'i':'n')+(isNote?'-note':onDial??'');
+    const binding=shelf&&(o.parent?.name.startsWith('Volume')||o.name.startsWith('Volume'));
+    if(binding)g.userData={shelfColumn:o.userData.column??o.parent?.userData.column};
+    const key=mat.uuid+(binding?'-binding':'')+Number(display)+Object.keys(g.attributes).sort().join()+(g.index?'i':'n')+(isNote?'-note':onDial??'');
     if(!groups.has(key)){
       const copy=mat.clone();
+      if(binding)copy.userData.binding=true;
       if(isNote&&note){
         sticky=copy;
         pencil=new T.CanvasTexture(note);
@@ -635,15 +807,29 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
     movingParts.set(mesh,cached);
     batches.set(mesh,cached);
   }
+  const bookRanges:((volume:T.Frustum)=>void)[]=[];
   for(const {geos,mat,dial:onDial} of groups.values()){
+    const range=shelf&&mat.userData.binding&&shelfColumns(geos);
     const geo=mergeGeometries(geos);
     if(!geo)throw Error('网格合并失败');
+    if(range)bookRanges.push(volume=>range(geo,volume));
     if(onDial==='finger')fingerFinish(mat,geo);
     const batch=new T.Mesh(geo,mat);
+    batch.matrixAutoUpdate=false;
     batches.set(batch,mat);
     batch.name=mat.name;
     (onDial?dial!.rotor:scene).add(batch);
     geos.forEach(g=>g.dispose());
+  }
+  if(bookRanges.length){
+    const volume=new T.Frustum(),vp=new T.Matrix4(),previous=new T.Matrix4();
+    scene.onBeforeRender=(_renderer,_scene,lens)=>{
+      vp.multiplyMatrices(lens.projectionMatrix,lens.matrixWorldInverse);
+      if(previous.equals(vp))return;
+      previous.copy(vp);
+      volume.setFromProjectionMatrix(vp);
+      for(const crop of bookRanges)crop(volume);
+    };
   }
   const depthMaterial=new T.MeshBasicMaterial({colorWrite:false,side:T.DoubleSide});
   scene.overrideMaterial=depthMaterial;
@@ -653,18 +839,40 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
   for(const o of loose)o.visible=false;
   const caches=maps.slice(0,3).map((m,i)=>capture(renderer,scene,rig.views[i],m));
   for(const o of loose)o.visible=true;
+  const occupied=rest&&capture(renderer,scene,rig.views[0],rest);
+  if(pickupArm)pickupArm.visible=false; // Only the bench captures omit the arm.
+  const benchCaches=benchRig&&benchMaps?.map((m,i)=>capture(renderer,scene,benchRig.views[i],m));
+  if(pickupArm)pickupArm.visible=true;
+  const benchOrigin=benchRig&&new T.Vector3().fromArray(benchRig.views[0].position);
+  const benchPose=benchRig&&new T.Quaternion().fromArray(benchRig.views[0].rotation).normalize();
+  // Keep the movable files out of the original baked depth buffers.
+  const stack=interactive.get('papers')?.[0];
+  const bayFloor=shelf?.computerCell;
+  const notebook=stack&&bayFloor?shelfNotebook(stack,bayFloor,textures):undefined;
+  if(notebook)scene.add(notebook.root,notebook.neighbours);
   const right=rightRig?maps.slice(3).map((m,i)=>capture(renderer,scene,rightRig.views[i],m)):[];
   const mid=corner?capture(renderer,scene,{
     position:rig.views[0].position,rotation:pose.clone().slerp(rightPose,.5).toArray(),
     width:36,lens:18
   },corner):undefined;
   const fixed=mid?roomSurface(caches[0],mid,right[0],rest):undefined;
-  const projection=projections(caches);
+  let clean:Cache|undefined;
+  if(deskClear){
+    const books=[interactive.get('diary')![0],interactive.get('sketchbook')![0]];
+    for(const obj of books)obj.visible=false;
+    clean=capture(renderer,scene,rig.views[0],deskClear);
+    for(const obj of books)obj.visible=true;
+  }
+  // 12 projection samplers + grain + up to 2 GLB maps fit WebGL 2's 16 units.
+  const projection=projections(clean?[clean,...caches.slice(1)]:caches,benchCaches,occupied);
+  const finishShelf=shelf&&portable?shelfFinish(model.scene,portable):undefined;
   // Day and night share geometry, camera transforms and the same depth buffers.
+  // A portable object's own front rim must not reject the colour of its
+  // interior. The occupied depth is only for the surfaces behind it.
   const dayProps=rest?[{...caches[0],map:rest},...caches.slice(1)]:caches;
   const nightRoom=night?caches.map((cache,i)=>({...cache,map:night[i+1]})):caches;
-  const nightProps=night?[{...nightRoom[0],map:night[0]},...nightRoom.slice(1)]:dayProps;
-  const atRest=rest?projections(dayProps):projection;
+  const nightProps=night?[{...dayProps[0],map:night[0]},...nightRoom.slice(1)]:dayProps;
+  const atRest=rest||clean?projections(dayProps):projection;
   // This wall has its own cameras. Never sample the desk (day or night)
   // for drawers, even halfway through the turn between the two screens.
   const archiveProps=right.length?projections(right):atRest;
@@ -694,6 +902,7 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
   // The cap and ridged rim stay lit from the fixed sources in the Lab.
   for(const {mat,display,dial:onDial} of groups.values()){
     if(onDial==='finger')continue;
+    if(finishShelf){finishShelf(mat);continue}
     project(mat,projection,enabled,angles,display,!!painting&&mat.map===painting,mat===card||mat===sticky,bay,
       undefined,onDial==='cap'?dial?.capFill:undefined);
   }
@@ -723,18 +932,76 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
       };
     }
   }
-  for(const mat of movingParts.values())project(mat,atRest,enabled,angles,false,false,false);
-  for(const item of interactiveMaterials)
-    project(item.mat,item.drawerHome?archiveProps:atRest,enabled,angles,item.display,item.painting,item.card,bay,item.drawerHome);
-  if(standby)project(standby.material,projection,enabled,angles,true,false,false);
-  if(vellum)project(vellum,projection,enabled,angles,false,false,false);
-  function setInput(active:boolean){
-    if(!standby||!panel)return;
-    standby.visible=!active;
-    panel.visible=active;
+  for(const [mesh,mat] of movingParts){
+    project(mat,atRest,enabled,angles,false,false,false,undefined,room?undefined:mesh.matrixWorld.clone());
+    if(room)continue;
+    // Pin the colour of the Lab receiver to its cradle pose, even on the
+    // coiled cord's morph targets. Ease into room light over the initial lift.
+    const compile=mat.onBeforeCompile;
+    mat.customProgramCacheKey=()=> 'lab-receiver';
+    mat.onBeforeCompile=(shader,renderer)=>{
+      compile.call(mat,shader,renderer);
+      shader.uniforms.receiverLift=receiverLift;
+      shader.vertexShader=shader.vertexShader.replace('drawerHome*vec4(transformed','drawerHome*vec4(position');
+      shader.fragmentShader='uniform float receiverLift;\n'+shader.fragmentShader
+        .replace('#include <opaque_fragment>',`
+          float windowLight=.36+.35*max(0.,dot(normal,normalize(vec3(-.66,.5,.51))));
+          vec3 body=diffuseColor.rgb*vec3(.68,.90,.91)*windowLight+.57*live;
+          outgoingLight=mix(outgoingLight,mix(body,outgoingLight,.25),receiverLift);
+          #include <opaque_fragment>`);
+    };
   }
-  function replaceSheet(bitmap:HTMLCanvasElement){
-    if(!sheet)return;
+  for(const item of interactiveMaterials)
+    if(finishShelf)finishShelf(item.mat);
+    else project(item.mat,item.drawerHome?archiveProps:atRest,enabled,angles,item.display,item.painting,item.card,bay,item.drawerHome);
+  const controller=interactive.get('M-090')?.[0];
+  if(controller)rack?.bindController(controller);
+  const board=interactive.get('M-074')?.[0];
+  const backlight=board&&vellum?new TracingLight():undefined;
+  if(vellum){
+    project(vellum,projection,enabled,angles,false,false,false);
+    backlight?.bind(vellum,'paper');
+  }
+  if(backlight&&board){
+    board.traverse(o=>{
+      if(!(o instanceof T.Mesh)||Array.isArray(o.material))return;
+      if(o.name==='Diffuser')backlight.bind(o.material,'diffuser');
+      if(/^Pilot[ _]jewel/.test(o.name))backlight.bind(o.material,'pilot');
+      if(/^Aluminium[ _]surround/.test(o.name))backlight.bind(o.material,'rim');
+    });
+    const origin=board.getWorldPosition(new T.Vector3());
+    for(const {mat} of groups.values()){
+      if(mat.name.startsWith('Powdered laminate'))backlight.bind(mat,'table',origin);
+    }
+  }
+  const album=albumModel?archiveAlbum(camera,interactive.get('drawer:cb4-1')![0],albumModel.scene.children[0],textures):undefined;
+  if(keyModel){
+    const key=keyModel.scene;
+    key.name='Archive key';
+    key.visible=false;
+    key.position.set(-.046,-.129,-.18);
+    key.rotation.y=.27;
+    key.traverse(node=>{
+      if(node instanceof T.Mesh)node.material=deskFinish(node.material);
+    });
+    interactive.get('drawer:cb2-2')![0].add(key);
+    interactive.set('key',[key]);
+  }
+  const portableRadio=atelier?studioRadio(interactive.get('M-101')![0]):undefined;
+  const studio=coast?studioDesk(interactive,camera,textures,coast,rig.lights.find(s=>s.type==='SPOT')):undefined;
+  const finishes=surfaceLighting(setNumber(id),nightMode,textures,rig.lights);
+  if(finishes){
+    if(fixed)finishes.seated(fixed,batches);
+    for(const mat of batches.values())finishes.coat(mat);
+    for(const {mat,display} of interactiveMaterials)if(!display)finishes.coat(mat);
+    for(const curtain of drapes)for(const mat of [curtain.material].flat())finishes.coat(mat);
+    for(const base of micBase)finishes.coat(base.material);
+  }
+  const syncPrint=backlight?tracingPrint(replaceSheet):undefined;
+  function replaceSheet(bitmap?:HTMLCanvasElement){
+    if(studio&&bitmap){studio.replace(bitmap);return}
+    if(!sheet||!vellum)return;
+    if(!bitmap){sheet.material=vellum;return}
     if(!replacement){
       const tex=new T.CanvasTexture(bitmap);
       tex.flipY=false;
@@ -742,55 +1009,38 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
       tex.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
       textures.add(tex);
       replacement=new T.MeshBasicMaterial({map:tex,toneMapped:false});
-      replacement.customProgramCacheKey=()=>atelier?'studio-picture':'tracing-sheet';
+      replacement.customProgramCacheKey=()=>proof?'tracing-proof':'tracing-sheet';
       replacement.onBeforeCompile=shader=>{
-        if(atelier){
-          // A new picture replaces the Cycles pass. Reproject the easel lamp
-          // in world space so the light stays on the paper as the eye moves.
-          const lamp=rig.lights.find(s=>s.type==='SPOT');
-          const outer=Math.cos((lamp?.angle??Math.PI)/2);
-          Object.assign(shader.uniforms,{
-            lampOrigin:{value:new T.Vector3(...(lamp?.position??[0,0,0]))},
-            lampAxis:{value:new T.Vector3(...(lamp?.direction??[0,-1,0]))},
-            lampColor:{value:lamp?new T.Vector3(...lamp.color).multiplyScalar(lamp.power*.012):new T.Vector3()},
-            lampCone:{value:new T.Vector2(outer,outer+(1-outer)*Math.max(.001,lamp?.feather??1))}
-          });
-          shader.vertexShader='varying vec3 paperWorld;\n'+shader.vertexShader.replace('#include <project_vertex>',`
-            #include <project_vertex>
-            paperWorld=(modelMatrix*vec4(transformed,1.)).xyz;`);
-          shader.fragmentShader=`
-            varying vec3 paperWorld;
-            uniform vec3 lampOrigin,lampAxis,lampColor;
-            uniform vec2 lampCone;
-          `+shader.fragmentShader.replace('#include <opaque_fragment>',`
-            vec2 border=min(vMapUv,1.-vMapUv);
-            float edge=.82+.18*smoothstep(0.,.014,min(border.x,border.y));
-            vec3 ray=paperWorld-lampOrigin;
-            float cone=smoothstep(lampCone.x,lampCone.y,dot(normalize(ray),lampAxis));
-            vec3 light=vec3(.56,.63,.69)+lampColor*cone/max(.01,dot(ray,ray));
-            outgoingLight=(.006+diffuseColor.rgb*light)*edge;
-            #include <opaque_fragment>
-            gl_FragColor.a=0.;`);
-          return;
+        shader.uniforms.agedPrint=syncPrint!.aged;
+        shader.uniforms.reverseLight=syncPrint!.exposure;
+        shader.uniforms.reverseMask={value:reverse![0]};
+        shader.uniforms.printWidth=syncPrint!.width;
+        shader.uniforms.printDensity=syncPrint!.density;
+        shader.uniforms.printSmallDensity=syncPrint!.smallDensity;
+        shader.uniforms.printRegistration=syncPrint!.registration;
+        if(proof){
+          Object.assign(shader.uniforms,proof.uniforms);
+          shader.fragmentShader=proof.header+shader.fragmentShader;
         }
+        shader.fragmentShader='uniform float agedPrint, reverseLight, printWidth, printDensity, printSmallDensity; uniform vec3 printRegistration; uniform sampler2D reverseMask;\n'+paperAge+shader.fragmentShader;
         // A replacement inherits the opal panel falloff, but keeps its own inks.
         shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
           #include <map_fragment>
           vec2 span=abs(vMapUv-.5);
+          ${proof?.fragment??reverseInk}
           float contact=1.-.34*smoothstep(.469,.5,max(span.x,span.y));
           float panel=1.-.69*smoothstep(.13,.72,distance(vMapUv,vec2(.49,.47)));
           vec3 transmitted=diffuseColor.rgb*(2.44*panel*contact);
           diffuseColor.rgb=.011+transmitted/(1.+transmitted*.79);
         `).replace('#include <opaque_fragment>','#include <opaque_fragment>\ngl_FragColor.a=0.;');
       };
+      backlight?.bind(replacement,'replacement');
     }else{
       replacement.map!.image=bitmap;
       replacement.map!.needsUpdate=true;
     }
     sheet.material=replacement;
   }
-  const restored=atelier&&atelierPicture();
-  if(restored)replaceSheet(restored);
   const wire=new T.MeshBasicMaterial({color:0x7bcac9,wireframe:true});
   const rotation=new T.Quaternion();
   const delta=new T.Euler(0,0,0,'YXZ');
@@ -849,16 +1099,27 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
     };
     return mat;
   }
-  if(rest)for(const [mesh,mat] of liveHandset)pickup(mat,mesh);
+  if(rest)for(const [mesh,mat] of liveHandset){
+    pickup(mat,mesh);
+    finishes?.coat(mat);
+  }
   let returnPrint:(()=>void)|undefined;
   function setInteractiveLive(active:boolean,object?:T.Object3D){
     if(!active||object)uncover(active?object:undefined);
     if(!active||object){returnPrint?.();returnPrint=undefined}
     if(!active||!object)return;
+    returnPrint=carryMaterial(object);
+  }
+  // A directory can hold an open container while a child is inspected.
+  // Give each pickup its own material lifetime.
+  // Cache a portable variant for each original mesh/material pair. A
+  // nested key can be picked up independently of its open box.
+  const variants=new Map<T.Mesh,Map<T.Material,T.Material>>();
+  function carryMaterial(object:T.Object3D){
     // Moving props must carry their own UVs, never the image of the wall
     // behind them. Keep the entire GLB hierarchy including backing and trim.
     const saved=new Map<T.Mesh,T.Material|T.Material[]>();
-    const portable=(src:T.MeshStandardMaterial,mesh:T.Mesh)=>{
+    const create=(src:T.MeshStandardMaterial,mesh:T.Mesh)=>{
       if(src===card||mesh.userData.artwork?.startsWith('photo-')){
         return pickup(new T.MeshBasicMaterial({
           map:src.map,color:src===card?src.color:new T.Color(.93,.89,.81),
@@ -867,6 +1128,7 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
       }
       if(room)return pickup(deskFinish(src),mesh);
       const mat=src.clone();
+      if(finishShelf&&src.userData.binding){finishShelf(mat);return mat}
       mat.emissive.copy(src.color).multiplyScalar(.18);
       mat.emissiveMap=src.map;
       mat.onBeforeCompile=shader=>{
@@ -877,33 +1139,74 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
       };
       return mat;
     };
+    const portable=(src:T.MeshStandardMaterial,mesh:T.Mesh)=>{
+      let cache=variants.get(mesh);
+      if(!cache)variants.set(mesh,cache=new Map());
+      let mat=cache.get(src);
+      if(!mat){
+        mat=create(src,mesh);
+        if(room)finishes?.coat(mat,src.name);
+        cache.set(src,mat);
+      }
+      if(src===card&&(mat instanceof T.MeshBasicMaterial))mat.map=src.map;
+      return mat;
+    };
     object.traverse(node=>{
       if(!(node instanceof T.Mesh))return;
       const src=node.material;
       saved.set(node,src);
       node.material=Array.isArray(src)?src.map(m=>portable(m,node)):portable(src,node);
     });
-    returnPrint=()=>{
+    return ()=>{
       for(const [mesh,original] of saved){
-        for(const mat of [mesh.material].flat())mat.dispose();
         mesh.material=original;
       }
     };
   }
-  function frame(yaw:number,pitch:number,zoom:number,u:number,v:number,turn:number){
+  const tray=interactive.get('M-083')?.[0]?.children.find(o=>o.userData.travel_axis==='-Y');
+  if(shelf&&tray)shelf.bindDrawer(tray);
+  const binder=interactive.get('box')?.[0];
+  if(shelf&&binder)shelf.bindBox(binder,()=>carryMaterial(binder));
+
+  // Opening a case or lifting the phone can only reveal surfaces behind
+  // that prop. Don't switch depth rejection over the entire desk.
+  function footprint(obj:T.Object3D|undefined,view:Cache){
+    if(!obj)return new T.Vector4(-1,-1,2,2);
+    const box=new T.Box3().setFromObject(obj,true).applyMatrix4(view.vp);
+    return new T.Vector4(box.min.x,box.min.y,box.max.x,box.max.y).multiplyScalar(.5).addScalar(.5);
+  }
+  const regions=benchCaches&&[caches[0],benchCaches[0]].map(view=>({
+    phone:footprint(receiverBody?.parent??undefined,view),
+    rack:footprint(interactive.get('M-091')?.[0],view)
+  }));
+  function useBench(active:boolean,blend=0){
+    if(!benchCaches||!regions)return;
+    if(projection.cross){
+      projection.cross.benchBlend.value=blend;
+      projection.cross.benchReveal.value=movingSleeve?regions[1].rack:regions[1].phone;
+    }
+    projection.set(active?benchCaches:caches);
+    const rect=regions[active?1:0];
+    projection.uniforms.revealBehind.value=movingSleeve?1:receiverLift.value;
+    projection.uniforms.revealRect.value=movingSleeve?rect.rack:rect.phone;
+  }
+  let lastSeated:boolean|undefined;
+  function frame(yaw:number,pitch:number,zoom:number,u:number,v:number,turn:number,walking:boolean|number=false,viewId=id){
+    const worktop=table&&viewId===shotIndex(14);
     mixer?.setTime(clock.value);
     // The Cycles pass for shot 10 already includes the volume.
     if(scene.fog instanceof T.FogExp2)scene.fog.density=enabled.value ? 0 : .24;
-    angles.set(yaw,pitch);
+    angles.set(yaw,walking?.22*Number(walking):pitch);
     rotation.setFromEuler(delta.set(-pitch,yaw,0,'YXZ'));
     const side=room&&turn===1;
     facingCabinet=room&&turn>=.5;
     const off=!!deskLamp?.off;
-    projection.set(side?right:off?nightRoom:caches);
+    if(table)useBench(worktop);
+    else if(!clean)projection.set(side?right:off?nightRoom:caches);
     if(fixed){
       // Live projection keeps the baked room surface from leaving a ghost
       // behind while a movable prop is lifted or transferred.
-      const seated=!yaw&&!pitch&&enabled.value;
+      const seated=!walking&&!yaw&&!pitch&&!!enabled.value;
       if(night&&nightMode.value!==Number(off)){
         nightMode.value=Number(off);
         fixed.uniforms.night.value=off;
@@ -914,36 +1217,91 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
       }
       if(movingRoot){
         travelDistance.value=movingRoot.position.distanceTo(home);
+        fixed.uniforms.liftMask.value=T.MathUtils.smoothstep(travelDistance.value,0,.034);
         lifted.value=seated?T.MathUtils.smoothstep(travelDistance.value,0,.112):1;
       }
-      for(const [mesh,mat] of batches)
-        if(!liveHandset.has(mesh))mesh.material=seated?fixed:mat;
+      const desk=projection.desk!;
+      desk.deskVisible.value=!side;
+      desk.deskLit.value=fixed.uniforms.lit.value;
+      desk.deskLift.value=fixed.uniforms.liftMask.value;
+      desk.deskBounds.value=fixed.uniforms.cleared.value;
+      if(seated!==lastSeated){
+        lastSeated=seated;
+        for(const [mesh,mat] of batches)
+          if(!liveHandset.has(mesh))mesh.material=seated?fixed:mat;
+      }
     }
-    heading.slerpQuaternions(pose,rightPose,room?turn:0);
-    const distance=side?rightRig!.distance:rig.distance;
-    center.set(0,0,-distance).applyQuaternion(heading).add(origin);
+    if(worktop)heading.copy(benchPose!);
+    else heading.slerpQuaternions(pose,rightPose,room?turn:0);
+    const lens=worktop?benchRig!:rig;
+    const distance=side?rightRig!.distance:lens.distance;
+    center.set(0,0,-distance).applyQuaternion(heading).add(worktop?benchOrigin!:origin);
     camera.quaternion.copy(heading).multiply(rotation);
     camera.position.set(0,0,distance).applyQuaternion(camera.quaternion).add(center);
-    const {width:w,height:h}=maps[0].image;
-    let shift=(rig.views[0].shiftY??0)*w;
+    const {width:w,height:h}=maps[0]?.image??{width:2688,height:1176};
+    let shift=(lens.views[0].shiftY??0)*w;
     if(rightRig){
       const view=rightRig.views[0];
       camera.zoom=T.MathUtils.lerp(1,view.lens/rig.views[0].lens,turn);
       shift=T.MathUtils.lerp(shift,(view.shiftY??0)*w,turn);
     }
     camera.setViewOffset(w,h,w*u,h*v-shift,w/zoom,h/zoom);
-    camera.updateMatrixWorld();
+    if(shelf)shelf.frame(camera,yaw,pitch);
+    else camera.updateMatrixWorld();
+    studio?.frame();
+    if(album?.holding)album.frame();
+  }
+  // Prepare the variants against the same offscreen colour space as optics.
+  // Restoring the renderer before awaiting compilation lets the old stage
+  // continue to draw until the next set is ready.
+  if(room||lab||shelf){
+    const warm=new T.WebGLRenderTarget(4,4);
+    const old=renderer.getRenderTarget();
+    const release:(()=>void)[]=[];
+    let ready:Promise<unknown>;
+    try{
+      renderer.setRenderTarget(warm);
+      for(const key of ['cup','card','photo1','photo2','box','papers','key','book:x07-y03']){
+        for(const root of interactive.get(key)??[])release.push(carryMaterial(root));
+      }
+      if(room)for(const [mesh,mat] of liveHandset)mesh.material=mat;
+      if(mic)mic.halo.visible=true;
+      ready=renderer.compileAsync(scene,camera);
+      // Texture uploads are independent of shader linking.
+      if(night)for(const tex of night)renderer.initTexture(tex);
+      if(benchMaps)for(const map of benchMaps)renderer.initTexture(map);
+      if(rightRig)for(const c of right)renderer.initTexture(c.map);
+    }finally{
+      renderer.setRenderTarget(old);
+    }
+    try{
+      await ready;
+      renderer.setRenderTarget(warm);
+      renderer.render(scene,camera);
+    }finally{
+      renderer.setRenderTarget(old);
+      warm.dispose();
+      if(mic)mic.halo.visible=false;
+      for(const [mesh] of liveHandset)mesh.material=batches.get(mesh)!;
+      for(const restore of release.reverse())restore();
+    }
   }
   function dispose(){
     returnPrint?.();returnPrint=undefined;
+    shelf?.reset();
+    for(const cache of variants.values())for(const mat of cache.values())mat.dispose();
+    variants.clear();
     for(const mat of new Set(liveHandset.values()))mat.dispose();
     mixer?.stopAllAction();
     mixer?.uncacheRoot(curtains);
-    if(replacement)vellum?.dispose();
+    if(sheet?.material!==vellum)vellum?.dispose();
+    if(sheet?.material!==replacement)replacement?.dispose();
     for(const [mesh,mat] of batches)mesh.material=mat;
     fixed?.dispose();
-    for(const c of [...caches,...right,...mid?[mid]:[]]){c.target.dispose();c.map.dispose()}
+    occupied?.target.dispose();
+    for(const c of [...caches,...benchCaches??[],...right,...clean?[clean]:[],...mid?[mid]:[]]){c.target.dispose();c.map.dispose()}
     scene.traverse(o=>{
+      if(o instanceof T.InstancedMesh)o.dispose();
       if(o instanceof T.Mesh){o.geometry.dispose();for(const mat of [o.material].flat())mat.dispose()}
     });
     for(const t of textures){t.dispose();if(t.image instanceof ImageBitmap)t.image.close()}
@@ -961,7 +1319,7 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
     const p=face.worldToLocal(hit.point);
     const u=p.x/size.x,v=-p.y/size.y;
     const curve=atelier?1:1+(room?.062:.104)*(u*u+v*v);
-    return {x:.5+u*curve,y:.5+v*curve};
+    return {x:.5+u*curve,y:.5+v*(curve+(room?.104*u*u:0))};
   }
   function caretPoint(x:number,y:number){
     const face=facingCabinet?cabinetPanel:panel;
@@ -969,7 +1327,7 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
     if(!face)return;
     const u=x-.5,v=.5-y;
     const curve=atelier?1:1+(room?.062:.104)*(u*u+v*v);
-    const p=face.localToWorld(new T.Vector3(size.x*u/curve,size.y*v/curve,0)).project(camera);
+    const p=face.localToWorld(new T.Vector3(size.x*u/curve,size.y*v/(curve+(room?.104*u*u:0)),0)).project(camera);
     return {x:p.x*.5+.5,y:.5-p.y*.5};
   }
   function refreshScreen(progress:number){
@@ -994,9 +1352,13 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
     card.map=tex;
   }
   function invalidateNote(){if(pencil)pencil.needsUpdate=true}
+  // Only the rack footprint needs the clean depth pass during a swap.
+  function exposeRack(moving:boolean){
+    movingSleeve=moving;
+  }
   const setReceiverMotion=(amount:number)=>setReceiver?.(amount);
-  return {id,scene,camera,frame,enabled,wire,flare,dispose,refreshScreen,screenPoint,caretPoint,invalidateScreen,painting,reprint,radio,scope,turnDial:dial?.turn,pressMic:mic?.set,
-    setInput,invalidateNote,replaceSheet,rack,setReceiver,setReceiverMotion,setInteractiveLive,interactive,deskLamp};
+  return {get id(){return id},set id(value:number){id=value},scene,camera,frame,useBench,shelf,notebook,studio,album,portableRadio,enabled,wire,flare,dispose,refreshScreen,screenPoint,caretPoint,invalidateScreen,painting,reprint,radio,scope,turnDial:dial?.turn,pressMic:mic?.set,
+    invalidateNote,replaceSheet,syncPrint,backlight,rack,exposeRack,setReceiver,setReceiverMotion,setInteractiveLive,interactive,deskLamp};
 }
 export type Stage=Awaited<ReturnType<typeof loadStage>>;
 

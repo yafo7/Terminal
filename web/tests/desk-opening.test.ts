@@ -22,7 +22,7 @@ function harness(){
     ids:{room:0,cabinet:1,lab:2,workbench:3,bookshelf:4,studio:5},
     getScene:()=>'Room',
     select:id=>selected.push(id),
-    showSceneState:()=>{},setPrompt:()=>{},
+    present:()=>{},
     action:a=>{
       actions.push(a);
       if(blocked)return {reply:'[busy]',handled:false};
@@ -40,16 +40,16 @@ function harness(){
     counts:()=>({lights,rings,calls,starts})};
 }
 
-test('practice drives the real shell and returns from World before reading the photo',()=>{
+test('practice drives the real shell and returns from the archive before reading the photo',()=>{
   const h=harness();
   for(const line of ['run phone','del all','cd file-cabinet','11098'])h.intro.handle(line);
   assert.equal(h.intro.expected,'ls');
   assert.equal(h.actions.length,0);
   assert.equal(h.timer.running,false);
   h.intro.handle('LS');
-  assert.ok(h.frames.at(-1)?.description.includes('photo1.txt'));
-  h.intro.handle('cd World/');
-  assert.equal(h.bus.cwd,'World:/');
+  assert.ok(h.bus.entries().includes('photo1.txt'));
+  h.intro.handle('cd fileroom/');
+  assert.equal(h.bus.cwd,'Room:/fileroom');
   h.intro.handle('cd ..');
   assert.equal(h.bus.cwd,'Room:/');
   h.intro.handle('run light.device');
@@ -90,7 +90,7 @@ test('only the incoming call completion starts 420 seconds, and outgoing calls a
   h.time(500000);
   assert.equal(h.timer.running,false);
   assert.deepEqual(h.counts(),{lights:2,rings:1,calls:1,starts:0});
-  assert.deepEqual(h.selected,[]);
+  assert.deepEqual(h.selected,[1,0]);
   h.completion.resolve();
   await h.completion.promise;
   assert.equal(h.intro.active,false);
@@ -102,7 +102,7 @@ test('only the incoming call completion starts 420 seconds, and outgoing calls a
   assert.equal(h.intro.handle('run phone'),false);
   h.bus.handle('run phone');
   h.bus.handle('11098');
-  assert.deepEqual(h.selected,[2]);
+  assert.deepEqual(h.selected,[1,0,2]);
   assert.equal(h.counts().starts,1);
   assert.equal(h.timer.remaining,419);
 });

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>透光试印 · Terminal Seven</title>
+  <link rel="stylesheet" href="./print-lab.css">
+</head>
+<body>
+  <header>
+    <h1><svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M7 3h16v19H7zM4 7v18h15M10 17l4-5 2 2 4-6"/></svg>透光试印</h1>
+    <nav id="prints" aria-label="选择画作"></nav>
+    <div class="tools">
+      <button id="original" aria-pressed="false" title="按住空格对照无背印的纸面">原画</button>
+      <button id="crop" aria-pressed="false">纸面</button>
+      <button id="light" aria-pressed="true" title="点击画面也可以开关背光"><i></i>背光</button>
+    </div>
+  </header>
+  <main>
+    <canvas id="view" role="button" tabindex="0" aria-label="开关背光" aria-pressed="true"></canvas>
+    <output id="status">正在载入工作台…</output>
+  </main>
+  <footer>
+    <nav id="methods" aria-label="选择背印方式"></nav>
+    <div class="controls">
+      <label>显影<input type="range" id="power" min="0" max="200" value="100" step="2"><output id="reading" for="power">100%</output></label>
+      <label id="adjust"><span>相位</span><input id="phase" type="range" min="0" max="100" value="50"></label>
+      <button id="sample" aria-pressed="false"></button>
+      <button id="reset">复位</button>
+      <span id="hint" aria-live="polite"></span>
+    </div>
+  </footer>
+  <script type="module" src="./print-lab.ts"></script>
+</body>
+</html>

@@ -1,0 +1,49 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {isPreview,startMode,recordFinish} from '../desk3d/postgame.ts';
+import {playableShot,shots,stageURL} from '../desk3d/shots.ts';
+import {palettes} from '../desk3d/phosphor.ts';
+import {PUZZLE_CONFIG as puzzle} from '../desk3d/puzzleConfig.ts';
+import {playerFiles} from '../scripts/game-assets.ts';
+
+const url=(path:string)=>new URL(path,'https://example.test/');
+
+test('game, old scene bookmarks and the isolated player have distinct entry rules',()=>{
+  for(const path of ['/','/index.html','#01','#00','#100','#invalid','?reset=1#05']){
+    assert.equal(isPreview(url(path)),false,path);
+  }
+  for(const path of ['?preview=1#01','?preview=1#03','#05','#16']){
+    assert.ok(isPreview(url(path)),path);
+    assert.ok(!isPreview(url(path),true),path);
+  }
+});
+
+test('previewing any scene leaves the cleared game intact',()=>{
+  const data=new Map<string,string>();
+  const storage={setItem:(k:string,v:string)=>data.set(k,v),getItem:(k:string)=>data.get(k)??null,
+    removeItem:(k:string)=>data.delete(k)};
+  recordFinish(storage,puzzle.finalDeleteAddress);
+  for(const shot of shots.keys()){
+    const link=url('?preview=1&reset=1#'+(shot+1));
+    assert.equal(startMode(link,storage),'game');
+  }
+  assert.equal(startMode(url('index.html'),storage),'cats');
+  assert.equal(startMode(url('?reset=1'),storage),'game');
+  assert.equal(data.size,0);
+});
+
+test('playable cameras resolve their GLBs in the stripped player without gallery thumbnails',()=>{
+  const included=new Set(playerFiles);
+  for(const id of shots.keys()){
+    if(playableShot(id))assert.ok(included.has(stageURL(id).replace(/^\.\//,'')),shots[id]);
+  }
+  assert.ok(included.has('library/M-078.glb')&&included.has('library/M-096.glb'));
+  assert.ok(!playerFiles.some(n=>n.endsWith('thumb.webp')||n.endsWith('index.json')));
+});
+
+test('Studio text, header, directory rules, cursor and input share one ivory ink',()=>{
+  const p=palettes.Studio;
+  for(const color of [p.ink,p.stripe,p.prompt,p.command])assert.equal(color,'#fff5de');
+  assert.equal(palettes.Room.prompt,palettes.Room.ink);
+  assert.equal(palettes.Lab.stripe,'#87ebe4');
+});

@@ -1,4 +1,4 @@
-[跨房相通柜] Room cb2-2 ◄──► Lab bookshelf/x02-y02 (M-083)
+[跨房相通柜] Room cb2-2 ◄──► Lab bookshelf/x02-y02/cb2-2 (M-083)
 [规则] 初始为空；只要把物品 mv 放进来，就会立刻传递到另一边（无需关门触发）。
 - 步 6-7：接收 Lab 传来的 key.obj
 - 步 11-12：放入画家的梦境画 dream.png 传给 Lab

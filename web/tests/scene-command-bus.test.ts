@@ -20,8 +20,7 @@ function harness(options: Partial<ConstructorParameters<typeof SceneCommandBus>[
       actions.push(action);
       return undefined;
     },
-    showSceneState: (command, reply, description) => output.push({ command, reply, description }),
-    setPrompt: () => undefined,
+    present: frame=>output.push(frame),
     ...options,
   });
   return { bus, output, actions, selected, setScene: (next: SceneKey) => { scene = next; } };
@@ -80,6 +79,7 @@ test('only standalone one-shot runs expire in Room, Lab and Studio',t=>{
     assert.equal(h.output.at(-1)?.command,'pwd');
   }
   const h=harness();
+  h.bus.handle('mv rain_window.mp4 dvd');
   for(const device of ['player','dvd']){
     h.bus.handle('run '+device);
     h.bus.update(now+=60000);
@@ -92,8 +92,8 @@ test('an earlier timer cannot clear a two-stage prompt or its answer',t=>{
   let now=0;
   t.mock.method(performance,'now',()=>now);
   for(const [scene,device,answer] of [
-    ['Room','phone','11098'],['Lab','radio','xxx,yyy'],['Lab','mic','draw_your_dream.txt'],
-    ['Lab','board','drafting1'],['Studio','easel','diary.txt'],['Studio','radio','xxx,yyy']
+    ['Room','phone','11098'],['Lab','radio','FM97.5'],['Lab','mic','draw_your_dream.txt'],
+    ['Lab','board','drafting1'],['Studio','easel','diary.txt'],['Studio','radio','FM97.5']
   ] as const){
     const h=harness();
     h.setScene(scene);
@@ -168,16 +168,16 @@ test('radio display follows valid pairs, preserves the dial on cancellation and 
   assert.deepEqual(dial(), ['0720,98.5', 'tuned']);
 });
 
-test('radio and mic use the authored placeholder lock and switch only after a correct pair', () => {
+test('radio and mic use the authored station and switch only after a correct pair', () => {
   const h = harness();
   h.bus.handle('run radio');
-  h.bus.handle('720,93.4');
+  h.bus.handle('93.4');
   assert.equal(h.output.at(-1)?.reply, '[error] 频道错误');
   h.bus.handle('run mic');
   h.bus.handle('draw_your_dream.txt');
   assert.equal(h.output.at(-1)?.reply, '[error] 频道错误');
   h.bus.handle('run radio');
-  h.bus.handle('xxx,yyy');
+  h.bus.handle('FM97.5');
   assert.equal(h.output.at(-1)?.reply, '[ok] 频道已调谐');
   h.bus.handle('run mic');
   h.bus.handle('draw_your_dream.txt');
@@ -188,11 +188,63 @@ test('radio and mic use the authored placeholder lock and switch only after a co
 test('mic rejects an incorrect authored phrase after a tuned channel', () => {
   const h = harness();
   h.bus.handle('run radio');
-  h.bus.handle('xxx,yyy');
+  h.bus.handle('FM97.5');
   h.bus.handle('run mic');
   h.bus.handle('something_else.txt');
   assert.equal(h.output.at(-1)?.reply, '[error] 内容错误');
   assert.equal(h.selected.length, 0);
+});
+
+test('board stays lit through selection and invalid input, then quits without unloading the sheet',t=>{
+  let now=0;
+  t.mock.method(performance,'now',()=>now);
+  const {bus,output,actions}=harness();
+  bus.handle('cd workbench/drafting-board');
+  assert.equal(bus.boardActive,false);
+  bus.handle('run board');
+  bus.update(now+=9000);
+  assert.ok(bus.boardActive&&bus.awaitingAnswer);
+  bus.handle('missing-drawing');
+  assert.ok(bus.boardActive&&bus.awaitingAnswer);
+  bus.handle('q');
+  assert.ok(!bus.boardActive&&!bus.awaitingAnswer);
+
+  bus.handle('run board');
+  bus.handle('drafting1');
+  bus.update(now+=10000);
+  assert.ok(bus.boardActive&&!bus.awaitingAnswer);
+  assert.equal(actions.at(-1)?.placingDrawing,true);
+  assert.doesNotMatch(output.at(-1)?.description??'',/待机|二维码/);
+  bus.handle('quit');
+  assert.equal(bus.boardActive,false);
+  bus.handle('run board');
+  assert.deepEqual(actions.at(-1)?.args,['drafting1']);
+  assert.ok(!actions.at(-1)?.placingDrawing);
+  bus.update(now+=2000);
+  bus.handle('ls');
+  bus.update(now+=999);
+  assert.ok(bus.boardActive&&!bus.awaitingAnswer);
+  bus.update(++now);
+  assert.equal(bus.boardActive,false);
+  assert.equal(output.at(-1)?.command,'ls');
+});
+
+test('leaving the board and resetting the loop clear active and pending light states',()=>{
+  const {bus}=harness();
+  bus.handle('cd workbench/drafting-board');
+  bus.handle('run board');
+  bus.handle('drafting1');
+  assert.equal(bus.boardActive,true);
+  bus.handle('cd ..');
+  assert.equal(bus.boardActive,false);
+  bus.handle('run board');
+  assert.ok(bus.boardActive&&!bus.awaitingAnswer);
+  bus.resetFiles();
+  assert.equal(bus.boardActive,false);
+  bus.handle('run board');
+  assert.ok(bus.boardActive&&bus.awaitingAnswer);
+  bus.resetFiles();
+  assert.ok(!bus.boardActive&&!bus.awaitingAnswer);
 });
 
 test('board supports both mv placement and the run board follow-up prompt', () => {
@@ -203,9 +255,21 @@ test('board supports both mv placement and the run board follow-up prompt', () =
   assert.equal(h.output.at(-1)?.reply, '[ok] 图纸已放置');
   assert.deepEqual(h.actions.at(-1)?.args, ['drafting1']);
 
+  h.setScene('Studio');
+  for(const line of ['run easel','2026-12-25','mv dream.png sketchbook','cat easel','yes','mv dream.png cb2-2'])h.bus.handle(line);
+  h.setScene('Lab');
+  h.bus.handle('cd /bookshelf/x02-y02');
+  assert.ok(!h.bus.entries().includes('dream.png'));
+  h.bus.handle('cd cb2-2');
   h.bus.handle('mv dream.png board');
+  assert.equal(h.bus.boardActive,false);
   h.bus.handle('run board');
+  assert.equal(h.bus.boardActive,true);
   assert.equal(h.output.at(-1)?.reply, '[ok] 拓图板已点亮');
+  assert.match(h.output.at(-1)!.description,/drafting1.*dream.png/);
+  assert.equal(h.bus.revealingCode,false);
+  h.bus.handle('dream');
+  assert.equal(h.bus.revealingCode,true);
   assert.deepEqual(h.actions.at(-1)?.args, ['dream.png']);
 });
 
@@ -217,28 +281,38 @@ test('player and DVD enforce their authored media extensions and single-slot rul
   assert.equal(h.output.at(-1)?.reply, '[ok] 已移动对象');
   h.bus.handle('mv other.mp3 player');
   assert.equal(h.output.at(-1)?.reply, '[error] 设备已占用');
+  h.bus.handle('mv track.mp3 cd-player');
+  assert.equal(h.output.at(-1)?.reply,'[error] 格式不支持');
   h.bus.handle('mv clip.mp4 dvd');
+  assert.match(h.output.at(-1)!.reply,/No such/);
+  h.bus.handle('mv seaside_1998.mp4 dvd');
   assert.equal(h.output.at(-1)?.reply, '[ok] 已移动对象');
+  h.bus.handle('mv clip2.mp4 Lab:/Workbench/DVD/');
+  assert.equal(h.output.at(-1)?.reply,'[error] 设备已占用');
+  h.bus.handle('mv clip2.mp4 cdplayer');
+  assert.equal(h.output.at(-1)?.reply,'[error] 设备已占用');
 });
 
-test('the archive terminal lists all twenty cells in the same four columns as the cabinets',()=>{
+test('the archive groups five cells per cabinet in the new page order',()=>{
   const h=harness();
   h.setScene('Room');
   h.bus.handle('cd file-cabinet');
   assert.equal(h.selected.at(-1),2);
   h.bus.handle('ls');
   const rows=h.output.at(-1)!.reply.split('\n');
-  assert.equal(rows.length,5);
+  assert.equal(rows.length,4);
   for(const [row,line] of rows.entries()){
-    assert.deepEqual(line.trim().split(/\s+/),[1,2,3,4].map(col=>`cb${col}-${row+1}/`));
+    assert.deepEqual(line.trim().split(/\s+/),[1,2,3,4,5].map(slot=>`cb${row+1}-${slot}/`));
   }
   h.bus.handle('cd cb3-2');
   assert.equal(h.output.at(-1)?.reply,'permission denied');
-  assert.equal(h.bus.cwd,'Room:/file-cabinet');
+  assert.equal(h.bus.cwd,'Room:/fileroom');
   h.bus.handle('cd cb4-2');
   assert.equal(h.actions.at(-1)?.target,'cb4-2');
   h.bus.handle('ls');
   assert.match(h.output.at(-1)!.reply,/20c_broadcast\.txt/);
+  h.bus.handle('cd ..');
+  assert.equal(h.bus.cwd,'Room:/fileroom');
   h.bus.handle('cd ..');
   assert.equal(h.selected.at(-1),1);
   assert.equal(h.bus.cwd,'Room:/');
@@ -247,28 +321,50 @@ test('the archive terminal lists all twenty cells in the same four columns as th
 test('cross-room moves are reflected by the destination directory listing', () => {
   const h = harness();
   h.setScene('Lab');
-  h.bus.handle('mv key.obj x02-y02');
+  h.bus.handle('mv key.obj cb2-2');
   h.setScene('Room');
   h.bus.handle('cd file-cabinet');
   h.bus.handle('cd cb2-2');
   h.bus.handle('ls');
   assert.match(h.output.at(-1)?.reply ?? '', /key\.obj/);
 
+  h.setScene('Studio');
+  for(const line of ['run easel','2026-12-25.txt','mv dream.png sketchbook','cat easel','y'])h.bus.handle(line);
+  assert.equal(h.bus.cwd,'Room:/fileroom/cb4-1');
+  assert.deepEqual(h.bus.entries(),['sketchbook/']);
+  h.bus.handle('q');
+  assert.equal(h.bus.cwd,'Room:/fileroom/cb4-1');
+  h.bus.handle('cd sketchbook');
+  h.bus.handle('cat dream.png');
+  assert.equal(h.actions.at(-1)?.paper?.name,'dream.png');
+  h.bus.handle('quit');
+  assert.equal(h.bus.cwd,'Room:/fileroom/cb4-1');
+  h.bus.handle('cd sketchbook');
+  assert.deepEqual(h.bus.entries(),['dream.png']);
   h.bus.handle('mv dream.png cb2-2');
+  assert.deepEqual(h.actions.at(-1)?.paper,{
+    name:'dream.png',from:'Room:/fileroom/cb4-1/sketchbook',to:'Room:/fileroom/cb2-2'
+  });
+  assert.deepEqual(h.bus.entries(),[]);
+  const count=h.actions.length;
+  h.bus.handle('mv dream.png cb2-2');
+  assert.equal(h.actions.length,count);
   h.setScene('Lab');
   h.bus.handle('cd Bookshelf');
-  h.bus.handle('cd x02-y02');
+  h.bus.handle('cd /bookshelf/x02-y02');
+  assert.ok(!h.bus.entries().includes('dream.png'));
+  h.bus.handle('cd cb2-2');
   h.bus.handle('ls');
   assert.match(h.output.at(-1)?.reply ?? '', /dream/);
 });
 
-test('the target bookshelf entry exposes the unresolved physical-address placeholder', () => {
+test('the target bookshelf entry exposes the authored physical address', () => {
   const h = harness();
   h.setScene('Lab');
   h.bus.handle('cd Bookshelf');
   h.bus.handle('cd x07-y03');
   h.bus.handle('cat 4.txt');
-  assert.match(h.output.at(-1)?.description ?? '', /世界物理地址：待作者填入具体字符串/);
+  assert.match(h.output.at(-1)?.description ?? '', /114514/);
   assert.equal(h.actions.at(-1)?.target, 'x07-y03-4');
 });
 
@@ -277,7 +373,7 @@ test('the target bookshelf coordinate also works as a direct cat argument', () =
   h.setScene('Lab');
   h.bus.handle('cd Bookshelf');
   h.bus.handle('cat x07-y03-4');
-  assert.match(h.output.at(-1)?.description ?? '', /世界物理地址：待作者填入具体字符串/);
+  assert.match(h.output.at(-1)?.description ?? '', /114514/);
   assert.equal(h.actions.at(-1)?.target, 'x07-y03-4');
 });
 
@@ -308,7 +404,7 @@ test('the mic remains open until an answer, cancellation or a camera change',()=
     assert.equal(bus.microphoneActive,false);
   }
   bus.handle('run radio');
-  bus.handle('xxx,yyy');
+  bus.handle('FM97.5');
   bus.handle('run mic');
   bus.handle('wrong.txt');
   assert.equal(bus.microphoneActive,false);
@@ -320,8 +416,8 @@ test('the mic remains open until an answer, cancellation or a camera change',()=
 test('only the correct mic submission requests the split voice during scene change', () => {
   const calls:unknown[]=[];
   const h=harness({select:(id,mode)=>calls.push([id,mode])});
-  for(const line of ['run radio','12,34','run mic','draw_your_dream.txt',
-    'run radio','xxx,yyy','run mic','draw_your_dream.txt'])h.bus.handle(line);
+  for(const line of ['run radio','93.4','run mic','draw_your_dream.txt',
+    'run radio','FM97.5','run mic','draw_your_dream.txt'])h.bus.handle(line);
   assert.deepEqual(calls,[[6,'broadcast']]);
   assert.deepEqual(h.actions.map(a=>a.args?.[0]),[undefined,'noise',undefined,'rejected',undefined,'tuned',undefined,'broadcast']);
 });

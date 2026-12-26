@@ -1,10 +1,15 @@
 import * as T from 'three';
+import {PUZZLE_CONFIG as puzzle} from './puzzleConfig.ts';
 import { mix } from './sound-mix.ts';
 import { microphone, MIC_PRESS_MS } from './microphone.ts';
-import { effect, previewSound, tunePreview, record, swap, floating, paint, book } from './prop-sound.ts';
+import { BUTTON_MS, controllerKeys, motorButton } from './motor-controller.ts';
+import { MediaCase, cases } from './media-case.ts';
+import { OpticalDrive } from './optical-drive.ts';
+import { Turntable } from './turntable.ts';
+import { caseSound, driveSound, effect, previewSound, tunePreview, recordContact, recordMotor, swap, floating, paint, book } from './prop-sound.ts';
 import { PropEffects } from './prop-effects.ts';
 import type { Entry } from './studio-prints.ts';
-import { angle,bookParts,diaryLeaf,liftCD,present,ramp,receiver,releaseBinding,slide,spinRadians,swapDisc,type Motion } from './prop-motion.ts';
+import { angle,bookParts,diaryLeaf,liftCD,present,ramp,receiver,releaseBinding,slide,spinRadians,type Motion } from './prop-motion.ts';
 
 const actions:Record<number,string[]>={
   1:['刷新屏幕'],2:['调频','关闭'],3:['调暗','点亮'],7:['调频','关闭'],8:['拿起听筒','挂回听筒'],
@@ -19,7 +24,7 @@ const actions:Record<number,string[]>={
 const response:Record<number,string>={
   10:'不是在你手中了吗？',13:'不是在你手中了吗？',98:'不是在你手中了吗？',
   47:'现在时间比你更渴了。',49:'这是和你最爱之人的合影',50:'so cute！Just save the world for her',
-  64:'旅游时的照片',65:'自拍ing',71:'11098',
+  64:'旅游时的照片',65:'自拍ing',71:puzzle.labPhone,
 };
 type Choice={obj:T.Object3D,label:string};
 
@@ -41,10 +46,11 @@ export class PropPreview{
   private mic?:ReturnType<typeof microphone>;
   private active=-1;
   private selection=0;
-  private spinning=false;
-  private discAngle=0;
-  private played=0;
-  private recordStart=0;
+  private deck?:Turntable;
+  private dvd?:OpticalDrive;
+  private dvdDemo=false;
+  private sleeve?:MediaCase;
+  private previewZoom?:number;
   private lastTick=0;
   private buttonOn=false;
   private cdLift?:Motion;
@@ -67,15 +73,32 @@ export class PropPreview{
       case 26:this.mic=microphone(root);break;
       case 72:this.choices=parts('drawer').sort((a,b)=>a.userData.slot-b.userData.slot)
         .map(obj=>({obj,label:`第 ${obj.userData.slot} 层`}));break;
+      case 75:
+        this.dvd=new OpticalDrive();
+        this.dvd.bind(root);
+        this.dvd.onKey=(key,depth)=>this.effects.shadeButton(key,depth);
+        this.dvd.onCue=cue=>{
+          driveSound(cue);
+          if(cue==='spin'||cue==='stop')this.effects.led(cue==='spin'?1:0);
+        };
+        break;
       case 79:
         this.choices=bookParts(parts('volume'));
         this.selection=Math.max(0,this.choices.findIndex(c=>c.label==='x07-y03-4'));break;
       case 86:this.choices=parts('folder').sort((a,b)=>b.position.y-a.position.y)
         .map((obj,i)=>({obj,label:`文件 ${i+1}`}));break;
-      case 90:this.choices=this.nodes.filter(o=>o.userData.interaction==='press').sort((a,b)=>a.position.x-b.position.x)
-        .map((obj,i)=>({obj,label:`按键 ${i+1}`}));break;
-      case 91:this.choices=['lp','cd'].flatMap(role=>parts(role).sort((a,b)=>a.position.x-b.position.x)
-        .map((obj,i)=>({obj,label:`${role==='lp'?'黑胶':'CD'} ${i+1}`})));break;
+      case 89:
+        this.deck=new Turntable();
+        this.deck.bind(root);
+        this.deck.onMotor=recordMotor;
+        this.deck.onContact=recordContact;
+        this.deck.onSwap=swap;
+        this.deck.onCaseSound=caseSound;
+        break;
+      case 90:this.choices=controllerKeys(root)
+        .map((obj,i)=>({obj,label:['播放键','停止键'][i]??`按键 ${i+1}`}));break;
+      case 91:this.choices=(['player','dvd'] as const).flatMap(device=>cases(root,device)
+        .map((obj,i)=>({obj,label:`${device==='player'?'黑胶':'CD'} ${i+1}`})));break;
       case 102:
         this.choices=parts('diary_page').sort((a,b)=>a.userData.slot-b.userData.slot)
           .map((obj,i)=>({obj,label:entries[i]?.date??String(i+1)}));
@@ -86,6 +109,9 @@ export class PropPreview{
   get index(){return this.selection}
   get label(){
     if(this.code===92&&this.offEasel)return '放回画作';
+    if(this.code===91)return this.opened&&this.active===this.selection?'装回并归架':'抽出并取盘';
+    if(this.deck?.ejected)return '放入唱片';
+    if(this.dvd?.ejected)return '装盘';
     const list=actions[this.code];
     return list?.[this.opened&&this.active===this.selection&&list.length>1?1:0]??'';
   }
@@ -93,16 +119,17 @@ export class PropPreview{
     switch(this.code){
       case 74:return '更换图纸';
       case 75:return '选择 MP4';
-      case 89:return '换盘';
+      case 89:return this.deck?.ejected?'':'换盘';
       case 92:return '更换画作';
       case 96:return this.pictureFlight?'放回画作':'取出画作';
       case 102:return this.reading?'放回':'悬浮阅读';
       default:return '';
     }
   }
-  get busy(){return !!this.animation}
+  get busy(){return !!this.animation||!!this.deck?.swapping||!!this.dvd?.busy}
   get optionLabel(){
-    if(this.code===75&&this.opened)return this.cdLift?'放回光盘':'取出光盘';
+    if(this.code===75)return this.opened?(this.cdLift?'放回光盘':'取出光盘'):this.dvdDemo?'退盘':'装盘并播放';
+    if(this.deck&&!this.deck.ejected)return '取出唱片';
     if(this.code===92&&!this.offEasel)return '取下画作';
     if(this.code===96)return '放入新画';
     return '';
@@ -159,14 +186,18 @@ export class PropPreview{
       a.step(t);
       if(t>=1){this.animation=undefined;a.done?.();this.changed()}
     }
-    if(this.spinning){
-      const platter=this.find('interaction','spin');
-      this.discAngle+=spinRadians(Math.max(0,now-this.lastTick),platter.userData.rpm);
-      platter.rotation.y=this.discAngle;
-      this.lastTick=now;
+    const swapping=this.deck?.swapping;
+    const moving=this.deck?.update(now);
+    if(swapping&&!this.deck?.swapping)this.changed();
+    const busy=this.dvd?.busy;
+    const optical=this.dvd?.update(now);
+    if(optical&&this.dvd){
+      if(this.dvd.seconds!==undefined)this.effects.dvdTime(this.dvd.seconds);
+      this.frameTray(this.dvd.extension);
     }
+    if(busy&&!this.dvd?.busy)this.changed();
     this.loop?.(now);
-    return !!(this.loop||this.animation||this.spinning);
+    return !!(this.loop||this.animation||moving||optical);
   }
   private flip(duration:number,motion:()=>Motion,done?:()=>void){
     const forward=!this.opened;
@@ -180,15 +211,13 @@ export class PropPreview{
       done?.();
     });
   }
-  private spin(on:boolean,needle=true){
-    if(on!==this.spinning){
-      // Rotation is clockwise (negative). Keep playback time on the audio clock.
-      if(!on)this.played+=Math.max(0,mix.now-this.recordStart);
-      record(on,this.played,needle);
-      if(on)this.recordStart=mix.now;
-    }
-    this.opened=this.spinning=on;this.active=this.selection;this.lastTick=performance.now();
-    this.changed();this.refresh();
+  private frameTray(extension:number){
+    // Only the isolated prop needs extra room below the fascia. The Lab
+    // camera never moves. Restore the viewer's zoom as the tray goes in.
+    if(this.previewZoom===undefined)return;
+    this.camera.zoom=this.previewZoom*(1-.20*extension);
+    this.camera.updateProjectionMatrix();
+    if(!extension&&!this.dvd?.busy)this.previewZoom=undefined;
   }
   private cdSpin(){
     mix.bed('dvd','motor',.065,'effects',.35,.22)?.pitch(1.83);
@@ -214,7 +243,19 @@ export class PropPreview{
   }
   option(){
     if(this.busy)return;
-    if(this.code===75&&this.opened)this.takeCD();
+    if(this.deck){this.vinyl(true);return}
+    if(this.dvd){
+      if(this.opened)this.takeCD();
+      else{
+        this.effects.reset();
+        this.previewZoom=this.camera.zoom;
+        if(this.dvdDemo)this.dvd.eject();
+        else{this.dvd.load();this.dvd.play()}
+        this.dvdDemo=!this.dvdDemo;
+        this.changed();this.refresh();
+      }
+      return;
+    }
     if(this.code===96)this.chooseFile();
     if(this.code===92){
       if(!this.opened)floating('folio');
@@ -273,11 +314,8 @@ export class PropPreview{
     if(this.busy)return;
     this.remember(this.root);
     if(this.code===89){
-      const resume=this.spinning;
-      swap(2.35);
-      this.spin(false,false);
-      const arm=this.find('interaction','tonearm'),disc=this.find('part','vinyl');
-      this.move(2350,swapDisc(arm,disc),()=>this.spin(resume,false));
+      this.deck?.exchange(2350);
+      this.changed();this.refresh();
     }else if(this.code===96)this.viewPortfolio();
     else if(this.code===102){
       if(!this.opened){this.openBook(()=>this.extra());return}
@@ -301,6 +339,35 @@ export class PropPreview{
       // The easel portfolio stands upright, the small notebook lies flat.
       return present(this.root,this.camera,angle('x',this.code===96?.18:1.07),hinge,false,1);
     },done);
+  }
+  private vinyl(remove:boolean){
+    if(this.deck?.transfer(remove)){
+      this.opened=false;
+      this.changed();this.refresh();
+    }
+  }
+  private casePreview(chosen:T.Object3D){
+    const back=this.opened,again=back&&this.active!==this.selection;
+    if(!back){
+      this.active=this.selection;
+      this.sleeve=new MediaCase(chosen,this.camera);
+    }
+    const cd=this.choices[this.active].obj.userData.part==='cd';
+    this.opened=!back;
+    let previous=-1;
+    this.move(2360,t=>{
+      const ms=t*2360;
+      this.sleeve?.pose(back?2360-ms:ms);
+      const cue=(at:number,kind:Parameters<typeof caseSound>[0])=>{
+        if(previous<at&&ms>=at&&ms-at<350)caseSound(kind,cd);
+      };
+      if(back){cue(110,'air');cue(678,'seat');cue(1280,'shut');cue(1650,'file')}
+      else{cue(0,'pull');cue(1080,'lid');cue(1680,'release')}
+      previous=ms;
+    },()=>{
+      if(back){this.sleeve?.dispose();this.sleeve=undefined;this.active=-1}
+      if(again)this.act();
+    });
   }
   private pick(obj:T.Object3D){
     this.remember(obj);
@@ -349,6 +416,7 @@ export class PropPreview{
   }
   act(hit?:T.Object3D){
     if(this.busy||!this.label)return;
+    if(hit&&!this.opened&&this.dvd?.isPlayKey(hit)){this.option();return}
     this.remember(this.root);
     if(hit&&this.choices.length&&this.code!==102){
       let index=-1;
@@ -359,12 +427,20 @@ export class PropPreview{
       if(index>=0)this.selection=index;
     }
     const code=this.code,chosen=this.choices[this.selection]?.obj;
+    if(code===91){this.casePreview(chosen);return}
+    if(this.deck?.ejected){this.vinyl(false);return}
+    if(this.dvd?.ejected){
+      this.previewZoom=this.camera.zoom;
+      this.dvd.load();
+      this.dvdDemo=true;
+      this.changed();this.refresh();return;
+    }
     if(this.opened&&this.active!==this.selection){
       previewSound(code,false);
       this.flip(660,()=>this.flight!,()=>this.act());
       return;
     }
-    if(![2,7,89,101].includes(code)&&!(code===75&&this.cdLift))previewSound(code,!this.opened);
+    if(![2,7,89,90,101].includes(code)&&!(code===75&&this.cdLift))previewSound(code,!this.opened);
     this.message=this.opened?'':response[code]??'';
     switch(code){
       case 1:case 24:case 25:case 97:
@@ -396,6 +472,10 @@ export class PropPreview{
         this.flip(880,()=>present(this.root,this.camera,angle('x',
           code===49||code===50?.222:Math.PI/2)));break;
       case 75:
+        if(!this.opened){
+          this.dvd?.reset();this.dvdDemo=false;
+          this.effects.reset();
+        }
         if(this.cdLift){this.takeCD(true);break}
         mix.stop('dvd');
         this.loop=undefined;
@@ -422,18 +502,27 @@ export class PropPreview{
           };
         });break;
       case 74:this.flip(390,()=>t=>this.effects.brighten(ramp(t)));break;
-      case 79:case 86:case 91:this.flip(1200,()=>this.pick(chosen));break;
+      case 79:case 86:this.flip(1200,()=>this.pick(chosen));break;
       case 85:this.flip(960,()=>{
         const lid=this.find('interaction','hinge');
         return present(this.root,this.camera,angle('x',2.14),t=>{lid.rotation.x=lid.userData.open_radians*t});
       });break;
-      case 89:this.spin(!this.spinning);break;
+      case 89:
+        this.opened=!this.opened;
+        this.active=this.selection;
+        this.deck?.setPlaying(this.opened);
+        break;
       case 90:{
         this.remember(chosen);
-        const z=chosen.position.z;
-        this.buttonOn=!this.buttonOn;
-        this.effects.led(this.buttonOn?1:0);
-        this.move(330,t=>{chosen.position.z=z-chosen.userData.press_distance*Math.sin(t*Math.PI)});
+        const move=motorButton(chosen);
+        const before=this.buttonOn;
+        const on=this.selection<2?this.selection===0:!before;
+        this.buttonOn=on;
+        previewSound(code,on);
+        this.move(BUTTON_MS,t=>{
+          const depth=move(t);
+          this.effects.motor(chosen,depth,on,on===before?1:t);
+        });
         break;
       }
       case 92:this.showEasel();break;
@@ -468,13 +557,17 @@ export class PropPreview{
   reset(){
     mix.clear();
     this.animation=undefined;this.loop=undefined;
-    this.cdLift=undefined;
+    this.cdLift=undefined;this.dvdDemo=false;
+    this.sleeve?.dispose();this.sleeve=undefined;
     this.pictureFlight=undefined;this.offEasel=false;this.removePrint=undefined;
     if(this.code===102)this.page=this.selection=0;
     this.curtains?.stopAllAction();this.curtains?.uncacheRoot(this.root);this.curtains=undefined;
     this.diary=undefined;this.flight=undefined;
-    this.reading=this.spinning=this.opened=this.buttonOn=false;
-    this.active=-1;this.discAngle=this.played=this.recordStart=0;this.tuneValue=.5;this.message='';
+    this.reading=this.opened=this.buttonOn=false;
+    this.deck?.reset();
+    this.dvd?.reset();
+    this.frameTray(0);
+    this.active=-1;this.tuneValue=.5;this.message='';
     for(const restore of this.rest.values())restore();
     this.rest.clear();this.effects.reset();this.mic?.set(0);
     this.changed();this.refresh();

@@ -211,7 +211,7 @@ test('Lab note accepts literal text and preserves leading zeroes, without claimi
     assert.equal(noteText(line),undefined,line);
 });
 
-test('Lab right wall uses a smaller M-024 alone in the centre of the top bay',()=>{
+test('Lab book wall docks the smaller M-024 on the left with room for three files',()=>{
   const parts=nodes(wall);
   for(const id of ['M-079','M-024','M-081','M-082'])
     assert.equal(parts.filter(o=>o.extras?.library_id===id).length,1,id);
@@ -225,11 +225,14 @@ test('Lab right wall uses a smaller M-024 alone in the centre of the top bay',()
   assert.ok(k>0 && k<archive.scale![0]);
   // The local X axis of this shelf points along world Z. The tube is off centre.
   const centre=crt.translation![2]-origin[2]+housing.translation![0]*k;
-  assert.ok(Math.abs(centre-bay.translation![0])<1e-5);
+  const offset=centre-bay.translation![0];
+  assert.ok(Math.abs(offset+.105)<1e-5);
   assert.ok(Math.abs(crt.translation![1]-origin[1]-bay.translation![1])<1e-5);
   assert.ok(Math.abs(bay.extras!.clear_height!-.312)<1e-5);
   assert.ok(Math.abs(bay.extras!.clear_height!-.83*k-.006)<1e-5);
-  assert.ok((bay.extras!.clear_width!-1.012*k)/2>.11);
+  const margin=(bay.extras!.clear_width!-1.012*k)/2;
+  assert.ok(margin+offset>.005,'computer fits inside the left stile');
+  assert.ok(margin-offset>.21,'right side reserved for the folders');
   assert.deepEqual([crt.extras?.column,crt.extras?.row],[4,1]);
   assert.equal(parts.filter(o=>o.extras?.surface==='catalogue').length,1);
   const bays=new Set(parts.filter(o=>o.name.startsWith('Bay ')).map(o=>[o.extras?.column,o.extras?.row].join(',')));

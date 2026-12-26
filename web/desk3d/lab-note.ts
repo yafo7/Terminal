@@ -43,16 +43,20 @@ export function notePaper(){
   }
   return {bitmap,write};
 }
-export function labNote(){
+export function labNote(initial=''){
   const key='desk3d.lab.note';
   const {bitmap,write}=notePaper();
-  let last='';
-  try{last=sessionStorage.getItem(key)??''}catch{ /* Memory only if storage is disabled. */ }
+  let last=initial;
+  try{last=sessionStorage.getItem(key)??initial}catch{ /* Memory only if storage is disabled. */ }
   last=Array.from(last).slice(0,15).join('');
   write(last);
   return {
     bitmap,
     initial:last,
+    reset(value:string){
+      write(value);
+      try{sessionStorage.removeItem(key)}catch{ /* Storage disabled. */ }
+    },
     write(value:string){
       write(value);
       try{sessionStorage.setItem(key,value)}catch{ /* The two views still share the bitmap. */ }

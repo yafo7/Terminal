@@ -1,4 +1,38 @@
-# Terminal Seven · 三维场景预览
+# Terminal Seven · 三维场景与交互
+
+[模型库](http://127.0.0.1:5208/library.html#models) · [场景库](http://127.0.0.1:5208/library.html#scenes) · [游戏入口](http://127.0.0.1:5208/) · [工程检查与构建](../README.md)
+
+以下选场、试听、编辑、试画和时间控制均属于预览。正式游戏经教程和来电进入主线，切换房间不会更改开局链接。
+
+## 本机验收
+
+在 `web/` 运行 `npm run acceptance:publish`。命令依次检查类型、运行测试、构建独立版本，通过 HTTP 读取两份入口、房间文件和场景资源，全部成功后才切换当前版本。服务仅监听本机，发布会自动启动缺失的服务。重启电脑后可以单独用 `npm run acceptance:serve` 恢复上次发布。
+
+在 [场景库](http://127.0.0.1:5208/library.html#scenes) 或 [直接预览](http://127.0.0.1:5208/index.html?preview=1#01) 手动刷新即可加载新版。已打开的场景按原版本加载后续资源。开发页 `5207` 的热更新不会刷新验收页。
+
+[历史版本](http://127.0.0.1:5208/versions) 中带版本号的地址固定在对应版本。产物存放于 `web/.acceptance/`，独立于普通构建目录。发布时保留最近三版和近两小时服务收到过请求的旧版。
+
+## 同房间移动
+
+在家用电脑桌输入 `cd fileroom` 会向右转身。在无线电台输入 `cd bookshelf` 会向左转身，输入 `cd workbench` 则向左移步。转身路线约 4 秒，移步约 3.25 秒，均可通过 `cd ..` 返回。首次加载目标模型的时间另计。系统启用减少动态效果时会跳过这段移动。
+
+## 书墙电脑格
+
+从 Lab 执行 `cd bookshelf` 会转身停在书墙全景。点击最上排中央的电脑格后，镜头才推近并恢复终端输入。归还电脑会停在电脑格近景，离开书墙时镜头先退后再转身。
+
+[书墙](http://127.0.0.1:5208/index.html?preview=1#05) 电脑格（`x04-y01`）中的三本文件夹对应 `docs/example/Lab/bookshelf/` 的同名 TXT。电脑靠左，右侧从左向右依次为 `note67` 至 `note69`。`note67.txt` 保留原教程。其余文件可以直接填入正文，下次发布时生效。
+
+`cat note69` 和 `cat note69.txt` 都会抽出最右侧一本。支持 Tab 跨页补全。用 Esc 或输入 `q`、`quit` 后回车，合上并原路放回。不论是否手持电脑，本子都在屏幕旁展开。
+
+输入 `mount` 后，`cd x02-y02` 只移动镜头。在这个格子中，`cd box` 打开蓝色档案盒，`cd cb2-2` 拉出下方的金属抽屉。使用 `cd ..` 关闭当前对象。两个房间之间只有 `Lab:/bookshelf/x02-y02/cb2-2` 和 `Room:/fileroom/cb2-2` 相通。在蓝盒中执行 `mv key.obj ../cb2-2` 会立刻把钥匙传给 Room。未手持电脑时，查看其他格子后按 Enter 将视角移回电脑，当前目录保持不变。
+
+书墙场景与模型库共用 [Blender 近景导出处理](../../art/assets_by_scene/幕0_场景11_Lab/close_shelves.py)。场景 15 的近景在运行时按当前镜头计算光照和接触阴影。
+
+## 工作台 DVD
+
+在 [工作台](http://127.0.0.1:5208/index.html?preview=1#04) 输入 `mv cd-rack/rain_window.mp4 DVD`，再输入 `run DVD`。在 `cd DVD` 后可以查看盘内文件，输入 `mv rain_window.mp4 ../cd-rack` 退盘。影片结束自动恢复终端，播放时可用 Esc 或 `q` 结束。
+
+光盘盒与文件名的对应关系沿用 `docs/example/Lab/workbench/cd-rack/_media.json`。把同名 MP4 放在该目录，发布后电脑屏幕会直接播放，机身数码屏跟随视频剩余时间。仅登记名称的盘使用静音测试图和原有四分钟预览时长。
 
 ## 开场教学与电话
 
@@ -96,14 +130,15 @@
 在仓库的 `web/` 目录执行。沿用现有 Three.js、Vite 和 TypeScript 依赖。
 
 ```powershell
-npm run dev -- desk3d --host 127.0.0.1 --port 5197 --strictPort
+npm run dev
 ```
 
 检查与独立构建也在 `web/` 下执行。
 
 ```powershell
-.\node_modules\.bin\tsc.cmd --noEmit -p desk3d
-.\node_modules\.bin\vite.cmd build desk3d
+npm run verify
+npm run build
+npm run build:player
 ```
 
 ## 渲染

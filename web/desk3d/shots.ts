@@ -1,3 +1,4 @@
+import { assetRoot } from './asset-root.ts';
 // The row order drives the gallery and URL. Set numbers belong to Blender
 // exports, the model catalogue and the original per-set colour grades.
 const gallery=[
@@ -21,9 +22,11 @@ const gallery=[
 export const shots=gallery.map(shot=>shot.title);
 export const setNumber=(id:number)=>gallery[id].set;
 export const shotIndex=(set:number)=>gallery.findIndex(shot=>shot.set===set);
-export const root=(id:number)=>'./sets/'+String(setNumber(id)).padStart(2,'0')+'/';
-export const stageURL=(id:number)=>inRoom(id)?'./desk.glb':
+export const root=(id:number)=>assetRoot+'sets/'+String(setNumber(id)).padStart(2,'0')+'/';
+export const stageURL=(id:number)=>inRoom(id)?assetRoot+'desk.glb':
   root(setNumber(id)===14?shotIndex(13):id)+'stage.glb';
 export const cabinetId=shotIndex(12);
 export const inRoom=(id:number)=>id===0||id===cabinetId;
-export const labDesk=(id:number)=>id===shotIndex(13)||id===shotIndex(14)||id===shotIndex(15);
+export const labTable=(id:number)=>id===shotIndex(13)||id===shotIndex(14);
+export const labDesk=(id:number)=>labTable(id)||id===shotIndex(15);
+export const playableShot=(id:number)=>inRoom(id)||labDesk(id)||id===shotIndex(16);

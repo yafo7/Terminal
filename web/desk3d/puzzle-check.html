@@ -1,0 +1,11 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Terminal OK · Puzzle render test</title>
+<link rel="stylesheet" href="./style.css">
+<style>
+  output {position:fixed; inset:auto 0 0; z-index:100; padding:8px; color:#eee; background:#101919; font:15px monospace}
+  #frame {width:100vw;height:auto;max-height:calc(100vh - 36px);object-fit:contain}
+</style>
+<main><canvas id="frame"></canvas></main>
+<output>Loading</output>
+<script type="module" src="./puzzle-check.js"></script>

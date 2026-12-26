@@ -1,0 +1,5 @@
+{
+  "/": { "run": ["cup"] },
+  "fileroom/cb2-2": { "transfer": "Lab:/bookshelf/x02-y02/cb2-2" },
+  "fileroom/cb3-2": { "lock": "key.obj" }
+}

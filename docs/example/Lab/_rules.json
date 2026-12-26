@@ -1,0 +1,5 @@
+{
+  "bookshelf/x02-y02/cb2-2": { "transfer": "Room:/fileroom/cb2-2" },
+  "workbench/player": { "run": ["player"] },
+  "workbench/DVD": { "run": ["dvd"] }
+}

@@ -1,3 +1,4 @@
+import { assetRoot } from './asset-root.ts';
 import { cues, type Cue } from './sound-cues.ts';
 
 export const defaults = { master: .68, music: .65, space: .75, effects: .7, speech: .95 };
@@ -108,7 +109,7 @@ export class SoundMix {
     const old=this.buffers.get(file);
     if(old)return old;
     const ext=['foley','send','receive','call'].includes(file)?'wav':'mp3';
-    const pending=fetch('./audio/'+file+'.'+ext).then(r=>{
+    const pending=fetch(assetRoot+'audio/'+file+'.'+ext).then(r=>{
       if(!r.ok)throw new Error(file);
       return r.arrayBuffer();
     }).then(bytes=>this.ctx!.decodeAudioData(bytes)).catch(()=>{

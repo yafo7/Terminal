@@ -1,8 +1,10 @@
+import {PUZZLE_CONFIG as puzzle} from './puzzleConfig.ts';
+
 // The author has not supplied tutorial dialogue. Keep the instruction sheet
 // separate from puzzle state and only exercise existing, reversible commands.
 export const lessons = [
-  { command: 'ls', title: '列出当前目录', info: 'Room:/      当前目录\n\n文件夹 /    道具 .device    文本 .txt' },
-  { command: 'cd World', title: '打开资料目录' },
+  { command: 'ls', title: '列出当前目录', info: 'Room:/      当前目录\n\n文件夹 /    道具    文本 .txt' },
+  { command: 'cd fileroom', title: '打开档案室' },
   { command: 'cd ..', title: '返回上一级' },
   { command: 'run light', title: '关闭台灯', info: 'run <设备>      操作房间里的道具\ncat <文件>      阅读\nquit            放回' },
   { command: 'run light', title: '点亮台灯', info: 'mv <文件> <目录>    移动\necho <内容> > note  写便签\ndel <目标>          删除' },
@@ -10,7 +12,7 @@ export const lessons = [
   { command: 'quit', title: '放回合照' },
 ] as const;
 
-export const transcript='The world will end in seven minutes. All we can do is stay at home. I hope you can save the world in the time we have left.';
+export const transcript=puzzle.openingCalls[0];
 export type IntroPhase='tutorial'|'returning'|'ringing'|'listening'|'playing';
 export type IntroFrame={
   command:string;
@@ -20,6 +22,7 @@ export type IntroFrame={
   progress?:string;
 };
 type OpeningPort={
+  callText?:string;
   show:(frame:IntroFrame)=>void;
   execute:(line:string)=>{reply:string;description:string;accepted:boolean};
   ring:()=>void;
@@ -32,7 +35,7 @@ function normalized(line:string){
     .replace(/^q$/,'quit')
     .replace(/^(run (?:phone|light))\.device$/,'$1')
     .replace(/^cat photo1\.txt$/,'cat photo1')
-    .replace(/^cd world\/$/,'cd world');
+    .replace(/^cd fileroom\/$/,'cd fileroom');
 }
 
 /** Only the guide's own natural end can hand control to the game clock.
@@ -68,7 +71,7 @@ export class Opening {
     }
     if(this.phase==='ringing'){
       this.phase='listening';
-      this.port.show({command:line,reply:'[phone] 已接听',description:transcript});
+      this.port.show({command:line,reply:'[phone] 已接听',description:this.port.callText??transcript});
       void this.listen();
       return true;
     }
@@ -82,8 +85,6 @@ export class Opening {
       // Wait for the actual return animation; do not ring on the Enter key.
       this.phase='returning';
       this.port.show({command:line,...result});
-    }else if(this.step===1){
-      this.showLesson(line,'[ok] Room:/',result.reply.split(/\s{2,}/).join('  '));
     }else this.showLesson(line,result.reply,result.description);
     return true;
   }

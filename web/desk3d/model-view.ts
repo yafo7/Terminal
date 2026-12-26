@@ -166,8 +166,11 @@ export class ModelView{
     this.preview=new PropPreview(m.id,root,this.camera,()=>this.refresh(),entries);
   }
   home(){
-    if(!this.model)return;
     this.preview?.reset();
+    this.fitModel();
+  }
+  private fitModel(){
+    if(!this.model)return;
     const p=this.canvas.parentElement!;
     this.camera.aspect=p.clientWidth/p.clientHeight;
     const {yaw:a,rise:b}=this;
@@ -195,7 +198,8 @@ export class ModelView{
     if(!this.model||this.canvas.hidden||!this.canvas.clientWidth)return;
     const w=this.canvas.clientWidth,h=this.canvas.clientHeight;
     this.renderer.setSize(w,h,false);
-    if(Math.abs(this.camera.aspect-w/h)>.05)this.home();
+    // Resizing the preview should never interrupt cueing or playback.
+    if(Math.abs(this.camera.aspect-w/h)>.05)this.fitModel();
     this.camera.aspect=w/h;this.camera.updateProjectionMatrix();this.refresh();
   }
   wire(on:boolean){this.scene.overrideMaterial=on?this.wireMat:null;this.refresh()}

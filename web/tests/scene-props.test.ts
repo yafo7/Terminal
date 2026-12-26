@@ -1,10 +1,23 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
+import { LOAD_MS, DVD_PREVIEW_SECONDS } from '../desk3d/optical-drive.ts';
+import { propSurface } from '../desk3d/prop-surface.ts';
 import { ScenePropController } from '../desk3d/scene-props.ts';
 import type { Stage } from '../desk3d/stage.ts';
 
 const room = {scene:'Room',cwd:'Room:/'} as const;
+test('game materials exclude physical surfaces from CRT grading and leave the catalogue opaque',()=>{
+  const m=propSurface(new T.MeshStandardMaterial());
+  function compile(target:object|null){
+    const shader={fragmentShader:'#include <opaque_fragment>'} as Parameters<typeof m.onBeforeCompile>[0];
+    m.onBeforeCompile(shader,{getRenderTarget:()=>target} as T.WebGLRenderer);
+    return shader.fragmentShader;
+  }
+  assert.match(compile({}),/gl_FragColor.a=0/);
+  assert.doesNotMatch(compile(null),/gl_FragColor.a=0/);
+});
+
 function desk(){
   const camera=new T.PerspectiveCamera(25,2.25,.14,16);
   camera.position.set(0,.435,2.6);
@@ -31,6 +44,113 @@ function desk(){
   } as unknown as Stage);
   return {controller,state,cup,tea,card,camera,deskLamp};
 }
+
+test('file reset interrupts a mid-air read or phone pickup at its original transform',t=>{
+  let now=0;t.mock.method(performance,'now',()=>now);
+  const {controller,state,card}=desk();
+  const start=card.position.clone();
+  controller.handleAction({...room,kind:'read',target:'card'});
+  controller.update(now=810);
+  assert.ok(card.position.distanceTo(start)>.01);
+  controller.resetFiles();
+  controller.update(now=1600);
+  assert.ok(card.position.distanceTo(start)<1e-8);
+  assert.ok(!controller.viewing&&!controller.executing&&!state.live);
+  controller.handleAction({...room,kind:'phone',target:'phone'});
+  controller.update(now=2200);
+  assert.ok(state.receiver>0);
+  controller.resetFiles();
+  assert.equal(state.receiver,0);
+  assert.equal(controller.receiverOut,false);
+});
+
+test('player and controller share a reversible arm and only sound the record at contact',t=>{
+  let now=0;
+  t.mock.method(performance,'now',()=>now);
+  const props=new ScenePropController();
+  const mount=()=>{
+    const root=new T.Group(),arm=new T.Group(),disc=new T.Group(),motor=new T.Group();
+    arm.userData={interaction:'tonearm',open_radians:.55,cue_lift:.145};
+    disc.userData.part='vinyl';
+    motor.userData={interaction:'spin',rpm:100/3};
+    root.add(arm,motor);motor.add(disc);
+    props.attach({interactive:new Map([['M-089',[root]]]),setInteractiveLive(){}} as unknown as Stage);
+    return {arm,motor};
+  };
+  const run=(target:string,...args:string[])=>props.handleAction({
+    scene:'Lab',cwd:'Lab:/Workbench',kind:'run',target,args
+  });
+  const events:(string|number)[]=[];
+  props.turntable.onMotor=on=>events.push(on?'start':'stop');
+  props.turntable.onContact=(down,offset)=>events.push(down?'down':'up',offset);
+  const a=mount(),rest=a.arm.quaternion.clone();
+  run('player');
+  props.update(now=720);
+  const partial=a.arm.quaternion.clone();
+  run('controller','no');
+  assert.ok(a.arm.quaternion.angleTo(partial)<1e-6);
+  props.update(now=1600);
+  assert.ok(a.arm.quaternion.angleTo(rest)<1e-6);
+  assert.deepEqual(events,['start','stop']);
+  run('controller','yes');
+  props.update(now=2800);
+  const b=mount();
+  assert.ok(b.arm.quaternion.angleTo(a.arm.quaternion)<1e-6);
+  assert.equal(b.motor.rotation.y,a.motor.rotation.y);
+  run('player');
+  props.update(now=3699);
+  assert.deepEqual(events,['start','stop','start']);
+  props.update(now=3700);
+  props.update(now=4100);
+  assert.ok(b.arm.quaternion.angleTo(new T.Quaternion())<1e-6);
+  assert.deepEqual(events.slice(3),['down',0]);
+  run('controller','no');
+  props.update(now=4500);
+  assert.deepEqual(events.slice(-3),['stop','up',.4]);
+  run('player');
+  props.update(now=5600);
+  assert.deepEqual(events.slice(-3),['start','down',.4]);
+  run('controller','no');
+  props.update(now=7300);
+  assert.equal(props.update(now=7310),false);
+  assert.ok(b.arm.quaternion.angleTo(rest)<1e-6);
+});
+
+test('a physical motor switch closes at the bottom of travel and a direct command bypasses it',t=>{
+  let now=0;
+  t.mock.method(performance,'now',()=>now);
+  const props=new ScenePropController(),pressed:boolean[]=[],motor:boolean[]=[];
+  props.attach({
+    interactive:new Map(),setInteractiveLive(){},
+    rack:{pressMotor(on:boolean){pressed.push(on);return true}}
+  } as unknown as Stage);
+  props.turntable.onMotor=on=>motor.push(on);
+  const run=(target:string,...args:string[])=>props.handleAction({
+    scene:'Lab',cwd:'Lab:/Workbench',kind:'run',target,args
+  });
+  run('controller');
+  assert.deepEqual(pressed,[]);
+  run('controller','yes');
+  assert.deepEqual(pressed,[true]);
+  props.update(now=109);
+  assert.deepEqual(motor,[]);
+  props.update(now=110);
+  assert.deepEqual(motor,[true]);
+  props.update(now=2500);
+  run('controller','no');
+  props.update(now=2609);
+  assert.deepEqual(motor,[true]);
+  props.update(now=2610);
+  assert.deepEqual(pressed,[true,false]);
+  assert.deepEqual(motor,[true,false]);
+  run('player');
+  assert.deepEqual(motor,[true,false,true]);
+  assert.deepEqual(pressed,[true,false]);
+  run('controller','no');
+  run('player');
+  props.update(now=3100);
+  assert.deepEqual(motor,[true,false,true]);
+});
 
 test('card faces the centre of a cropped view and retraces its path only on quit',t=>{
   let now=0;
@@ -187,13 +307,17 @@ function dvdStage() {
   disc.userData = { part: 'cd_disc' };
   motor.add(disc);
   tray.add(motor);
-  dvd.add(tray);
+  const key=new T.Group(),mark=new T.Group();
+  key.name='Transport_key006';mark.name='Transport_marks012';
+  key.position.set(.176,.084,.054);mark.position.set(.176,.084,.0616);
+  disc.position.y=.006;
+  dvd.add(tray,key,mark);
   const stage = {
     camera: new T.PerspectiveCamera(32, 1, .01, 65),
     interactive: new Map([['M-075', [dvd]]]),
     setInteractiveLive() {},
   } as unknown as Stage;
-  return { stage, tray, motor, disc };
+  return { stage, tray, motor, disc, key, mark };
 }
 
 function sketchbookStage() {
@@ -209,33 +333,84 @@ function sketchbookStage() {
   return { stage };
 }
 
-test('DVD keeps the disc on its authored spindle while the tray opens and spins', () => {
-  const { stage, tray, motor, disc } = dvdStage();
-  const controller = new ScenePropController();
-  controller.attach(stage);
+test('DVD opens empty, settles the disc on the hub and closes before queued playback',t=>{
+  let now=0;
+  t.mock.method(performance,'now',()=>now);
+  const {stage,tray,motor,disc,key,mark}=dvdStage();
+  const props=new ScenePropController(),cues:string[]=[];
+  props.dvd.onCue=cue=>cues.push(cue);
+  props.attach(stage);
+  const lab={scene:'Lab',cwd:'Lab:/Workbench/DVD'} as const;
+  const moved=props.handleAction({...lab,kind:'move',target:'clip.mp4',args:['dvd']});
+  assert.equal(moved?.reply,'[ok] 已放入 DVD');
+  const frame=(ms:number)=>props.update(now=ms);
+  frame(400);
+  assert.ok(!disc.visible&&tray.position.z>0&&tray.position.z<.313);
+  frame(LOAD_MS.extended);
+  assert.equal(tray.position.z,.313);
+  assert.equal(disc.visible,false);
+  const run=()=>props.handleAction({...lab,kind:'run',target:'dvd'});
+  assert.equal(run()?.reply,'[ok] DVD 播放开始');
+  frame(1270);
+  assert.ok(disc.visible&&disc.position.y>.15&&disc.rotation.x>.1);
+  frame(1760);
+  assert.ok(disc.position.y>.006);
+  assert.equal(disc.position.x,0);assert.equal(disc.position.z,0);
+  assert.ok(disc.quaternion.angleTo(new T.Quaternion())<1e-7);
+  frame(LOAD_MS.seated);
+  assert.deepEqual(disc.position.toArray(),[0,.006,0]);
+  assert.equal(disc.parent,motor);
+  assert.equal(tray.position.z,.313);
+  frame(LOAD_MS.retract);
+  frame(2580);
+  assert.ok(tray.position.z>0&&tray.position.z<.313);
+  assert.equal(motor.rotation.y,0);
+  assert.equal(props.dvd.seconds,0);
+  assert.deepEqual(cues,['open','seat','close']);
+  frame(LOAD_MS.closed);
+  assert.equal(tray.position.z,0);
+  assert.equal(props.dvd.playing,false);
+  frame(LOAD_MS.closed+110);
+  assert.deepEqual(cues,['open','seat','close','press','spin']);
+  assert.equal(props.dvd.seconds,DVD_PREVIEW_SECONDS);
+  assert.ok(Math.abs(key.position.z-.048)<1e-7);
+  assert.ok(Math.abs(mark.position.z-key.position.z-.0076)<1e-7);
+  frame(LOAD_MS.closed+480);
+  assert.equal(key.position.z,.054);assert.equal(mark.position.z,.0616);
+  assert.notEqual(motor.rotation.y,0);
+  frame(LOAD_MS.closed+1110);
+  assert.equal(props.dvd.seconds,DVD_PREVIEW_SECONDS-1);
+  run();frame(LOAD_MS.closed+2110);
+  assert.equal(props.dvd.seconds,DVD_PREVIEW_SECONDS-2);
+  assert.equal(cues.filter(c=>c==='spin').length,1);
+  frame(LOAD_MS.closed+110+DVD_PREVIEW_SECONDS*1000);
+  assert.equal(props.dvd.seconds,0);assert.equal(props.dvd.playing,false);
+  assert.equal(cues.at(-1),'stop');
+  const final=motor.rotation.y;
+  frame(now+1200);assert.equal(motor.rotation.y,final);
+});
 
-  const started = controller.handleAction({
-    kind: 'run',
-    target: 'dvd',
-    args: [],
-    scene: 'Lab',
-    cwd: 'Lab:/Workbench/DVD',
-  });
-  assert.equal(started?.reply, '[ok] DVD 播放开始');
-  controller.update(performance.now() + 120);
-  assert.notEqual(motor.rotation.y, 0);
-
-  const moved = controller.handleAction({
-    kind: 'move',
-    target: 'clip.mp4',
-    args: ['dvd'],
-    scene: 'Lab',
-    cwd: 'Lab:/Workbench/DVD',
-  });
-  assert.equal(moved?.reply, '[ok] 已放入 DVD');
-  controller.update(performance.now() + 1200);
-  assert.ok(tray.position.z > .3);
-  assert.equal(disc.parent, motor);
+test('DVD playback survives a Lab camera change and resets cleanly during disc insertion',t=>{
+  let now=0;
+  t.mock.method(performance,'now',()=>now);
+  const props=new ScenePropController(),a=dvdStage(),b=dvdStage();
+  props.attach(a.stage);
+  props.dvd.play(0,9.1);
+  props.update(now=140);
+  assert.equal(props.dvd.seconds,10);
+  props.attach(b.stage);
+  props.update(now=3110);
+  assert.equal(props.dvd.seconds,7);
+  assert.notEqual(b.motor.rotation.y,0);
+  props.dvd.load();props.update(now+=1300);
+  assert.ok(b.disc.position.y>.006);
+  props.dvd.play();
+  props.dvd.reset();
+  props.update(now+=9000);
+  assert.deepEqual(b.disc.position.toArray(),[0,.006,0]);
+  assert.equal(b.tray.position.z,0);
+  assert.ok(b.disc.visible&&!props.dvd.busy&&!props.dvd.playing);
+  assert.equal(props.dvd.seconds,undefined);
 });
 
 test('cat in Studio sketchbook presents the selected picture at the camera', () => {

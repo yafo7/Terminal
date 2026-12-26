@@ -1,4 +1,6 @@
+import { assetRoot } from './asset-root.ts';
 import * as T from 'three';
+import { PUZZLE_CONFIG as puzzle } from './puzzleConfig.ts';
 
 // Keep the selected picture in this tab. Switching back to the studio creates a
 // fresh GPU texture, while refreshing the page reloads the project's PNG.
@@ -35,8 +37,33 @@ export async function studioTexture(dir:string){
   return tex;
 }
 
-export const atelierPicture=()=>selected.atelier;
-export const portfolioPicture=()=>decode('./sets/11/painting.png','atelier');
+// Each drawing owns its replacement as it travels between the two devices.
+// Keep only CPU images between scenes, never textures from a disposed stage.
+const drawings=new Map<string,HTMLCanvasElement>();
+const prints=new Map<string,HTMLCanvasElement>();
+let loading:Promise<void>|undefined;
+export function loadPuzzleArt(){
+  const slots=[
+    [puzzle.dreamPaintingFile,puzzle.dreamNormalTexture.slice(1)],
+    ...puzzle.portfolio.map(name=>[name,'Studio/sketchbook/'+name]),
+  ];
+  return loading??=Promise.all(slots.map(async ([name,path])=>{
+    prints.set(name,await decode(assetRoot+path,'atelier'));
+  })).then(()=>{}).catch(err=>{loading=undefined;throw err});
+}
+export function rememberDrawing(name:string,image:HTMLCanvasElement){
+  drawings.set(name,image);
+}
+export function drawing(name:string){return drawings.get(name)??prints.get(name)}
+export function clearDraft(){drawings.delete('')}
+export function clearDrawings(){
+  versions.atelier++;
+  drawings.clear();
+}
+export async function portfolioPicture(){
+  await loadPuzzleArt();
+  return prints.get(puzzle.dreamPaintingFile)!;
+}
 
 export async function selectPicture(file:File,kind:PictureKind,remember=true){
   const request=++versions[kind];

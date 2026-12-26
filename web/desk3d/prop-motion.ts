@@ -2,10 +2,9 @@ import * as T from 'three';
 
 export type Motion=(amount:number)=>void;
 export const ramp=(t:number,start=0,end=1)=>T.MathUtils.smoothstep(t,start,end);
-export const angle=(axis:'x'|'y'|'z',radians:number)=>{
-  const v=new T.Vector3();v[axis]=1;
-  return new T.Quaternion().setFromAxisAngle(v,radians);
-};
+const axes={x:new T.Vector3(1,0,0),y:new T.Vector3(0,1,0),z:new T.Vector3(0,0,1)};
+export const angle=(axis:'x'|'y'|'z',radians:number,out=new T.Quaternion())=>
+  out.setFromAxisAngle(axes[axis],radians);
 export function slide(part:T.Object3D):Motion{
   const base=part.position.clone();
   // Blender -Y becomes glTF +Z. M-083's older metadata uses metres after scaling.
@@ -23,10 +22,11 @@ export function receiver(handle:T.Object3D,cord:T.Mesh):Motion{
   const offset=new T.Vector3(detach_side,detach_lift,detach_distance);
   const clearance=new T.Vector3(0,.034,.055);
   const tip=new T.Vector3();
+  const yaw=new T.Quaternion(),roll=new T.Quaternion();
   return t=>{
     const travel=ramp(t,.15,.91),clear=ramp(t,0,.32)*(1-travel);
     const turn=ramp(t,.27,.88)+.045*Math.sin(Math.PI*ramp(t,.78,1));
-    handle.quaternion.copy(rotation).multiply(angle('y',detach_yaw*turn)).multiply(angle('z',detach_roll*turn));
+    handle.quaternion.copy(rotation).multiply(angle('y',detach_yaw*turn,yaw)).multiply(angle('z',detach_roll*turn,roll));
     handle.position.copy(start).addScaledVector(clearance,clear).addScaledVector(offset,travel)
       .sub(tip.copy(anchor).applyQuaternion(handle.quaternion));
     if(!t)handle.position.copy(base);
@@ -36,32 +36,18 @@ export function receiver(handle:T.Object3D,cord:T.Mesh):Motion{
     }
   };
 }
-export function swapDisc(arm:T.Object3D,vinyl:T.Object3D):Motion{
-  const base=vinyl.position.clone(),rotation=arm.quaternion.clone();
-  return t=>{
-    const lift=ramp(t,0,.09)-ramp(t,.91,1);
-    const sweep=ramp(t,.08,.28)-ramp(t,.72,.92);
-    arm.quaternion.copy(rotation).premultiply(angle('y',arm.userData.open_radians*sweep))
-      .multiply(angle('x',-arm.userData.cue_lift*lift));
-    const up=ramp(t,.28,.41)-ramp(t,.59,.72);
-    const away=ramp(t,.4,.5)-ramp(t,.5,.6);
-    const shift=new T.Vector3(-.58*away,.165*up,0);
-    if(vinyl.parent)shift.applyQuaternion(vinyl.parent.quaternion.clone().invert());
-    vinyl.position.copy(base).add(shift);
-    vinyl.visible=away<.98;
-  };
-}
 export const spinRadians=(elapsedMs:number,rpm:number)=>-elapsedMs*rpm*2*Math.PI/60000;
 
 export function liftCD(disc:T.Object3D):Motion{
   const p=disc.position.clone(),q=disc.quaternion.clone();
   const motor=disc.parent!;
   const local=motor.quaternion.clone().invert();
+  const offset=new T.Vector3(),tilt=new T.Quaternion(),rotation=new T.Quaternion();
   return t=>{
     const side=ramp(t,.29,.92);
-    const offset=new T.Vector3(.325*side,.114*ramp(t,0,.46)+.021*Math.sin(Math.PI*side),0);
+    offset.set(.325*side,.114*ramp(t,0,.46)+.021*Math.sin(Math.PI*side),0);
     disc.position.copy(p).add(offset.applyQuaternion(local));
-    disc.quaternion.copy(q).premultiply(local.clone().multiply(angle('x',.28*side)).multiply(motor.quaternion));
+    disc.quaternion.copy(q).premultiply(rotation.copy(local).multiply(angle('x',.28*side,tilt)).multiply(motor.quaternion));
     if(t===0)disc.quaternion.copy(q);
   };
 }
@@ -95,7 +81,7 @@ export function diaryLeaf(leaf:T.Object3D):Motion{
 // Fit the fully opened object in the current view. Only the selected node
 // moves. Parent scales and arbitrary starting poses survive the return trip.
 export function present(obj:T.Object3D,camera:T.PerspectiveCamera,orientation:T.Quaternion,
-                        open?:Motion,extract=false,depth=.79,frameInView=false,lift=0):Motion{
+                        open?:Motion,extract=false,depth=.79,frameInView=false,lift=0,shelfX?:number,shelfPart?:'box'|'key'):Motion{
   const parent=obj.parent!;
   const p=obj.position.clone(),q=obj.quaternion.clone(),s=obj.scale.clone();
   const view=camera.quaternion.clone();
@@ -106,9 +92,9 @@ export function present(obj:T.Object3D,camera:T.PerspectiveCamera,orientation:T.
   if(frameInView){
     // The desk camera is above the world origin. Centre the print on the
     // current lens axis, including the zoom and off-axis crop of the viewer.
-    const dist=Math.min(1.2,camera.position.length()*depth);
+    const dist=shelfX===undefined?Math.min(1.2,camera.position.length()*depth):shelfPart==='key'?.31:.54;
     const projection=camera.projectionMatrix.elements;
-    center.set(dist*projection[8]/projection[0],dist*projection[9]/projection[5],-dist)
+    center.set(dist*(projection[8]+(shelfX??0))/projection[0],dist*projection[9]/projection[5],-dist)
       .applyQuaternion(view).add(camera.position);
     sizeY=2*dist/projection[5];
   }
@@ -117,30 +103,62 @@ export function present(obj:T.Object3D,camera:T.PerspectiveCamera,orientation:T.
   obj.updateWorldMatrix(true,true);
   const b=new T.Box3(),v=new T.Vector3(),inv=view.clone().invert();
   const origin=obj.getWorldPosition(new T.Vector3());
-  obj.traverse(n=>{
+  const toEye=new T.Matrix4().makeRotationFromQuaternion(inv)
+    .multiply(new T.Matrix4().makeTranslation(-origin.x,-origin.y,-origin.z));
+  const localToEye=new T.Matrix4();
+  obj.traverseVisible(n=>{
     if(!(n instanceof T.Mesh))return;
+    localToEye.multiplyMatrices(toEye,n.matrixWorld);
     const pos=n.geometry.getAttribute('position');
     for(let i=0;i<pos.count;i++)
-      b.expandByPoint(v.fromBufferAttribute(pos,i).applyMatrix4(n.matrixWorld).sub(origin).applyQuaternion(inv));
+      b.expandByPoint(v.fromBufferAttribute(pos,i).applyMatrix4(localToEye));
   });
   const span=b.getSize(new T.Vector3());
-  const factor=sizeY/Math.max(span.y/.70+span.z*.32,span.x/(.74*camera.aspect)+span.z*.32);
+  const factor=sizeY/Math.max(span.y/.70+span.z*.32,span.x/((shelfX===undefined?.74:.405)*camera.aspect)+span.z*.32);
   const offset=b.getCenter(new T.Vector3()).applyQuaternion(view).multiplyScalar(factor);
   const dest=parent.worldToLocal(center.sub(offset)),scale=s.clone().multiplyScalar(factor);
   const exit=p.clone();
-  if(extract)exit.z+=lift?.07:.39;
+  // Slide spine-first clear of the neighbouring files before turning.
+  const upright=shelfX!==undefined&&!!open&&!shelfPart;
+  const local=upright?origin.clone().sub(camera.position).applyQuaternion(inv):undefined;
+  const sweep=local?(shelfX??0)*Math.max(0,-local.z-.5)/camera.projectionMatrix.elements[0]-local.x:0;
+  if(shelfX!==undefined){
+    // Follow the lean of the spine while lifting between its neighbours.
+    const pull=upright?new T.Vector3(0,.03,0).applyQuaternion(q).add(new T.Vector3(0,0,.224)):
+      new T.Vector3(0,0,shelfPart==='key'?.048:.26);
+    exit.copy(parent.worldToLocal(origin.add(pull.applyQuaternion(view))));
+  }else if(extract)exit.z+=lift?.07:.39;
   if(lift)exit.y+=lift;
-  const fly=(t:number)=>{
+  const arc=shelfPart==='box'?new T.Vector3():undefined;
+  const arcHeight=sizeY*(upright?.009:.11)/parent.getWorldScale(v).y;
+  const fly=(time:number)=>{
+    // Let the binder settle before its lid turns. The same timeline runs
+    // backwards on cd .., keeping the lid clear of the upper shelf.
+    const t=shelfPart==='box'?Math.min(1,time/.68):time;
     // Overlap lift and approach. Shorten the final world-space step near
     // the lens, where the same distance otherwise travels many more pixels.
-    const approach=ramp(t,extract?.16:.07,1);
+    const approach=ramp(t,shelfX!==undefined?.27:extract?.16:.07,1);
     const travel=frameInView?approach/(.71+.29*approach):ramp(t,extract?.26:.12,.98);
-    const turn=frameInView?ramp(t,.145,.99):ramp(t,extract?.27:.1,.9);
+    const turn=frameInView?ramp(t,shelfX!==undefined?.27:.145,.99):ramp(t,extract?.27:.1,.9);
     obj.position.lerpVectors(p,exit,ramp(t,0,.27)).lerp(dest,travel);
-    obj.position.y+=sizeY*.11*Math.sin(Math.PI*(frameInView?travel:ramp(t,extract?.24:0,.98)))/parent.getWorldScale(v).y;
+    if(upright){
+      // Turn toward the reading lane only after clearing the other files.
+      const inward=sweep*.48*Math.sin(Math.PI*ramp(t,.27,.97));
+      obj.position.add(v.set(inward,0,0).applyQuaternion(view));
+    }
+    if(arc){
+      // The front hinge is offset from the centre. Clear the extended drawer
+      // before rolling the binder down and away from the handheld screen.
+      const clearance=.036*Math.sin(Math.PI*ramp(travel,0,.58));
+      const descent=.043*Math.sin(Math.PI*ramp(travel,.32,1));
+      arc.set(shelfX?.056*Math.sin(Math.PI*travel):0,clearance-descent,0);
+      obj.position.add(arc.applyQuaternion(view));
+    }else{
+      obj.position.y+=arcHeight*Math.sin(Math.PI*(frameInView?travel:ramp(t,extract?.24:0,.98)));
+    }
     obj.quaternion.slerpQuaternions(q,target,turn);
-    obj.scale.lerpVectors(s,scale,travel);
-    open?.(ramp(t,extract?.46:0,1));
+    obj.scale.lerpVectors(s,scale,upright?ramp(travel,0,.65):travel);
+    open?.(shelfPart==='box'?ramp(time,.66,1):ramp(t,extract?.46:0,1));
   };
   fly(0);
   return fly;

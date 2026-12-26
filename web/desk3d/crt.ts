@@ -33,7 +33,7 @@ export function flatPanel(ink:T.CanvasTexture){
       void main(){
         vec3 c=texture2D(ink,screen,-.35).rgb;
         float reflection=pow(1.-screen.x,3.)*(1.-.7*screen.y);
-        c=c*.97+vec3(.009,.015,.02)*reflection;
+        c=c*.97+vec3(.016,.014,.011)*reflection;
         ${refresh('screen.y')}
         gl_FragColor=vec4(c,1.);
       }`
@@ -65,8 +65,9 @@ export function tube(t:{value:number},ink:T.CanvasTexture,size:T.Vector2,desk=fa
         vec2 p=screen*2.-1.;
         if(${desk?'true':'false'}){
           // Phosphor tube: a slightly convex raster, warm persistence and
-          // imperfect convergence. Keep the input strip on the cyan gun.
-          vec2 uv=.5+.5*p*(1.+.0155*dot(p,p));
+          // imperfect convergence. Input and body use the same warm phosphor.
+          // Bow the horizontal bands towards the bezel at the tube centre.
+          vec2 uv=.5+.5*p*(1.+.0155*dot(p,p)+vec2(0.,.026*p.x*p.x));
           // Use the face of the tube as the raster, so the roll follows
           // the glass when the camera moves. Positive Y is up in this mesh.
           float row=1.-uv.y;
@@ -89,8 +90,8 @@ export function tube(t:{value:number},ink:T.CanvasTexture,size:T.Vector2,desk=fa
                    +texture2D(ink,uv+vec2(px.x,-px.y)).rgb+texture2D(ink,uv+vec2(-px.x,px.y)).rgb;
           signal=.88*signal+.075*soft;
           float brightness=max(dot(signal,vec3(.38,.55,.07))-.013,0.);
-          float green=signal.g-max(signal.r,signal.b);
-          float amber=smoothstep(.127,.17,uv.y)*(1.-smoothstep(.13,.37,green));
+          float cool=max(signal.g,signal.b)-signal.r;
+          float amber=1.-smoothstep(.0,.045,cool);
           vec3 phosphor=mix(max(signal-vec3(.0,.011,.014),0.),
               brightness*vec3(1.95,1.08,.36),amber*.84);
           // Fixed scan lines fade at subpixel pitch. Snow is rebuilt per field:

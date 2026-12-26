@@ -288,6 +288,11 @@ if '--index-only' not in args:
             bpy.ops.import_scene.gltf(filepath=str(path))
         else:bpy.ops.wm.open_mainfile(filepath=str(path),load_ui=False,use_scripts=False)
         s=bpy.context.scene
+        if src==15:
+            targets15={r['id'] for r in records}
+            if targets15.intersection({'M-079','M-081','M-082'}):
+                decorate=runpy.run_path(str(path.with_name('close_shelves.py')))
+                decorate['apply' if 'M-079' in targets15 else 'dress_flex'](s)
         if src==16 and any(r['id']=='M-092' for r in records):
             runpy.run_path(str(path.with_name('interaction.py')))['bake_picture'](s)
         original=list(s.objects)

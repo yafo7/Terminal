@@ -89,8 +89,19 @@ def export():
         export_morph=True,export_frame_range=True,export_frame_step=3,export_force_sampling=True)
     shutil.copyfile(out/'16.glb',dest/'stage.glb')
 
-if '--mesh' not in sys.argv:capture('--lining' in sys.argv)
-if '--maps' not in sys.argv and '--lining' not in sys.argv:
+# Keep the saved Studio scene intact. The portable books must not leave
+# shadows, reflections or silhouettes on the desk when lifted.
+if '--clear' in sys.argv:
+    for ob in s.objects:
+        if ob.get('rain_layer'):ob.hide_render=True
+        if ob.get('drape'):ob.visible_camera=False
+        if ob.get('library_id') in ('M-096','M-102'):
+            for o in (ob,*ob.children_recursive):o.hide_render=True
+    s.render.image_settings.file_format='WEBP'
+    s.render.image_settings.quality=97
+    render(dest/'desk-clear.webp',48,2688)
+elif '--mesh' not in sys.argv:capture('--lining' in sys.argv)
+if not any(arg in sys.argv for arg in ('--maps','--lining','--clear')):
     bpy.ops.wm.open_mainfile(filepath=str(out/'16.blend'),load_ui=False)
     s=bpy.context.scene
     export()

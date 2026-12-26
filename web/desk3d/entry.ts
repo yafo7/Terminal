@@ -1,0 +1,9 @@
+import {showCats,startMode} from './postgame.ts';
+
+// Decide before loading Three, the room files, sound or the opening phone.
+const url=new URL(location.href);
+let mode='game';
+try{mode=startMode(url,localStorage)}catch{/* Game is playable without storage. */}
+if(url.href!==location.href)history.replaceState(null,'',url);
+if(mode==='cats')showCats();
+else await import('./main.ts');

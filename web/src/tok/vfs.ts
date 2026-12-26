@@ -1,5 +1,6 @@
 // Virtual filesystem & Linux command engine for Terminal tutorial (@Navi c:\User\...).
 import { store, MODULE_INFO, DISK_TOTAL_MB, type ModuleId } from './state.ts';
+import { sudoReply } from './sudo.ts';
 import { WORLD_DIRS, WORLD_TREE } from './world-vfs.ts';
 
 export interface VfsEntry {
@@ -134,7 +135,7 @@ export function runShellCommand(rawLine: string): ShellOutcome {
 
   if (cmd === 'sudo') {
     return {
-      output: '<span class="t-navi">sudo并非上帝，你才是呀^-^</span>',
+      output: '<span class="t-navi">'+sudoReply+'</span>',
       cmd: 'sudo',
       args,
       triedSudo: true,

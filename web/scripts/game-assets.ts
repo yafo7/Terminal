@@ -1,0 +1,33 @@
+import {readFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {playableShot,shots,setNumber} from '../desk3d/shots.ts';
+import {PUZZLE_CONFIG as puzzle} from '../desk3d/puzzleConfig.ts';
+
+export const publicRoot=fileURLToPath(new URL('../desk3d/public/',import.meta.url));
+export const playerOut=fileURLToPath(new URL('../.build/player/',import.meta.url));
+export const fullOut=fileURLToPath(new URL('../desk3d/dist/',import.meta.url));
+export const playableSets=shots.flatMap((_,id)=>playableShot(id)?[setNumber(id)]:[]);
+
+// Camera 12 shares desk.glb with 01 and 14 shares the Lab model with 13.
+// The archive loads the actual catalogue album and key as independent props.
+export const sharedModels={key:'M-078',album:'M-096'};
+export const playerFiles=[
+  'AdwaitaMono-LICENSE.txt','desk.glb','library/diary.json',
+  ...Object.values(sharedModels).map(id=>'library/'+id+'.glb'),
+  puzzle.dreamNormalTexture.slice(1),puzzle.dreamQrLitTexture.slice(1),
+  ...['call','foley','receive','send'].map(key=>'audio/'+key+'.wav'),
+  ...['flat','hum','lab','rain','record','room','station','studio'].map(key=>'audio/'+key+'.mp3'),
+  ...playableSets.flatMap(set=>{
+    const names=['rig.json','main.webp'];
+    if(set!==15)names.push('left.webp','right.webp');
+    if(set===13||set===15||set===16)names.push('stage.glb');
+    if(set===1)names.push('card.json','corner.webp','desk-clear.webp','desk-lit.webp','desk-left.webp',
+      'desk-right.webp','night-clear.webp','night-lit.webp','night-left.webp','night-right.webp');
+    if(set===16)names.push('desk-clear.webp','room.webp','velvet.webp','voile.webp','water.webp');
+    return names.map(n=>'sets/'+String(set).padStart(2,'0')+'/'+n);
+  })
+];
+export function* playerAssets(){
+  for(const fileName of playerFiles)yield {fileName,source:readFileSync(join(publicRoot,fileName))};
+}

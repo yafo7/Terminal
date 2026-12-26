@@ -1,83 +1,38 @@
-# Terminal OK Web 原型
+# Terminal Seven · Web
 
-工作坊 solo 游戏项目。当前 Web Demo《潮汐海岸》从命令行启动桌面，再连接 Okb 进入二维地图。输入或点击 `sudo apt install ok-desktop` 开始。A/D 或左右方向键移动，空格跳跃，E 交互，也可以点击人物、电脑、道具和路标。
+| 入口 | 用法 |
+| --- | --- |
+| [模型库](http://127.0.0.1:5208/library.html#models) | 按场景分组，筛选、收藏、查看 GLB、单独测试动画 |
+| [场景库](http://127.0.0.1:5208/library.html#scenes) | 打开固定机位。预览允许换场、调时、试画、名片校样及声音试听 |
+| [游戏入口](http://127.0.0.1:5208/) | 从教程、电话进入计时流程。保留音量、键盘、镜头复位和全屏 |
 
-四个愿望分别使用 tele、video、echo 和 beacon。地图里的电脑用于安装模块，路标可打开海岸图。重装后画面熄灭，点击电源键会重新加载游戏。完成后可以沿岸回访或重新开始。进度自动保存在当前浏览器及地址中。[试玩内容与编辑入口](../docs/technical/coast-demo.md)
+三项入口放在素材库顶栏。游戏入口另开页面。带 `?preview=1#06` 的链接直达画室预览。正式游戏刷新遵循开局与通关状态，预览不会重置已通关标记。仅当确实要清除通关标记时使用游戏地址的 `?reset=1`。
 
-玩法与调优由用户负责；助手负责按明确要求实施，并提供技术实现建议。协作边界见 [AGENTS.md](../AGENTS.md)。
+## 日常命令
 
-## 目录导航
+在 `web/` 使用 Node.js 24。全新工作副本先运行 `npm ci`。默认命令指向 [desk3d](desk3d/README.md)。
 
-```text
-web/
-├─ src/          Web 程序、内容与运行资源
-├─ public/       原样发布的静态文件与字体许可证
-├─ scripts/      Web 开发与资源处理工具
-├─ tests/        自动化测试
-├─ package.json  开发命令与依赖声明
-└─ README.md     Web 原型说明
-```
+| 命令 | 作用 |
+| --- | --- |
+| `npm run dev` | 热更新开发服 127.0.0.1:5207 |
+| `npm run library` | 兼容原独立素材库启动方式，端口 5197 |
+| `npm run check` | 检查游戏、脚本、测试、旧版 TypeScript |
+| `npm run check:assets` | 校验模型、场景、房间与资源，统计空文本和未放入的媒体 |
+| `npm run test:flow` | 复测新手教程、主线、存储、入口与通关隔离 |
+| `npm run verify` | 类型检查、资源检查和所有测试 |
+| `npm run build` → `npm run preview` | 完整 Web，输出 `desk3d/dist/` |
+| `npm run build:player` → `npm run preview:player` | 纯游玩 Web，输出 `.build/player/`，可交给桌面壳 |
+| `npm run acceptance:publish` | 测试后构建完整 Web，检查导出和 HTTP，再原子切换 5208 |
+| `npm run acceptance:serve` | 只恢复本机验收服务 |
 
-项目级策划位于 `../docs/`，美术源文件与参考位于 `../art/`，Unity 工程位于 `../unity/`。见[仓库入口](../README.md)。
+两个构建都需要通过静态服务或桌面应用协议加载。保留 `build:game` 和 `preview:game` 作为完整 Web 的兼容命令。历史二维版使用 `dev:legacy`、`build:legacy`、`preview:legacy`，输出 `dist/`。详见 [原型说明](README.legacy.md)。
 
-- [完整目录说明与文件归属](../docs/technical/project-structure.md)
-- [参考项目与借鉴范围](../docs/references/README.md)
-- [One-page 中文填写模板](../docs/design/one-page.md)
-- [设计思路与演进记录：当前想法、历史原文和版本总结](../docs/design/design-evolution.md)
+## 镜头回归
 
-## 当前状态
+启动开发服后可打开 [最终画面检查](http://127.0.0.1:5207/motion-check.html) 或 [后期前的线性缓冲检查](http://127.0.0.1:5207/motion-check.html?raw=1)。参数 `width=1920` 可以指定测试宽度。两种检查均会加载真实场景，在固定时间采样，不读写用户进度。线性检查只显示数据。
 
-- 当前入口为海岸 Demo。原有小猫可使用 `sudo apt install ok-platformer` 或 `run ok-platformer` 打开。
-- 技术栈：Vite + TypeScript + HTML/CSS/Canvas，不使用 React 或游戏引擎。
-- 命令行底层保留虚拟文件树、包依赖和容量统计。海岸剧情当前使用独立存档及三个能力模块槽，容量为本轮试玩设定。
-- 浏览器和通讯没有接入外部服务；Okb 没有接入实时大模型。
-- 用户提供了跨岛通话与老人学习种花的故事，本轮授权下补写了雾钟、灯塔及其关卡交互。
-- [Linux 系统原型详细说明](../docs/technical/linux-system-prototype.md)
-- [当前验证记录与截图](../docs/qa/xshell-terminal-2026-11-11.md)
-- [早期系统原型验证](../docs/qa/linux-prototype-2026-11-11.md)
+每轮覆盖 16 个机位、关灯视图、上下左右拖动、斜向极限、1–3 倍变焦、书墙 56 格和 8 条同房间有向路线。Δ 是第一次微移时每个像素 RGB 三通道中最大绝对差的全帧均值，范围 0–255。脚本还会检查回位误差、转场两端的连续性和着色器错误。读回像素会让 GPU 等待，这个页面不用于测帧率，也不能诊断显示器扫描撕裂。
 
-## 启动
+## 修改入口
 
-需要 Node.js 24+，在本目录执行：
-
-```sh
-npm ci
-npm run dev
-```
-
-打开终端显示的本地地址。进入后为纯终端，刷新保留已安装模块与虚拟文件。`helloworld` 返回 `hello`；`help` 查看主要命令。
-
-## 基础操作检查
-
-下面是功能检查命令，不是新增游戏流程：
-
-```sh
-help
-ls /
-df -h
-apt list
-sudo apt install ok-desktop ok-net ok-browser ok-comms ok-platformer
-startx
-```
-
-网卡分开安装驱动、加载驱动与启用接口：
-
-```sh
-sudo modprobe ok_net
-sudo ip link set eth0 up
-sudo ip addr add 192.0.2.2/24 dev eth0
-ip addr
-```
-
-上方五包与网卡命令用于旧系统底层检查。`startx` 现在进入海岸桌面，`run ok-platformer` 打开小猫场景。
-
-## 工程检查
-
-```sh
-npm test
-npm run build
-npm run preview
-```
-
-`build` 先类型检查，再输出 `dist/`。当前未做 Steam 或 Windows 桌面打包。
-
+作者文件放在 [docs/example](../docs/example/)，编译时输出三个房间目录。切勿直接编辑 `.acceptance/`、`.build/` 或 `dist/` 下的产物。当前资源和构建边界见 [工程交接](../docs/technical/web-release.md)。含谜底的流程说明见 [主线实测](../docs/design/main-puzzle-loop-check-2026-12-26.md)。

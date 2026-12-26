@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { motorLight } from './motor-controller.ts';
 import { mix } from './sound-mix.ts';
 import { selectPicture } from './artwork.ts';
 import { notePaper } from './lab-note.ts';
@@ -134,6 +135,24 @@ export class PropEffects{
     }
     this.light.intensity=(1-t)*.14;
   }
+  shadeButton(key:T.Object3D,depth:number){
+    // Deepen the contact shadow on the selected silver cap only. The
+    // original material is shared by all eleven keys in the library GLB.
+    key.traverse(o=>{
+      if(!(o instanceof T.Mesh)||Array.isArray(o.material))return;
+      const cap=this.edit(o);
+      cap.color.copy(this.materials.get(o)!.color).multiplyScalar(1-.63*depth);
+    });
+  }
+  motor(key:T.Object3D,depth:number,on:boolean,t:number){
+    this.shadeButton(key,depth);
+    const face=this.face('motor_led');
+    if(!face)return;
+    const m=this.edit(face);
+    motorLight(m.emissive,on,false,t);
+    m.color.copy(m.emissive);
+    m.emissiveIntensity=1;
+  }
   led(amount:number){
     for(const node of this.nodes){
       if(!/^Pilot_jewel/.test(node.name)&&node.userData.surface!=='motor_led'&&
@@ -143,20 +162,27 @@ export class PropEffects{
       m.emissiveIntensity=.02+amount*5;
     }
   }
+  dvdTime(seconds:number){
+    if(this.display){
+      this.display.display(seconds);
+      return;
+    }
+    const display=this.display=vfd();
+    const face=this.face('cd_remaining');
+    const m=this.edit(face);
+    this.textures.add(display.texture);
+    m.emissiveMap=display.texture;m.emissive.set(0xffffff);m.emissiveIntensity=1.9;
+    m.map=display.texture;m.needsUpdate=true;
+    display.display(seconds);
+  }
   video(file:File,video:HTMLVideoElement){
     if(this.url)URL.revokeObjectURL(this.url);
     mix.start();mix.media(video);
     this.media=video;
     video.hidden=false;
     video.src=this.url=URL.createObjectURL(file);
-    const display=this.display??=vfd();
-    const face=this.face('cd_remaining');
-    const m=this.edit(face);
-    this.textures.add(display.texture);
-    m.emissiveMap=display.texture;m.emissive.set(0xffffff);m.emissiveIntensity=1.9;
-    m.map=display.texture;m.needsUpdate=true;
     const sync=()=>{
-      display.display(remainingCD(video));
+      this.dvdTime(remainingCD(video));
       this.led(video.paused||video.ended?0:1);
       if(video.ended)video.hidden=true;
       this.refresh();
@@ -172,8 +198,9 @@ export class PropEffects{
       v.onplay=v.onpause=v.ontimeupdate=v.onloadedmetadata=v.onended=null;
       v.pause();v.hidden=true;v.removeAttribute('src');v.load();
       URL.revokeObjectURL(this.url);
-      this.url='';this.media=undefined;this.display=undefined;
+      this.url='';this.media=undefined;
     }
+    this.display=undefined;
     this.light?.removeFromParent();this.light=undefined;
     for(const [face,original] of this.materials){
       face.material.dispose();face.material=original;

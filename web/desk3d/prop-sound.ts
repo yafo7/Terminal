@@ -1,3 +1,6 @@
+import type { CaseSound } from './media-case.ts';
+import type { DriveCue } from './optical-drive.ts';
+import { BUTTON_MS, CONTACT, RELEASE } from './motor-controller.ts';
 import { mix } from './sound-mix.ts';
 import type { Cue } from './sound-cues.ts';
 
@@ -31,28 +34,66 @@ export function clockBeep(){
   for(let i=0;i<3;i++)effect('beep',.19,-.12,.17*i);
 }
 export function tray(open:boolean){
-  effect('switch',.17,.25);
-  effect('tray',.16,.26,.04,open?1:1.12);
-  effect('card',.21,.26,open ? .67 : .59,.85);
+  effect('switch',open ? .18 : .11,-.04,0,open?1.16:1.32);
+  effect('tray',.16,-.04,.022,open?1.03:1.08);
+  effect('switch',open ? .09 : .17,-.04,.766,open?1.14:.89);
 }
+export function driveSound(cue:DriveCue){
+  switch(cue){
+    case 'open':case 'close':tray(cue==='open');break;
+    case 'lift':
+      effect('switch',.1,-.04,0,1.62);
+      effect('air',.066,-.04,.1,1.1);
+      break;
+    case 'seat':
+      effect('stylus',.16,-.04,0,1.24);
+      effect('switch',.13,-.04,.012,1.54);
+      break;
+    case 'press':motorClick(true,.08);break;
+    case 'spin':mix.bed('dvd','motor',.074,'effects',.38,.08)?.pitch(1.83);break;
+    case 'stop':mix.stop('dvd',.31);break;
+  }
+}
+export const caseSound:CaseSound=(cue,cd)=>{
+  const side=cd?-.17:-.25;
+  switch(cue){
+    case 'pull':effect(cd?'slide':'sleeve',.14,side,0,cd?1.9:1.54);break;
+    case 'lid':if(cd){effect('switch',.14,side,0,1.42);effect('case',.085,side,0,2.15)}break;
+    case 'release':effect(cd?'switch':'sleeve',.15,side,0,cd?1.67:1.88);break;
+    case 'seat':effect(cd?'switch':'card',.14,side,0,cd?1.29:.94);break;
+    case 'air':effect('air',.085,-.07,0,1.02);break;
+    case 'lift':effect('stylus',.13,-.06,0,.94);break;
+    case 'land':effect('stylus',.18,-.06,0,.83);effect('card',.082,-.06,.008,.89);break;
+    case 'shut':if(cd)effect('switch',.16,side,0,1.16);break;
+    case 'file':
+      effect(cd?'slide':'sleeve',.12,side,0,2.04);
+      effect(cd?'switch':'card',.1,side,.59,cd?1.3:1.03);
+      break;
+  }
+};
 export function swap(seconds:number){
-  effect('stylus',.12,.21);
   effect('sleeve',.18,.3,seconds*.21,1.4/seconds*1.55);
   effect('card',.15,.21,seconds*.64,1.28);
-  effect('stylus',.18,.21,seconds*.93);
 }
 export function paint(){
   effect('brush',.27,-.42,0,1.55);
   effect('sleeve',.2,-.34,.38,1.7);
 }
-export function record(on:boolean,offset=0,needle=true){
-  if(needle)effect('stylus',.15,.18);
-  if(on){
-    mix.bed('disc','record',.59,'effects',.3,.24,offset);
-    mix.bed('motor','motor',.066,'effects',.4,.31);
-  }else{
-    mix.stop('disc',.16);mix.stop('motor',.32);
-  }
+export function motorClick(on:boolean,pan=-.075){
+  // The switch recording peaks 38 ms into the sample, before pitch adjustment.
+  const strike=(phase:number,level:number,pitch:number)=>
+    effect('switch',level,pan,(BUTTON_MS*phase-38/pitch)/1000,pitch);
+  strike(CONTACT,.32,on?1.08:.93);
+  strike(RELEASE,.095,1.46);
+}
+export function recordMotor(on:boolean){
+  if(on)mix.bed('motor','motor',.066,'effects',.4,.31);
+  else mix.stop('motor',.32);
+}
+export function recordContact(on:boolean,offset:number){
+  effect('stylus',.15,.18);
+  if(on)mix.bed('disc','record',.59,'effects',.3,.24,offset);
+  else mix.stop('disc',.12);
 }
 
 export function previewSound(code:number,open:boolean){
@@ -62,7 +103,8 @@ export function previewSound(code:number,open:boolean){
       if(open){effect('tune',.18);mix.bed('radio','static',.13,'effects',.25)}
       else mix.stop('radio');
       break;
-    case 3:case 81:case 82:case 26:case 90:effect('switch',.23,0,0,open?1:.85);break;
+    case 90:motorClick(open);break;
+    case 3:case 81:case 82:case 26:effect('switch',.23,0,0,open?1:.85);break;
     case 8:effect(open?'lift':'hang',.32,0,open?0:.68);break;
     case 9:clockBeep();break;
     case 10:case 13:case 98:typing(true);break;

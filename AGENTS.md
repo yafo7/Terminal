@@ -64,6 +64,7 @@
 
 - 仓库根目录为 `D:\workshop\developer_learn\TerminalOk`，远程为 `git@github.com:yafo7/Terminal.git`。
 - `web/` 用于 Web 效果与交互测试；npm 开发、测试、构建命令均在此目录执行。
+- 每轮获准的 Web 游戏修改完成后，在 `web/` 执行 `npm run acceptance:publish`，检查、测试、构建和资源验证通过后，无需另行申请，直接把本轮成果同步到本机验收环境 `http://127.0.0.1:5208/`，在回复中提供验收链接。在独立目录构建，验证完成后原子切换版本，失败时保留上次通过的版本。开发环境 `5207` 与验收环境分离，用户自行刷新验收页，禁止主动刷新用户的验收标签页。
 - `unity/` 为从 Unity_Hub 迁入的 Unity 工程；版本为 2022.3.62f3c1。
 - `docs/` 保存策划案及技术、美术和验证记录；`art/` 保存美术源文件及参考，原 `info/` 位于 `art/terminal/`。
 - Web 实验内容不自动成为 Unity 正式需求。两个工程共用根目录 Git 仓库，不创建嵌套仓库。

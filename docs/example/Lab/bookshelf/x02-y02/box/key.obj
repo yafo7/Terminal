@@ -1,4 +1,4 @@
 [道具] 黄铜钥匙（M-078，藏于 Lab 文件夹内）
 [用法]
-- 移动（mv）：mv key.obj ../bookshelf/x02-y02/ → 立刻传递至 Room/file-cabinet/cb2-2/
+- 移动（mv）：mv key.obj ../cb2-2/ → 立刻传递至 Room/fileroom/cb2-2/
 - 使用（run）：在 Room 拿到后执行 run key 打开 cb3-2 上锁柜

@@ -396,8 +396,9 @@ for i,((col,row),(dx,depth,k,radius)) in enumerate(lamp_bays.items()):
         for z,r in [(.15,.055),(.192,.076),(.246,.049)]:
             lathe('Keeper',(0,0,z),[(r-.002,0),(r,.002),(r-.002,.005)],brass,Lp)
         lathe('Crown',(0,0,.246),[(.057,0),(.059,.004),(.048,.007),(.035,.013),(.028,.024),(.014,.025),(.009,.03),(0,.031)],bronze,Lp)
-    back=(.253-depth)/k
-    L('Flex',[(0,.053,.015),(.013,.106,.018),(-.017,back-.028,.032),(-.032,back,.081)],.0035,gasket,Lp,True)
+    # The pleat loop also uses k. Read the actual instance scale.
+    back=(.256-depth)/Lp.scale.y
+    L('Flex',[(0,.051,.013),(.011,.089,.006),(.036,back-.037,.006),(.044,back,.019)],.0035,gasket,Lp,True)
 group('94 / Archive illumination')
 for i,(x,depth,z,k) in enumerate(lamps):
     point('Shade down',at(x,depth-.019,z+.127*k),1.18 if not i else .79,'ff9b3e',.043)

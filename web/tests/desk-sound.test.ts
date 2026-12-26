@@ -6,7 +6,8 @@ import { cues } from '../desk3d/sound-cues.ts';
 import { mix, SoundMix } from '../desk3d/sound-mix.ts';
 import { SceneSound, soundView, clockCue } from '../desk3d/scene-sound.ts';
 import { shots } from '../desk3d/shots.ts';
-import { previewSound, tunePreview } from '../desk3d/prop-sound.ts';
+import { caseSound, driveSound, previewSound, tunePreview } from '../desk3d/prop-sound.ts';
+import { BUTTON_MS, CONTACT, RELEASE } from '../desk3d/motor-controller.ts';
 import { LOCK_MS, TURN_MS } from '../desk3d/radio-tuning.ts';
 
 const asset=(name:string)=>readFileSync(new URL('../desk3d/public/audio/'+name,import.meta.url));
@@ -92,10 +93,79 @@ test('scene and standalone models use the same paper, switch and transport sound
   check(9,'clock','run');
   check(1,'computer','run');
   check(72,'cb2-2','change-directory');
-  check(83,'x02-y02','change-directory');
+  for(const open of [true,false]){
+    heard.length=0;
+    previewSound(83,open);
+    const isolated=heard.splice(0);
+    for(const target of ['x02-y02','cb2-2','box','folder1']){
+      scene.action({kind:'change-directory',target,scene:'Lab',cwd:'Lab:/bookshelf/x02-y02'});
+    }
+    assert.deepEqual(heard,[]);
+    scene.shelfDrawer(open);
+    assert.deepEqual(heard,isolated);
+  }
   heard.length=0;
   tunePreview(.72);
   assert.deepEqual(heard,['static','station']);
+});
+
+test('only confirmed motor presses sound the switch and a softer spring return',t=>{
+  const clicks:{level:number,delay:number,pitch:number}[]=[];
+  const [offset,duration]=cues.switch;
+  const wave=mono('foley').subarray(Math.round(offset*48000),Math.round((offset+duration)*48000));
+  const peak=wave.reduce((i,v,j)=>Math.abs(v)>Math.abs(wave[i])?j:i,0)/48;
+  const impact=(click:typeof clicks[number])=>click.delay*1000+peak/click.pitch;
+  t.mock.method(mix,'play',(name:string,options:typeof clicks[number])=>{
+    if(name==='switch')clicks.push(options);
+  });
+  const scene=new SceneSound();
+  const action={kind:'run',scene:'Lab',cwd:'Lab:/Workbench',target:'controller'} as const;
+  scene.action(action);
+  scene.action({...action,target:'player'});
+  assert.equal(clicks.length,0);
+  for(const on of [true,false]){
+    scene.action({...action,args:[on?'yes':'no']});
+    const pair=clicks.splice(0);
+    assert.equal(pair.length,2);
+    assert.ok(Math.abs(impact(pair[0])-BUTTON_MS*CONTACT)<2);
+    assert.ok(Math.abs(impact(pair[1])-BUTTON_MS*RELEASE)<2);
+    assert.ok(pair[0].level>pair[1].level);
+    previewSound(90,on);
+    assert.deepEqual(clicks.splice(0),pair);
+  }
+});
+
+test('the DVD servo, spindle lock, button and motor have separate cues',t=>{
+  const heard:string[]=[];
+  t.mock.method(mix,'play',(clip:string)=>{heard.push(clip)});
+  t.mock.method(mix,'stop',(slot:string)=>{heard.push('stop '+slot)});
+  driveSound('open');
+  assert.deepEqual(heard.splice(0),['switch','tray','switch']);
+  driveSound('seat');
+  assert.deepEqual(heard.splice(0),['stylus','switch']);
+  driveSound('lift');
+  assert.deepEqual(heard.splice(0),['switch','air']);
+  driveSound('close');
+  assert.deepEqual(heard.splice(0),['switch','tray','switch']);
+  driveSound('press');
+  assert.deepEqual(heard.splice(0),['switch','switch']);
+  driveSound('spin');
+  assert.ok(heard.includes('motor'));
+  driveSound('stop');assert.equal(heard.at(-1),'stop dvd');
+});
+
+test('rack cues distinguish a hard case from a paper sleeve and do not add a default page turn',t=>{
+  const heard:string[]=[];
+  t.mock.method(mix,'play',(clip:string)=>{heard.push(clip)});
+  for(const cd of [true,false]){
+    for(const cue of ['pull','lid','release','air','seat','shut','file'] as const)caseSound(cue,cd);
+    assert.deepEqual(heard.splice(0),cd
+      ?['slide','switch','case','switch','air','switch','switch','slide','switch']
+      :['sleeve','sleeve','air','card','sleeve','card']);
+  }
+  new SceneSound().action({kind:'move',target:'film.mp4',args:['cd-rack'],scene:'Lab',
+    cwd:'Lab:/Workbench',media:{device:'dvd',remove:true,index:1}});
+  assert.deepEqual(heard,[]);
 });
 
 test('outgoing Room calls only lift and dial, never trigger the opening guide',t=>{

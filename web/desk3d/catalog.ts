@@ -1,3 +1,4 @@
+import { assetRoot } from './asset-root.ts';
 export type Model={
   id:string;name:string;category:string;scenes:number[];tags:string;
   yaw:number;rise:number;triangles:number;bytes:number;
@@ -21,5 +22,5 @@ export function matches(item:Asset,query:string){
   });
 }
 export const fileSize=(n:number)=>n>=1048576?(n/1048576).toFixed(1)+' MB':Math.ceil(n/1024)+' KB';
-export const modelURL=(id:string,ext='glb')=>'./library/'+id+'.'+ext;
+export const modelURL=(id:string,ext='glb')=>assetRoot+'library/'+id+'.'+ext;
 export const two=(n:number)=>String(n).padStart(2,'0');

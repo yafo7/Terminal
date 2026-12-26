@@ -106,8 +106,8 @@ def lacquer(s,i):
         s.objects['Frosted window'].data.energy=28
     bpy.context.view_layer.update()
 
-def thumbnail(dest):
-    preview=bpy.data.images.load(str(dest/'main.webp'),check_existing=False)
+def thumbnail(dest,source=None):
+    preview=bpy.data.images.load(str(source or dest/'main.webp'),check_existing=False)
     w,h=preview.size
     preview.scale(576,round(576*h/w))
     preview.file_format='WEBP'
@@ -138,7 +138,7 @@ def view(i,depth):
     dest=public/'sets'/label
     dest.mkdir(parents=True,exist_ok=True)
     if '--thumbs' in args:
-        thumbnail(dest)
+        thumbnail(dest,src.with_name('14.png') if i==14 else None)
         return
     bpy.ops.wm.open_mainfile(filepath=str(src),load_ui=False)
     s=bpy.context.scene
@@ -172,7 +172,17 @@ def view(i,depth):
     if i==2:
         box=s.objects['Box assembly']
         config['box']={'scale':box.scale.x,'position':list(y_up @ box.location)}
-    if (i in (2,8) or room and '--test' in args) and '--sides' not in args:
+    if i==14:
+        # The GLB's pickup arm starts on the groove. Leave the bearing in
+        # the plate but light the movable assembly in real time in the viewer.
+        arm=next(o for o in s.objects if o.get('interaction')=='tonearm')
+        for o in arm.children_recursive:
+            o.hide_render=True
+        s.cycles.samples=40
+        s.cycles.adaptive_threshold=.014
+        s.render.filepath=str(dest/'main.webp')
+        bpy.ops.render.render(write_still=True)
+    elif (i in (2,8) or room and '--test' in args) and '--sides' not in args:
         s.cycles.samples=48 if i==1 else 32
         s.cycles.adaptive_threshold=.015
         if '--test' in args:
@@ -192,7 +202,8 @@ def view(i,depth):
         _=im.pixels[0]
         im.file_format='WEBP'
         im.save(filepath=str(dest/'main.webp'),quality=97)
-    thumbnail(dest)
+    # A still has no real-time arm. Keep the original full proof for the gallery.
+    thumbnail(dest,src.with_name('14.png') if i==14 else None)
     if i==1:
         # Keep the LED proof out of all three live lighting captures.
         s.objects['Radio LED'].hide_render=True

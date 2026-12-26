@@ -6,6 +6,8 @@ assert bpy.app.background and not bpy.data.filepath
 bpy.ops.wm.open_mainfile(filepath=str(here/'Lab.blend'),load_ui=False,use_scripts=False)
 s=bpy.context.scene
 assert s.get('lab')
+if '--' not in sys.argv or '15' in sys.argv[sys.argv.index('--')+1:]:
+    runpy.run_path(str(here/'close_shelves.py'))['apply'](s)
 runpy.run_path(str(here.parent/'00_公共_桌面建模'/'interaction_pivots.py'))['scene_cord'](s)
 lib=(here.parent/'00_公共_桌面建模'/'library.py').read_text(encoding='utf-8-sig')
 exec(lib[lib.index('def portable('):lib.index('def extract(')])

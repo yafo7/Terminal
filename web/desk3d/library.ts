@@ -1,4 +1,4 @@
-import { typing } from './prop-sound';
+import { assetRoot } from './asset-root.ts';
 import { root, setNumber, shotIndex, shots } from './shots';
 import { type Asset,type Model, compareSceneOrder,fileSize,matches,modelURL,two } from './catalog';
 import type { ModelView } from './model-view';
@@ -78,6 +78,7 @@ function makeCard(item:Asset){
   card.append(open,fav);return card;
 }
 function render(){
+  document.title=(sceneMode?'场景库':'模型库')+' · Terminal Seven';
   for(const key of ['models','scenes']){
     if((key==='scenes')===sceneMode)$(key).setAttribute('aria-current','page');
     else $(key).removeAttribute('aria-current');
@@ -161,7 +162,7 @@ function toggleTools(show:boolean){
   memo.oninput=e=>{
     if((e as InputEvent).isComposing)return;
     memo.value=Array.from(memo.value).slice(0,15).join('');
-    typing(false);
+    void import('./prop-sound').then(({typing})=>typing(false));
     preview.effects.note(memo.value);
   };
   tuning.hidden=!preview.isRadio;
@@ -174,7 +175,10 @@ function toggleTools(show:boolean){
     const selected=file.files?.[0];
     if(!selected||viewer?.preview!==preview)return;
     try{
-      if(preview.code===75)await preview.effects.video(selected,$<HTMLVideoElement>('movie'));
+      if(preview.code===75){
+        preview.reset();
+        await preview.effects.video(selected,$<HTMLVideoElement>('movie'));
+      }
       else await preview.picture(selected);
     }catch{
       if(viewer?.preview===preview)hint.textContent='文件无法读取';
@@ -247,7 +251,7 @@ async function show(m:Model){
 }
 function close(){
   if(!dialog.open)return;
-  history.replaceState(null,'',location.pathname+location.search);
+  history.replaceState(null,'','#models');
   route();
 }
 function route(){
@@ -283,7 +287,7 @@ window.addEventListener('keydown',e=>{
 });
 async function boot(){
   try{
-    const res=await fetch('./library/index.json',{cache:'no-cache'});
+    const res=await fetch(assetRoot+'library/index.json',{cache:'no-cache'});
     if(!res.ok)throw Error(String(res.status));
     models=await res.json();
     for(const model of models)

@@ -1,5 +1,8 @@
 import * as T from 'three';
+import { propSurface } from './prop-surface.ts';
 import { timecode } from './countdown.ts';
+import type { OpticalDrive } from './optical-drive.ts';
+import { motorPanel } from './motor-controller.ts';
 import { spinRadians } from './prop-motion.ts';
 
 export function remainingCD(audio:Pick<HTMLMediaElement,'duration'|'currentTime'|'ended'>){
@@ -108,6 +111,7 @@ export function audioRack(scene:T.Scene,camera:T.Camera,textures:Set<T.Texture>)
   const ray=new T.Raycaster();
   const rotor=new T.Group();
   const lamp=unlit(0x991708);
+  let pilot:T.MeshBasicMaterial|undefined;
   const remaining=vfd();
   textures.add(remaining.texture);
   scene.add(rotor);
@@ -130,14 +134,16 @@ export function audioRack(scene:T.Scene,camera:T.Camera,textures:Set<T.Texture>)
       // Keep the moving label and grooves out of the static lighting capture.
       material.emissive.copy(material.color).multiplyScalar(.21);
       material.emissiveIntensity=1;
-      const part=new T.Mesh(mesh.geometry,material);
+      const part=new T.Mesh(mesh.geometry,propSurface(material));
       part.applyMatrix4(mesh.matrixWorld);
       part.position.sub(rotor.position);
       rotor.add(part);
       return true;
     }
-    if(surface!=='cd_remaining'&&surface!=='motor_led')return false;
-    const face=new T.Mesh(mesh.geometry,surface==='cd_remaining'?unlit(0xffffff,remaining.texture):lamp);
+    const jewel=parent?.userData.library_id==='M-075'&&/^Pilot[ _]jewel/.test(mesh.name);
+    if(surface!=='cd_remaining'&&surface!=='motor_led'&&!jewel)return false;
+    if(jewel)pilot=unlit(0x8a3217);
+    const face=new T.Mesh(mesh.geometry,jewel?pilot:surface==='cd_remaining'?unlit(0xffffff,remaining.texture):lamp);
     face.applyMatrix4(mesh.matrixWorld);
     scene.add(face);
     return true;
@@ -146,18 +152,28 @@ export function audioRack(scene:T.Scene,camera:T.Camera,textures:Set<T.Texture>)
     ray.setFromCamera(new T.Vector2(2*x-1,1-2*y),camera);
     for(const [mesh,device] of targets)if(ray.intersectObject(mesh,false).length)return device;
   }
-  let previous=-1,previousActive=false;
-  function update(transport:ReturnType<typeof labAudio>,now:number,active=false){
-    const change=remaining.display(transport.seconds);
+  let panel:ReturnType<typeof motorPanel>|undefined;
+  function bindController(root:T.Object3D){
+    panel=motorPanel(root,lamp.color);
+  }
+  function pressMotor(on:boolean,now:number){
+    return panel?.press(on,now);
+  }
+  let previous=-1;
+  let lastPlaying=false;
+  function update(transport:ReturnType<typeof labAudio>,now:number,active=false,dvd?:OpticalDrive){
+    const external=!transport.audio.paused&&!transport.audio.ended;
+    const playing=external||!!dvd?.playing;
+    const digits=remaining.display(external?transport.seconds:dvd?.seconds??transport.seconds);
+    const change=digits||lastPlaying!==playing;
+    lastPlaying=playing;
+    if(change&&pilot)pilot.color.setHex(playing?0xff6622:0x8a3217).multiplyScalar(playing?3:1);
     const time=transport.motorTime(now);
-    if(previous===time&&active===previousActive)return change;
-    previousActive=active;
+    const pressing=panel?.update(now,transport.running,active);
+    if(previous===time)return !!pressing||change;
     previous=time;
     rotor.rotation.y=spinRadians(time,rpm)%(2*Math.PI);
-    lamp.color.setHex(transport.running?0x64ffa1:0x991708);
-    if(transport.running)lamp.color.multiplyScalar(2.7);
-    if(active)lamp.color.multiplyScalar(transport.running?1.6:5);
     return true;
   }
-  return {take,hit,update};
+  return {take,hit,update,bindController,pressMotor};
 }
