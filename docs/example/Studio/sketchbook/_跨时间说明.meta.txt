@@ -1,0 +1,4 @@
+[画册 / 白色文件夹 · cd sketchbook · 旧画线索库与跨时间存画容器]
+1. 既有旧画线索：本目录初始存放画家此前的旧画（.png，本身即线索），可用 cat <画名.png> 正常浮空查看（quit 退出，不触发切房询问），也可取出放到画架 easel 上展示对照。
+2. 跨时间存画：画家通过 run easel 绘出多幅梦境画后，将画作 .png 用 mv 放进本目录，作品即跨时间保留在 Room/file-cabinet/cb3-2/sketchbook/ 中。
+3. 切回调查员视角由画架 cat easel 统一触发（仅 cat easel 会询问 may u want back to room？y/n）。

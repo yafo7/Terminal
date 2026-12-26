@@ -1,0 +1,6 @@
+[上锁柜 · 画家的遗物]
+[初始状态] LOCKED（cd cb3-2 提示需要钥匙）
+[解锁方式] 从 cb2-2 取到 Lab 传来的 key.obj 后，输入 run key 打开本柜。
+[柜内物]
+1. sketchbook/（白色文件夹画册；与过去 Studio/sketchbook/ 跨时间单向同步，画家将画作 mv 放进画册后即跨时间保留于此，切回调查员由画室 cat easel + y/yes 触发）
+（注：已取消 M-004 录音机遗留设定；作者已将 diary.txt 挪至 cb3-1/，此处保持不覆盖作者目录调整。）

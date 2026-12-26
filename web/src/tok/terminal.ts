@@ -3,13 +3,14 @@
 import { store, MODULE_INFO, type ModuleId } from './state.ts';
 import { Sfx, wakeAudio } from './audio.ts';
 import { naviAvatarSvg, fyyAvatarSvg, type NaviMood } from './avatars.ts';
-import { runShellCommand, getPrompt, escHtml, matchModuleName } from './vfs.ts';
+import { runShellCommand, getPrompt, escHtml, matchModuleName, getEntries } from './vfs.ts';
 
 export interface TerminalCallbacks {
   onLaunchEyEball: () => void;
   onOpenDesktopApp: (app: 'internet' | 'intertime' | 'computer' | 'recycle') => void;
   onModuleInstalled: (mod: ModuleId) => void;
   onExitToDesktop?: () => void;
+  onShellCommand?: (line: string) => boolean;
 }
 
 type InputMode = 'idle' | 'busy' | 'choice' | 'shell' | 'inet_slash' | 'inet_pick';
@@ -30,6 +31,12 @@ export class TerminalController {
   private logEl: HTMLDivElement;
   private liveEl: HTMLDivElement;
   private choiceEl: HTMLDivElement;
+  private commandPanel: HTMLDivElement;
+  private commandEl: HTMLDivElement;
+  private replyEl: HTMLDivElement;
+  private descriptionPanel: HTMLDivElement;
+  private descriptionEl: HTMLDivElement;
+  private inputBar: HTMLDivElement;
   private promptRow: HTMLDivElement;
   private promptSpan: HTMLSpanElement;
   private typedBefore: HTMLSpanElement;
@@ -58,11 +65,24 @@ export class TerminalController {
   private ctrlCResolve: (() => void) | null = null;
   private isDesktopEmbedded = false;
   private interTimeGuided = false;
+  private promptOverride = '';
+  private sceneStateWritten = false;
 
   constructor(parent: HTMLElement, private cb: TerminalCallbacks) {
     this.root = document.createElement('div');
     this.root.className = 'tok-term';
     parent.appendChild(this.root);
+
+    this.commandPanel = document.createElement('div');
+    this.commandPanel.className = 'tok-term-command-panel';
+    this.commandPanel.innerHTML = `
+      <div class="tok-term-panel-label">CURRENT COMMAND</div>
+      <div class="tok-term-command"></div>
+      <div class="tok-term-reply"></div>
+    `;
+    this.commandEl = this.commandPanel.querySelector('.tok-term-command')!;
+    this.replyEl = this.commandPanel.querySelector('.tok-term-reply')!;
+    this.root.appendChild(this.commandPanel);
 
     this.scrollEl = document.createElement('div');
     this.scrollEl.className = 'tok-term-scroll';
@@ -80,10 +100,24 @@ export class TerminalController {
     this.choiceEl.className = 'tok-term-choices';
     this.scrollEl.appendChild(this.choiceEl);
 
+    this.descriptionPanel = document.createElement('div');
+    this.descriptionPanel.className = 'tok-term-description-panel';
+    this.descriptionPanel.innerHTML = `
+      <div class="tok-term-panel-label">DESCRIPTION</div>
+      <div class="tok-term-description"></div>
+    `;
+    this.descriptionEl = this.descriptionPanel.querySelector('.tok-term-description')!;
+    this.descriptionEl.textContent = '就绪。输入 help 查看可用指令。';
+    this.root.appendChild(this.descriptionPanel);
+
+    this.inputBar = document.createElement('div');
+    this.inputBar.className = 'tok-term-input-bar';
+    this.root.appendChild(this.inputBar);
+
     this.promptRow = document.createElement('div');
     this.promptRow.className = 'tok-term-prompt-row';
     this.promptRow.style.display = 'none';
-    this.scrollEl.appendChild(this.promptRow);
+    this.inputBar.appendChild(this.promptRow);
 
     this.promptSpan = document.createElement('span');
     this.promptSpan.className = 'tok-term-prompt';
@@ -296,6 +330,61 @@ export class TerminalController {
     this.scrollBottom();
   }
 
+  private setCommandPanel(line: string, reply = '') {
+    const prompt = this.promptOverride || getPrompt();
+    this.commandEl.innerHTML = `<span class="tok-term-panel-prompt">${escHtml(prompt)}</span> <span class="tok-term-panel-command">${escHtml(line || '—')}</span>`;
+    this.replyEl.textContent = reply;
+  }
+
+  private setDescription(text: string) {
+    this.descriptionEl.textContent = text || '（无附加说明）';
+  }
+
+  setPromptOverride(prompt?: string) {
+    this.promptOverride = prompt?.trim() ?? '';
+    if (this.mode === 'shell') {
+      this.promptSpan.textContent = this.promptOverride || getPrompt();
+      this.syncInputDisplay();
+    }
+  }
+
+  showSceneState(command: string, reply: string, description: string) {
+    this.sceneStateWritten = true;
+    this.setCommandPanel(command, reply);
+    this.setDescription(description);
+  }
+
+  private plainOutput(value: string): string {
+    return value
+      .replace(/<[^>]*>/g, '')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&amp;/g, '&')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'");
+  }
+
+  private recordShellOutcome(line: string, output: string, cmd = '') {
+    const clean = this.plainOutput(output);
+    if (cmd.toLowerCase() === 'cat') {
+      const failed = /(?:No such file|Permission denied|missing file|Is a directory|binary module)/i.test(clean);
+      this.replyEl.textContent = failed ? clean.split('\n')[0] : clean ? '[ok] 已读取文件' : '[ok] 文件为空';
+      this.setDescription(clean || '文件为空。');
+      return;
+    }
+    this.replyEl.textContent = clean.split('\n')[0] || '[ok]';
+    if (cmd.toLowerCase() === 'ls') {
+      const count = Object.keys(getEntries(store.loop.cwd)).length;
+      this.setDescription(`目录 ${store.loop.cwd} · ${count} 项`);
+      return;
+    }
+    if (cmd.toLowerCase() === 'cd') {
+      this.setDescription(`当前层级：${store.loop.cwd}`);
+      return;
+    }
+    this.setDescription(clean || '命令已执行。');
+  }
+
   private async playDots(text: string) {
     this.mode = 'busy';
     this.hurry = false;
@@ -425,7 +514,7 @@ export class TerminalController {
 
   private readShellCommand(): Promise<string> {
     this.mode = 'shell';
-    this.promptSpan.textContent = getPrompt();
+    this.promptSpan.textContent = this.promptOverride || getPrompt();
     this.promptSpan.className = 'tok-term-prompt';
     this.promptRow.style.display = 'flex';
     this.slashHintEl.style.display = 'none';
@@ -494,6 +583,7 @@ export class TerminalController {
 
   private submitLine(raw: string) {
     const line = raw.trim();
+    this.setCommandPanel(line, line ? '处理中…' : '等待输入');
     if (this.mode === 'shell') {
       this.appendHtml(`<div class="t-line"><span class="t-prompt">${escHtml(getPrompt())}</span> <span class="t-white">${escHtml(line)}</span></div>`);
       if (line && this.history[this.history.length - 1] !== line) this.history.push(line);
@@ -945,7 +1035,7 @@ export class TerminalController {
   enterFreeShell() {
     this.exitInterNetUI();
     this.mode = 'shell';
-    this.promptSpan.textContent = getPrompt();
+    this.promptSpan.textContent = this.promptOverride || getPrompt();
     this.promptSpan.className = 'tok-term-prompt';
     this.promptRow.style.display = 'flex';
     this.sink.value = '';
@@ -954,7 +1044,14 @@ export class TerminalController {
   }
 
   private async handleFreeShellCommand(line: string) {
-    if (!line) {
+    this.sceneStateWritten = false;
+    const handledByScene = !!line && !!this.cb.onShellCommand?.(line);
+    if (!line || handledByScene) {
+      if (!line) this.setDescription('等待输入。');
+      else if (!this.sceneStateWritten) {
+        this.setCommandPanel(line, '[ok] 场景交互已触发');
+        this.setDescription('场景中的对象正在响应当前指令。');
+      }
       this.enterFreeShell();
       return;
     }
@@ -963,11 +1060,15 @@ export class TerminalController {
 
     if (cmd === 'clear') {
       this.logEl.innerHTML = '';
+      this.setCommandPanel(line, '[ok] 已清屏');
+      this.setDescription('终端日志已清空。');
       this.enterFreeShell();
       return;
     }
 
     if (cmd === 'exit' && this.isDesktopEmbedded) {
+      this.setCommandPanel(line, '[ok] 返回桌面');
+      this.setDescription('已退出 Terminal 窗口。');
       this.cb.onExitToDesktop?.();
       this.enterFreeShell();
       return;
@@ -977,10 +1078,13 @@ export class TerminalController {
       const target = tokens[1] ? matchModuleName(tokens[1]) : null;
       if (!target) {
         this.appendHtml(`<div class="t-out t-err">usage: Install &lt;InterNet | EyEball | InterTime | NotE&gt;</div>`);
+        this.recordShellOutcome(line, 'usage: Install <InterNet | EyEball | InterTime | NotE>', 'install');
       } else if (store.hasModule(target)) {
         this.appendHtml(`<div class="t-out t-dim">${escHtml(target)}: already installed</div>`);
+        this.recordShellOutcome(line, `${target}: already installed`, 'install');
       } else {
         await this.runInstallAnimation(target);
+        this.recordShellOutcome(line, `[ok] ${target} installed`, 'install');
       }
       this.enterFreeShell();
       return;
@@ -989,8 +1093,10 @@ export class TerminalController {
     if (cmd === './internet' || cmd === 'internet') {
       if (!store.hasModule('InterNet')) {
         this.appendHtml(`<div class="t-out t-err">InterNet: not installed</div>`);
+        this.recordShellOutcome(line, 'InterNet: not installed', 'run');
       } else if (this.isDesktopEmbedded) {
         this.appendHtml(`<div class="t-out t-dim">launching InterNet ...</div>`);
+        this.recordShellOutcome(line, 'launching InterNet ...', 'run');
         this.cb.onOpenDesktopApp('internet');
       }
       this.enterFreeShell();
@@ -1000,8 +1106,10 @@ export class TerminalController {
     if (cmd === './eyeball' || cmd === 'eyeball') {
       if (!store.hasModule('EyEball')) {
         this.appendHtml(`<div class="t-out t-err">EyEball: not installed</div>`);
+        this.recordShellOutcome(line, 'EyEball: not installed', 'run');
       } else {
         this.appendHtml(`<div class="t-out t-sys">进入了视觉系统-Navi</div>`);
+        this.recordShellOutcome(line, '进入了视觉系统-Navi', 'run');
         this.cb.onLaunchEyEball();
       }
       this.enterFreeShell();
@@ -1011,8 +1119,10 @@ export class TerminalController {
     if (cmd === './intertime' || cmd === 'intertime') {
       if (!store.hasModule('InterTime')) {
         this.appendHtml(`<div class="t-out t-err">InterTime: not installed (run Install InterTime)</div>`);
+        this.recordShellOutcome(line, 'InterTime: not installed (run Install InterTime)', 'run');
       } else {
         this.appendHtml(`<div class="t-out t-dim">launching InterTime ...</div>`);
+        this.recordShellOutcome(line, 'launching InterTime ...', 'run');
         this.cb.onOpenDesktopApp('intertime');
       }
       this.enterFreeShell();
@@ -1021,6 +1131,7 @@ export class TerminalController {
 
     if (cmd === './note' || cmd === 'note') {
       this.appendHtml(`<div class="t-out t-dim">NotE 稳定区已停靠在桌面右下角手机中。</div>`);
+      this.recordShellOutcome(line, 'NotE 稳定区已停靠在桌面右下角手机中。', 'run');
       this.enterFreeShell();
       return;
     }
@@ -1034,6 +1145,7 @@ export class TerminalController {
 
     const out = runShellCommand(line);
     if (out.output) this.appendHtml(`<div class="t-out">${out.output}</div>`);
+    this.recordShellOutcome(line, out.output, out.cmd);
     this.enterFreeShell();
   }
 }

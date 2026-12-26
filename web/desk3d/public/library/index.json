@@ -1,0 +1,1351 @@
+[
+  {
+    "id": "M-001",
+    "name": "胡桃木电视机",
+    "category": "电脑外设",
+    "yaw": 26,
+    "rise": 14,
+    "tags": "CRT 显示器 终端 电脑",
+    "scenes": [
+      1
+    ],
+    "triangles": 22097,
+    "bytes": 8420832
+  },
+  {
+    "id": "M-002",
+    "name": "便携收音机",
+    "category": "影音通讯",
+    "yaw": -22,
+    "rise": 13,
+    "tags": "AM FM 调频",
+    "scenes": [
+      11
+    ],
+    "triangles": 21043,
+    "bytes": 1966096
+  },
+  {
+    "id": "M-003",
+    "name": "鹅颈台灯",
+    "category": "家具灯具",
+    "yaw": 15,
+    "rise": 10,
+    "tags": "",
+    "scenes": [
+      1
+    ],
+    "triangles": 12676,
+    "bytes": 303124
+  },
+  {
+    "id": "M-004",
+    "name": "磁带录音机",
+    "category": "影音通讯",
+    "yaw": -32,
+    "rise": 50,
+    "tags": "录音笔 录音室",
+    "scenes": [
+      8
+    ],
+    "triangles": 24010,
+    "bytes": 619300
+  },
+  {
+    "id": "M-005",
+    "name": "画室电脑",
+    "category": "电脑外设",
+    "yaw": -25,
+    "rise": 15,
+    "tags": "一体机 台式 CRT",
+    "scenes": [
+      11
+    ],
+    "triangles": 22748,
+    "bytes": 472044
+  },
+  {
+    "id": "M-006",
+    "name": "木制画架",
+    "category": "画室用品",
+    "yaw": 19,
+    "rise": 10,
+    "tags": "画布 海岸 v03",
+    "scenes": [
+      11
+    ],
+    "triangles": 25622,
+    "bytes": 4441528
+  },
+  {
+    "id": "M-007",
+    "name": "数字收发机",
+    "category": "影音通讯",
+    "yaw": 24,
+    "rise": 17,
+    "tags": "无线电台 收音机 频谱",
+    "scenes": [
+      7,
+      13
+    ],
+    "triangles": 27163,
+    "bytes": 2048064
+  },
+  {
+    "id": "M-008",
+    "name": "壁挂电话",
+    "category": "影音通讯",
+    "yaw": -26,
+    "rise": 12,
+    "tags": "对讲机",
+    "scenes": [
+      1,
+      13
+    ],
+    "triangles": 17380,
+    "bytes": 679584
+  },
+  {
+    "id": "M-009",
+    "name": "电子钟收音机",
+    "category": "影音通讯",
+    "yaw": -24,
+    "rise": 18,
+    "tags": "闹钟 电子钟",
+    "scenes": [
+      1
+    ],
+    "triangles": 6244,
+    "bytes": 358020
+  },
+  {
+    "id": "M-010",
+    "name": "磁带微型电脑",
+    "category": "电脑外设",
+    "yaw": 24,
+    "rise": 43,
+    "tags": "键盘 磁带机",
+    "scenes": [
+      1
+    ],
+    "triangles": 43536,
+    "bytes": 1847968
+  },
+  {
+    "id": "M-011",
+    "name": "实验室终端",
+    "category": "电脑外设",
+    "yaw": 25,
+    "rise": 17,
+    "tags": "显示器 电脑 CRT 手册",
+    "scenes": [
+      3
+    ],
+    "triangles": 16976,
+    "bytes": 2103284
+  },
+  {
+    "id": "M-012",
+    "name": "双软盘驱动器",
+    "category": "电脑外设",
+    "yaw": -28,
+    "rise": 17,
+    "tags": "软驱",
+    "scenes": [
+      3,
+      5,
+      6
+    ],
+    "triangles": 9575,
+    "bytes": 205156
+  },
+  {
+    "id": "M-013",
+    "name": "实验室键盘",
+    "category": "电脑外设",
+    "yaw": -25,
+    "rise": 38,
+    "tags": "",
+    "scenes": [
+      3,
+      5,
+      6,
+      7,
+      13,
+      14
+    ],
+    "triangles": 14813,
+    "bytes": 647672
+  },
+  {
+    "id": "M-014",
+    "name": "光学探球",
+    "category": "实验仪器",
+    "yaw": 27,
+    "rise": 14,
+    "tags": "发光球",
+    "scenes": [
+      5,
+      6
+    ],
+    "triangles": 24900,
+    "bytes": 551180
+  },
+  {
+    "id": "M-015",
+    "name": "密封实验舱",
+    "category": "实验仪器",
+    "yaw": -27,
+    "rise": 17,
+    "tags": "",
+    "scenes": [
+      4
+    ],
+    "triangles": 15699,
+    "bytes": 391576
+  },
+  {
+    "id": "M-016",
+    "name": "实验监视器",
+    "category": "实验仪器",
+    "yaw": 28,
+    "rise": 17,
+    "tags": "心脏 显示器",
+    "scenes": [
+      4
+    ],
+    "triangles": 10917,
+    "bytes": 2487208
+  },
+  {
+    "id": "M-017",
+    "name": "信号发生器",
+    "category": "实验仪器",
+    "yaw": -21,
+    "rise": 16,
+    "tags": "波形",
+    "scenes": [
+      4
+    ],
+    "triangles": 7358,
+    "bytes": 248012
+  },
+  {
+    "id": "M-018",
+    "name": "增益放大器",
+    "category": "实验仪器",
+    "yaw": 22,
+    "rise": 17,
+    "tags": "",
+    "scenes": [
+      4
+    ],
+    "triangles": 7361,
+    "bytes": 200524
+  },
+  {
+    "id": "M-019",
+    "name": "激光发生器",
+    "category": "实验仪器",
+    "yaw": 20,
+    "rise": 17,
+    "tags": "波长",
+    "scenes": [
+      4
+    ],
+    "triangles": 10035,
+    "bytes": 275720
+  },
+  {
+    "id": "M-020",
+    "name": "X 射线电源",
+    "category": "实验仪器",
+    "yaw": -25,
+    "rise": 17,
+    "tags": "",
+    "scenes": [
+      4
+    ],
+    "triangles": 6771,
+    "bytes": 198108
+  },
+  {
+    "id": "M-021",
+    "name": "同步控制器",
+    "category": "实验仪器",
+    "yaw": 24,
+    "rise": 17,
+    "tags": "",
+    "scenes": [
+      4
+    ],
+    "triangles": 4840,
+    "bytes": 139744
+  },
+  {
+    "id": "M-022",
+    "name": "电动钻头组件",
+    "category": "实验仪器",
+    "yaw": -25,
+    "rise": 24,
+    "tags": "",
+    "scenes": [
+      4
+    ],
+    "triangles": 6948,
+    "bytes": 156524
+  },
+  {
+    "id": "M-023",
+    "name": "记忆终端",
+    "category": "电脑外设",
+    "yaw": -25,
+    "rise": 17,
+    "tags": "电脑 CRT 显示器",
+    "scenes": [
+      5
+    ],
+    "triangles": 16976,
+    "bytes": 1979272
+  },
+  {
+    "id": "M-024",
+    "name": "符号终端",
+    "category": "电脑外设",
+    "yaw": 25,
+    "rise": 17,
+    "tags": "电脑 CRT 显示器 图书墙 索引",
+    "scenes": [
+      6,
+      12,
+      15
+    ],
+    "triangles": 16976,
+    "bytes": 1383808
+  },
+  {
+    "id": "M-025",
+    "name": "电台终端",
+    "category": "电脑外设",
+    "yaw": -24,
+    "rise": 17,
+    "tags": "电脑 CRT 显示器",
+    "scenes": [
+      7,
+      13,
+      14
+    ],
+    "triangles": 17640,
+    "bytes": 1715716
+  },
+  {
+    "id": "M-026",
+    "name": "桌面麦克风",
+    "category": "影音通讯",
+    "yaw": 28,
+    "rise": 14,
+    "tags": "话筒",
+    "scenes": [
+      7,
+      13,
+      14
+    ],
+    "triangles": 8660,
+    "bytes": 187172
+  },
+  {
+    "id": "M-027",
+    "name": "16 mm 放映机",
+    "category": "影音通讯",
+    "yaw": -30,
+    "rise": 11,
+    "tags": "投影仪",
+    "scenes": [
+      8
+    ],
+    "triangles": 6328,
+    "bytes": 136476
+  },
+  {
+    "id": "M-028",
+    "name": "VHS 录像带",
+    "category": "影音通讯",
+    "yaw": 70,
+    "rise": 56,
+    "tags": "",
+    "scenes": [
+      2
+    ],
+    "triangles": 6112,
+    "bytes": 121832
+  },
+  {
+    "id": "M-029",
+    "name": "录像带盒",
+    "category": "影音通讯",
+    "yaw": 22,
+    "rise": 46,
+    "tags": "",
+    "scenes": [
+      2
+    ],
+    "triangles": 22311,
+    "bytes": 4238388
+  },
+  {
+    "id": "M-030",
+    "name": "缩微胶片阅读器",
+    "category": "实验仪器",
+    "yaw": 25,
+    "rise": 17,
+    "tags": "",
+    "scenes": [
+      9
+    ],
+    "triangles": 12780,
+    "bytes": 1716400
+  },
+  {
+    "id": "M-031",
+    "name": "音频电源",
+    "category": "影音通讯",
+    "yaw": -22,
+    "rise": 17,
+    "tags": "",
+    "scenes": [
+      9
+    ],
+    "triangles": 11128,
+    "bytes": 301756
+  },
+  {
+    "id": "M-032",
+    "name": "蓝光终端",
+    "category": "电脑外设",
+    "yaw": -26,
+    "rise": 15,
+    "tags": "电视机 电脑 CRT 显示器",
+    "scenes": [
+      10
+    ],
+    "triangles": 22097,
+    "bytes": 5176608
+  },
+  {
+    "id": "M-033",
+    "name": "蓝光探球",
+    "category": "实验仪器",
+    "yaw": -28,
+    "rise": 17,
+    "tags": "发光球",
+    "scenes": [
+      10
+    ],
+    "triangles": 24900,
+    "bytes": 551232
+  },
+  {
+    "id": "M-034",
+    "name": "画室键盘",
+    "category": "电脑外设",
+    "yaw": 25,
+    "rise": 38,
+    "tags": "",
+    "scenes": [
+      11
+    ],
+    "triangles": 14813,
+    "bytes": 764748
+  },
+  {
+    "id": "M-035",
+    "name": "长臂台灯",
+    "category": "家具灯具",
+    "yaw": -23,
+    "rise": 17,
+    "tags": "",
+    "scenes": [
+      11
+    ],
+    "triangles": 7208,
+    "bytes": 164388
+  },
+  {
+    "id": "M-036",
+    "name": "画室写字桌",
+    "category": "家具灯具",
+    "yaw": 25,
+    "rise": 21,
+    "tags": "书桌",
+    "scenes": [
+      11
+    ],
+    "triangles": 7500,
+    "bytes": 3709236
+  },
+  {
+    "id": "M-037",
+    "name": "木质圆凳",
+    "category": "家具灯具",
+    "yaw": 24,
+    "rise": 24,
+    "tags": "椅子",
+    "scenes": [
+      11
+    ],
+    "triangles": 3104,
+    "bytes": 3583400
+  },
+  {
+    "id": "M-038",
+    "name": "画笔与笔洗",
+    "category": "画室用品",
+    "yaw": -24,
+    "rise": 19,
+    "tags": "笔筒",
+    "scenes": [
+      11
+    ],
+    "triangles": 8996,
+    "bytes": 2404272
+  },
+  {
+    "id": "M-039",
+    "name": "油画颜料",
+    "category": "画室用品",
+    "yaw": 23,
+    "rise": 41,
+    "tags": "颜料管",
+    "scenes": [
+      11
+    ],
+    "triangles": 3232,
+    "bytes": 76512
+  },
+  {
+    "id": "M-040",
+    "name": "备用画框",
+    "category": "画室用品",
+    "yaw": -28,
+    "rise": 17,
+    "tags": "",
+    "scenes": [
+      11
+    ],
+    "triangles": 940,
+    "bytes": 2216976
+  },
+  {
+    "id": "M-041",
+    "name": "素描纸与铅笔",
+    "category": "画室用品",
+    "yaw": 22,
+    "rise": 44,
+    "tags": "",
+    "scenes": [
+      11
+    ],
+    "triangles": 580,
+    "bytes": 15172
+  },
+  {
+    "id": "M-042",
+    "name": "软垫扶手椅",
+    "category": "家具灯具",
+    "yaw": 34,
+    "rise": 18,
+    "tags": "",
+    "scenes": [
+      8
+    ],
+    "triangles": 3792,
+    "bytes": 78312
+  },
+  {
+    "id": "M-043",
+    "name": "金属档案柜",
+    "category": "家具灯具",
+    "yaw": -27,
+    "rise": 13,
+    "tags": "",
+    "scenes": [
+      8
+    ],
+    "triangles": 3248,
+    "bytes": 66924
+  },
+  {
+    "id": "M-044",
+    "name": "录音室桌台",
+    "category": "家具灯具",
+    "yaw": 26,
+    "rise": 25,
+    "tags": "",
+    "scenes": [
+      8
+    ],
+    "triangles": 564,
+    "bytes": 1330820
+  },
+  {
+    "id": "M-045",
+    "name": "实验室工作台面",
+    "category": "家具灯具",
+    "yaw": -26,
+    "rise": 31,
+    "tags": "",
+    "scenes": [
+      3,
+      4,
+      5,
+      6,
+      7,
+      9,
+      13,
+      14
+    ],
+    "triangles": 376,
+    "bytes": 8896
+  },
+  {
+    "id": "M-046",
+    "name": "木质桌面",
+    "category": "家具灯具",
+    "yaw": 22,
+    "rise": 27,
+    "tags": "",
+    "scenes": [
+      1
+    ],
+    "triangles": 964,
+    "bytes": 3527084
+  },
+  {
+    "id": "M-047",
+    "name": "陶瓷茶杯",
+    "category": "日常道具",
+    "yaw": 25,
+    "rise": 27,
+    "tags": "马克杯",
+    "scenes": [
+      1
+    ],
+    "triangles": 6160,
+    "bytes": 140152
+  },
+  {
+    "id": "M-048",
+    "name": "实验室水杯",
+    "category": "日常道具",
+    "yaw": -18,
+    "rise": 26,
+    "tags": "马克杯",
+    "scenes": [
+      3,
+      5,
+      6
+    ],
+    "triangles": 4144,
+    "bytes": 102448
+  },
+  {
+    "id": "M-049",
+    "name": "横版相框",
+    "category": "日常道具",
+    "yaw": 23,
+    "rise": 12,
+    "tags": "照片",
+    "scenes": [
+      1
+    ],
+    "triangles": 754,
+    "bytes": 1980088
+  },
+  {
+    "id": "M-050",
+    "name": "竖版相框",
+    "category": "日常道具",
+    "yaw": -22,
+    "rise": 13,
+    "tags": "照片",
+    "scenes": [
+      1
+    ],
+    "triangles": 754,
+    "bytes": 1633892
+  },
+  {
+    "id": "M-051",
+    "name": "画室落地窗",
+    "category": "家具灯具",
+    "yaw": 19,
+    "rise": 8,
+    "tags": "",
+    "scenes": [
+      11
+    ],
+    "triangles": 6224,
+    "bytes": 120092
+  },
+  {
+    "id": "M-052",
+    "name": "靛蓝窗帘",
+    "category": "家具灯具",
+    "yaw": -20,
+    "rise": 9,
+    "tags": "",
+    "scenes": [
+      11
+    ],
+    "triangles": 8820,
+    "bytes": 163724
+  },
+  {
+    "id": "M-053",
+    "name": "百叶窗",
+    "category": "家具灯具",
+    "yaw": 26,
+    "rise": 24,
+    "tags": "",
+    "scenes": [
+      3,
+      4,
+      5,
+      6,
+      14
+    ],
+    "triangles": 6580,
+    "bytes": 121808
+  },
+  {
+    "id": "M-054",
+    "name": "灯塔",
+    "category": "家具灯具",
+    "yaw": 21,
+    "rise": 12,
+    "tags": "",
+    "scenes": [
+      11
+    ],
+    "triangles": 2576,
+    "bytes": 61148
+  },
+  {
+    "id": "M-055",
+    "name": "Sakura 名片",
+    "category": "日常道具",
+    "yaw": -22,
+    "rise": 15,
+    "tags": "",
+    "scenes": [],
+    "triangles": 5140,
+    "bytes": 413148
+  },
+  {
+    "id": "M-056",
+    "name": "Mako 玉坠",
+    "category": "日常道具",
+    "yaw": 20,
+    "rise": 12,
+    "tags": "",
+    "scenes": [],
+    "triangles": 18108,
+    "bytes": 587364
+  },
+  {
+    "id": "M-057",
+    "name": "Gfish 警徽",
+    "category": "日常道具",
+    "yaw": -21,
+    "rise": 16,
+    "tags": "",
+    "scenes": [],
+    "triangles": 13468,
+    "bytes": 310792
+  },
+  {
+    "id": "M-058",
+    "name": "画作",
+    "category": "画室用品",
+    "yaw": 20,
+    "rise": 12,
+    "tags": "",
+    "scenes": [],
+    "triangles": 2910,
+    "bytes": 2709640
+  },
+  {
+    "id": "M-059",
+    "name": "封蜡信",
+    "category": "日常道具",
+    "yaw": 18,
+    "rise": 13,
+    "tags": "",
+    "scenes": [],
+    "triangles": 7260,
+    "bytes": 939712
+  },
+  {
+    "id": "M-060",
+    "name": "高塔旧硬盘",
+    "category": "电脑外设",
+    "yaw": -27,
+    "rise": 18,
+    "tags": "",
+    "scenes": [],
+    "triangles": 22906,
+    "bytes": 1120720
+  },
+  {
+    "id": "M-061",
+    "name": "清晨名片",
+    "category": "日常道具",
+    "yaw": 23,
+    "rise": 12,
+    "tags": "",
+    "scenes": [],
+    "triangles": 14250,
+    "bytes": 718608
+  },
+  {
+    "id": "M-062",
+    "name": "赠画",
+    "category": "画室用品",
+    "yaw": -18,
+    "rise": 15,
+    "tags": "",
+    "scenes": [],
+    "triangles": 3170,
+    "bytes": 1060796
+  },
+  {
+    "id": "M-063",
+    "name": "海岸画布",
+    "category": "画室用品",
+    "yaw": -12,
+    "rise": 9,
+    "tags": "画作 海岸 v03",
+    "scenes": [
+      11
+    ],
+    "triangles": 190,
+    "bytes": 1499692
+  },
+  {
+    "id": "M-064",
+    "name": "电台照片 01",
+    "category": "日常道具",
+    "yaw": -18,
+    "rise": 9,
+    "tags": "相片",
+    "scenes": [
+      7,
+      13
+    ],
+    "triangles": 876,
+    "bytes": 1332716
+  },
+  {
+    "id": "M-065",
+    "name": "电台照片 02",
+    "category": "日常道具",
+    "yaw": 18,
+    "rise": 9,
+    "tags": "相片",
+    "scenes": [
+      7,
+      13
+    ],
+    "triangles": 876,
+    "bytes": 1332716
+  },
+  {
+    "id": "M-066",
+    "name": "电台时刻表",
+    "category": "日常道具",
+    "yaw": 12,
+    "rise": 7,
+    "tags": "纸张",
+    "scenes": [
+      7,
+      13
+    ],
+    "triangles": 288,
+    "bytes": 1316720
+  },
+  {
+    "id": "M-067",
+    "name": "显示器便签",
+    "category": "日常道具",
+    "yaw": -12,
+    "rise": 8,
+    "tags": "便利贴",
+    "scenes": [
+      7,
+      13,
+      14
+    ],
+    "triangles": 8152,
+    "bytes": 1685288
+  },
+  {
+    "id": "M-068",
+    "name": "录音室挂画",
+    "category": "日常道具",
+    "yaw": 22,
+    "rise": 9,
+    "tags": "相框",
+    "scenes": [
+      8
+    ],
+    "triangles": 564,
+    "bytes": 3514436
+  },
+  {
+    "id": "M-069",
+    "name": "档案室照片",
+    "category": "日常道具",
+    "yaw": -18,
+    "rise": 8,
+    "tags": "相片",
+    "scenes": [
+      9
+    ],
+    "triangles": 476,
+    "bytes": 1357080
+  },
+  {
+    "id": "M-070",
+    "name": "电台磨砂窗",
+    "category": "家具灯具",
+    "yaw": 24,
+    "rise": 12,
+    "tags": "",
+    "scenes": [
+      7,
+      13,
+      14
+    ],
+    "triangles": 4928,
+    "bytes": 105328
+  },
+  {
+    "id": "M-071",
+    "name": "Sakura 花体名片",
+    "category": "日常道具",
+    "yaw": 4,
+    "rise": 71,
+    "tags": "11098 Selected Repetitive 纸张",
+    "scenes": [
+      1
+    ],
+    "triangles": 7184,
+    "bytes": 262612
+  },
+  {
+    "id": "M-072",
+    "name": "调查员金属档案柜",
+    "category": "家具灯具",
+    "yaw": -25,
+    "rise": 13,
+    "tags": "抽屉 文件柜",
+    "scenes": [
+      12
+    ],
+    "triangles": 29312,
+    "bytes": 775324
+  },
+  {
+    "id": "M-073",
+    "name": "木质高脚凳",
+    "category": "家具灯具",
+    "yaw": 9,
+    "rise": 16,
+    "tags": "椅子 圆凳",
+    "scenes": [
+      12
+    ],
+    "triangles": 1952,
+    "bytes": 3552928
+  },
+  {
+    "id": "M-074",
+    "name": "发光拓图板",
+    "category": "实验仪器",
+    "yaw": 15,
+    "rise": 11,
+    "tags": "研究员 Lab 透写 等高线",
+    "scenes": [
+      14
+    ],
+    "triangles": 29086,
+    "bytes": 2397176
+  },
+  {
+    "id": "M-075",
+    "name": "CD 光盘机",
+    "category": "影音通讯",
+    "yaw": -19,
+    "rise": 13,
+    "tags": "研究员 Lab DVD 播放器 光驱 剩余时间",
+    "scenes": [
+      14
+    ],
+    "triangles": 23878,
+    "bytes": 816516
+  },
+  {
+    "id": "M-076",
+    "name": "单层档案柜",
+    "category": "家具灯具",
+    "yaw": 19,
+    "rise": 12,
+    "tags": "研究员 Lab 文件交流 旧版",
+    "scenes": [],
+    "triangles": 13484,
+    "bytes": 271956
+  },
+  {
+    "id": "M-077",
+    "name": "叠放的文件夹",
+    "category": "日常道具",
+    "yaw": 24,
+    "rise": 40,
+    "tags": "研究员 Lab 纸张 旧版",
+    "scenes": [],
+    "triangles": 6112,
+    "bytes": 130288
+  },
+  {
+    "id": "M-078",
+    "name": "黄铜档案柜钥匙",
+    "category": "日常道具",
+    "yaw": -23,
+    "rise": 70,
+    "tags": "研究员 Lab key 蓝色档案盒 X02 Y02",
+    "scenes": [
+      15
+    ],
+    "triangles": 21212,
+    "bytes": 509940
+  },
+  {
+    "id": "M-079",
+    "name": "整墙书架",
+    "category": "家具灯具",
+    "yaw": 5,
+    "rise": 6,
+    "tags": "研究员 Lab 书墙 图书",
+    "scenes": [
+      15
+    ],
+    "triangles": 185328,
+    "bytes": 19220576
+  },
+  {
+    "id": "M-080",
+    "name": "图书检索终端",
+    "category": "电脑外设",
+    "yaw": 20,
+    "rise": 12,
+    "tags": "研究员 Lab 索引 电脑 CRT 旧版",
+    "scenes": [],
+    "triangles": 11622,
+    "bytes": 1662020
+  },
+  {
+    "id": "M-081",
+    "name": "褶罩台灯",
+    "category": "家具灯具",
+    "yaw": -14,
+    "rise": 10,
+    "tags": "研究员 Lab 书墙 灯",
+    "scenes": [
+      15
+    ],
+    "triangles": 7440,
+    "bytes": 204160
+  },
+  {
+    "id": "M-082",
+    "name": "铜座玻璃灯",
+    "category": "家具灯具",
+    "yaw": 16,
+    "rise": 10,
+    "tags": "研究员 Lab 书墙 灯",
+    "scenes": [
+      15
+    ],
+    "triangles": 15120,
+    "bytes": 326996
+  },
+  {
+    "id": "M-083",
+    "name": "单层金属档案抽屉",
+    "category": "家具灯具",
+    "yaw": 22,
+    "rise": 14,
+    "tags": "研究员 Lab 图书墙 档案柜 抽屉 X02 Y02",
+    "scenes": [
+      15
+    ],
+    "triangles": 10276,
+    "bytes": 215128
+  },
+  {
+    "id": "M-084",
+    "name": "黑色金属书立",
+    "category": "日常道具",
+    "yaw": 31,
+    "rise": 17,
+    "tags": "研究员 Lab 钢板 书挡",
+    "scenes": [],
+    "triangles": 2152,
+    "bytes": 47172
+  },
+  {
+    "id": "M-085",
+    "name": "蓝色档案盒",
+    "category": "日常道具",
+    "yaw": -25,
+    "rise": 21,
+    "tags": "研究员 Lab 档案夹 蓝色 无标签 钥匙 X02 Y02",
+    "scenes": [
+      15
+    ],
+    "triangles": 29964,
+    "bytes": 710924
+  },
+  {
+    "id": "M-086",
+    "name": "牛皮纸文件夹",
+    "category": "日常道具",
+    "yaw": 23,
+    "rise": 19,
+    "tags": "研究员 Lab 棕色纸壳 文件 X02 Y02",
+    "scenes": [
+      15
+    ],
+    "triangles": 11292,
+    "bytes": 221072
+  },
+  {
+    "id": "M-087",
+    "name": "档案录像带盒",
+    "category": "影音通讯",
+    "yaw": 25,
+    "rise": 19,
+    "tags": "研究员 Lab VHS 录像带盒 硬壳 书立",
+    "scenes": [],
+    "triangles": 11757,
+    "bytes": 226956
+  },
+  {
+    "id": "M-088",
+    "name": "黑色唱机架",
+    "category": "家具灯具",
+    "yaw": 30,
+    "rise": 14,
+    "tags": "研究员 Lab 音响 黑胶 竖格",
+    "scenes": [
+      14
+    ],
+    "triangles": 10072,
+    "bytes": 219500
+  },
+  {
+    "id": "M-089",
+    "name": "黑胶唱片机",
+    "category": "影音通讯",
+    "yaw": -22,
+    "rise": 29,
+    "tags": "研究员 Lab 黑胶 唱盘 唱臂",
+    "scenes": [
+      14
+    ],
+    "triangles": 16636,
+    "bytes": 457656
+  },
+  {
+    "id": "M-090",
+    "name": "银色唱盘控制器",
+    "category": "影音通讯",
+    "yaw": 18,
+    "rise": 12,
+    "tags": "研究员 Lab 唱机 电机 拉丝银 按键",
+    "scenes": [
+      14
+    ],
+    "triangles": 15444,
+    "bytes": 327704
+  },
+  {
+    "id": "M-091",
+    "name": "黑胶唱片与 CD 盒",
+    "category": "影音通讯",
+    "yaw": 23,
+    "rise": 15,
+    "tags": "研究员 Lab 光盘 唱片套",
+    "scenes": [
+      14
+    ],
+    "triangles": 10508,
+    "bytes": 255192
+  },
+  {
+    "id": "M-092",
+    "name": "深色橡木三脚画架",
+    "category": "画室用品",
+    "yaw": 15,
+    "rise": 8,
+    "tags": "画室 画布 竖幅 木画板 纸胶带",
+    "scenes": [
+      16
+    ],
+    "triangles": 32074,
+    "bytes": 5049112
+  },
+  {
+    "id": "M-093",
+    "name": "画室木凳",
+    "category": "家具灯具",
+    "yaw": 24,
+    "rise": 24,
+    "tags": "",
+    "scenes": [
+      16
+    ],
+    "triangles": 10484,
+    "bytes": 3727316
+  },
+  {
+    "id": "M-094",
+    "name": "画笔与陶罐",
+    "category": "画室用品",
+    "yaw": -13,
+    "rise": 16,
+    "tags": "",
+    "scenes": [
+      16
+    ],
+    "triangles": 6580,
+    "bytes": 2356564
+  },
+  {
+    "id": "M-095",
+    "name": "画室长桌",
+    "category": "家具灯具",
+    "yaw": 24,
+    "rise": 20,
+    "tags": "",
+    "scenes": [
+      16
+    ],
+    "triangles": 3008,
+    "bytes": 2298288
+  },
+  {
+    "id": "M-096",
+    "name": "蜡纸松紧绳画册",
+    "category": "画室用品",
+    "yaw": 13,
+    "rise": 13,
+    "tags": "画夹 牛皮纸 sketchbook",
+    "scenes": [
+      16
+    ],
+    "triangles": 15212,
+    "bytes": 5369596
+  },
+  {
+    "id": "M-097",
+    "name": "画室卧式电脑",
+    "category": "电脑外设",
+    "yaw": 22,
+    "rise": 11,
+    "tags": "厚壳显示器 清晰终端",
+    "scenes": [
+      16
+    ],
+    "triangles": 30698,
+    "bytes": 819732
+  },
+  {
+    "id": "M-098",
+    "name": "画室浅色键盘",
+    "category": "电脑外设",
+    "yaw": 23,
+    "rise": 37,
+    "tags": "",
+    "scenes": [
+      16
+    ],
+    "triangles": 14813,
+    "bytes": 757388
+  },
+  {
+    "id": "M-099",
+    "name": "双键鼠标",
+    "category": "电脑外设",
+    "yaw": -21,
+    "rise": 28,
+    "tags": "",
+    "scenes": [
+      16
+    ],
+    "triangles": 988,
+    "bytes": 28096
+  },
+  {
+    "id": "M-100",
+    "name": "画室落地窗",
+    "category": "家具灯具",
+    "yaw": 15,
+    "rise": 9,
+    "tags": "",
+    "scenes": [
+      16
+    ],
+    "triangles": 3008,
+    "bytes": 56556
+  },
+  {
+    "id": "M-101",
+    "name": "画室小收音机",
+    "category": "影音通讯",
+    "yaw": 21,
+    "rise": 9,
+    "tags": "调频",
+    "scenes": [
+      16
+    ],
+    "triangles": 16257,
+    "bytes": 480320
+  },
+  {
+    "id": "M-102",
+    "name": "皮面日记本",
+    "category": "日常道具",
+    "yaw": 12,
+    "rise": 63,
+    "tags": "笔记本 黄铜 皮绳 蜡封 夹页",
+    "scenes": [
+      16
+    ],
+    "triangles": 26060,
+    "bytes": 6111012
+  },
+  {
+    "id": "M-103",
+    "name": "画室双层窗帘",
+    "category": "家具灯具",
+    "yaw": 12,
+    "rise": 7,
+    "tags": "",
+    "scenes": [
+      16
+    ],
+    "triangles": 17632,
+    "bytes": 1224896
+  }
+]

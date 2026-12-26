@@ -1,0 +1,9 @@
+Lab:/Workbench/player/player　·　M-089 唱片机
+
+操作　mv 文件.mp3 player → run controller → y
+
+表现　触发换盘，确认后播放内置唱片音轨并带动唱盘。
+
+现状　这是 ls 固定显示的无后缀条目。单独 run player 只有通用反馈。槽位占用后仍显示 player。
+
+修改意见

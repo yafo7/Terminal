@@ -1,0 +1,11 @@
+M-050 竖版相框 · 独照　·　Room:/photo2.txt
+
+操作　cat photo2 或 cat photo2.txt → quit
+
+表现　照片从相框抽出，轻微上扬、转正并靠近镜头，退出时逆向回位。
+
+终端　so cute！Just save the world for her
+
+现状　移动中可直接 quit。不参与教学。
+
+修改意见

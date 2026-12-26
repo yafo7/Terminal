@@ -1,0 +1,4 @@
+唱片播放机；run controller；屏幕显示：do u want to play it？
+输入y/yes则开始播放，输入n/no则不播放；再次run controller显示：do u want to stop it；同理；
+
+【这是控制player的机器，player只负责放唱片 和转动，而controller是他的控制器和功放】

@@ -1,5 +1,6 @@
 // Virtual filesystem & Linux command engine for Terminal tutorial (@Navi c:\User\...).
 import { store, MODULE_INFO, DISK_TOTAL_MB, type ModuleId } from './state.ts';
+import { WORLD_DIRS, WORLD_TREE } from './world-vfs.ts';
 
 export interface VfsEntry {
   kind: 'dir' | 'file' | 'exec';
@@ -48,7 +49,10 @@ export function escHtml(s: string): string {
 }
 
 export function getEntries(dir: string): Record<string, VfsEntry> {
-  const base = BASE_TREE[dir] ? { ...BASE_TREE[dir] } : {};
+  const base = {
+    ...(BASE_TREE[dir] ?? {}),
+    ...(WORLD_TREE[dir] ?? {}),
+  };
   if (dir === 'c:\\User\\Home\\WorkSpace') {
     for (const mod of store.loop.installed) {
       base[mod] = { kind: 'exec', sizeKB: MODULE_INFO[mod].sizeMB * 1024 };
@@ -60,6 +64,7 @@ export function getEntries(dir: string): Record<string, VfsEntry> {
 export function normalizeDirName(seg: string): string {
   if (seg.toLowerCase() === 'workplace' || seg.toLowerCase() === 'workspace') return 'WorkSpace';
   if (seg.toLowerCase() === 'home') return 'Home';
+  if (['world', 'world_texts', 'world-texts', 'archive', 'archives'].includes(seg.toLowerCase())) return 'World';
   return seg;
 }
 
@@ -87,7 +92,7 @@ export function resolveDir(cwd: string, target: string): string | null {
     }
   }
   const path = stack.join('\\');
-  return path in BASE_TREE ? path : null;
+  return path in BASE_TREE || WORLD_DIRS.has(path) ? path : null;
 }
 
 export function findFileInDir(dir: string, rawName: string): { name: string; entry: VfsEntry } | null {
@@ -203,7 +208,9 @@ export function runShellCommand(rawLine: string): ShellOutcome {
   if (cmd === 'find') {
     const query = args[0]?.toLowerCase() ?? '';
     const lines: string[] = [];
-    for (const [dir, entries] of Object.entries(BASE_TREE)) {
+    const dirs = new Set([...Object.keys(BASE_TREE), ...Object.keys(WORLD_TREE)]);
+    for (const dir of dirs) {
+      const entries = getEntries(dir);
       if (!query || dir.toLowerCase().includes(query)) lines.push(dir);
       for (const name of Object.keys(entries)) {
         const full = `${dir}\\${name}`;

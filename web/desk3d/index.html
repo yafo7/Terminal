@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Terminal Seven · 场景预览</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<main id="stage" aria-label="三维场景">
+  <canvas aria-label="拖动查看，滚轮变焦，双击复位"></canvas>
+  <img id="still" hidden alt="">
+</main>
+<progress aria-label="正在加载场景"></progress>
+<output id="status" role="status"></output>
+<div id="curtain" hidden></div>
+<nav aria-label="场景切换">
+  <button id="turn" hidden></button>
+  <div id="picker">
+    <button id="prev" title="上一场景（←）" aria-label="上一场景">
+      <svg viewBox="0 0 24 24"><path d="m14.5 5-7 7 7 7"/></svg>
+    </button>
+    <button id="index" title="全部场景（G）" aria-controls="gallery" aria-expanded="false">
+      <span class="counter"><b id="number"></b><span>/</span><span id="total"></span></span>
+      <span id="title"></span>
+      <svg viewBox="0 0 24 24" class="grid"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>
+    </button>
+    <button id="next" title="下一场景（→）" aria-label="下一场景">
+      <svg viewBox="0 0 24 24"><path d="m9.5 5 7 7-7 7"/></svg>
+    </button>
+  </div>
+  <div class="tools">
+    <button id="sound" title="声音设置" aria-label="声音设置" popovertarget="sound-panel">
+      <svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z"/><path class="waves" d="M16 9q3 3 0 6m3-9q6 6 0 12"/><path class="cross" d="m16 10 5 5m0-5-5 5"/></svg>
+    </button>
+    <button id="clock" hidden title="控制倒计时" aria-label="控制倒计时" popovertarget="clock-panel">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M10 2h4m-2 0v3m6 2 2-2m-8 4v5l3 1"/></svg>
+    </button>
+    <button id="card" hidden title="编辑名片字面" aria-label="编辑名片字面">
+      <svg viewBox="0 0 24 24"><rect x="1" y="4" width="22" height="16" rx="2"/><path d="M8 10V8h8v2m-4-2v8m-2 0h4"/></svg>
+    </button>
+    <a class="library-link" href="./library.html" title="模型素材库" aria-label="模型素材库">
+      <svg viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7ZM3 7l9 5 9-5m-9 5v10"/></svg>
+    </a>
+    <input id="picture" type="file" hidden accept="image/png,image/jpeg,image/webp">
+    <button id="replace" hidden title="更换画作" aria-label="更换画作">
+      <svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><circle cx="15.5" cy="9" r="1.6"/><path d="m2 17 6-6 6 6 4-4 4 4"/></svg>
+    </button>
+    <button id="keyboard" hidden title="输入命令（Esc 退出输入）" aria-label="输入命令">
+      <svg viewBox="0 0 24 24"><rect x="1" y="5" width="22" height="14" rx="2"/><path d="M5 9h.4m3.1 0h.4m3.1 0h.4m3.1 0h.4m3.1 0h.4M5 12h.4m3.1 0h.4m3.1 0h.4m3.1 0h.4m3.1 0h.4M8 15.5h8"/></svg>
+    </button>
+    <button id="reset" title="复位视角（R）" aria-label="复位视角">
+      <svg viewBox="0 0 24 24"><path d="M3 10a9 9 0 1 1 2 8M3 4v6h6"/></svg>
+    </button>
+    <button id="full" title="切换全屏（F）" aria-label="切换全屏">
+      <svg viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg>
+    </button>
+  </div>
+</nav>
+<section id="sound-panel" popover aria-label="混音">
+  <footer><button id="mute" type="button">静音</button><button id="listen" type="button">试听来电</button><button id="broadcast" type="button">试听播音</button></footer>
+</section>
+<form id="clock-panel" popover aria-label="电子钟倒计时">
+  <input id="timecode" aria-label="剩余时间（分和秒）" placeholder="MM:SS" required
+    pattern="[0-9]{1,2}:[0-5][0-9]" maxlength="5" autocomplete="off" spellcheck="false">
+  <button id="clock-run" type="submit">暂停</button>
+  <button id="clock-reset" type="button">重置</button>
+</form>
+<section hidden id="gallery" aria-label="全部场景"></section>
+<dialog id="card-proof" aria-label="编辑名片字面">
+  <form method="dialog">
+    <canvas width="2496" height="1440" aria-label="名片校样"></canvas>
+    <fieldset>
+      <label>居中花体<input name="name" required spellcheck="false"></label>
+      <label>字体<input name="script" required list="faces" spellcheck="false"></label>
+      <label>下方编号<input name="number" required spellcheck="false"></label>
+      <label>字体<input name="figures" required list="faces" spellcheck="false"></label>
+    </fieldset>
+    <datalist id="faces">
+      <option>Edwardian Script ITC</option><option>Kunstler Script</option><option>Vivaldi</option>
+      <option>Baskerville Old Face</option><option>Georgia</option><option>Times New Roman</option>
+      <option>Consolas</option><option>Arial</option>
+    </datalist>
+    <footer><button type="button" id="original">恢复默认</button>
+      <button type="button" id="dismiss">取消</button><button type="submit">应用到预览</button></footer>
+  </form>
+</dialog>
+<script type="module" src="./main.ts"></script>
+</body>
+</html>

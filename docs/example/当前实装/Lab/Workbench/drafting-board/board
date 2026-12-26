@@ -1,0 +1,9 @@
+Lab:/Workbench/drafting-board/board　·　M-074 拓图板
+
+操作　run board → 若没有已登记的图纸，再输入图纸名。
+
+表现　播放开关声，板面轻微放大，切换内部亮度标志。
+
+现状　这是 ls 的无后缀条目。cd board 指向整个 drafting-board 目录。cat board 不会读取一份单独的说明或二维码。
+
+修改意见

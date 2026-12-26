@@ -64,13 +64,55 @@ body,
   overflow: hidden;
 }
 
+.tok-term-command-panel {
+  order: 1;
+  flex: 0 0 auto;
+  padding: 10px 26px 9px;
+  border-bottom: 1px solid #26373e;
+  background: #050707;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.tok-term-panel-label {
+  color: #617780;
+  font-size: 10px;
+  letter-spacing: 1.4px;
+  margin-bottom: 3px;
+}
+
+.tok-term-command {
+  color: #dfffe9;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.tok-term-panel-prompt {
+  color: #00ff44;
+  font-weight: 600;
+}
+
+.tok-term-panel-command {
+  color: #ffffff;
+}
+
+.tok-term-reply {
+  color: #8ca3aa;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 2.9em;
+  overflow: hidden;
+}
+
 .tok-term.embedded {
   font-size: 14px;
   line-height: 1.48;
 }
 
 .tok-term-scroll {
+  order: 2;
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   padding: 20px 26px 40px;
   scrollbar-width: thin;
@@ -79,6 +121,50 @@ body,
 
 .tok-term.embedded .tok-term-scroll {
   padding: 12px 14px 28px;
+}
+
+.tok-term-description-panel {
+  order: 3;
+  flex: 0 1 clamp(110px, 27%, 235px);
+  min-height: 110px;
+  overflow: hidden;
+  padding: 9px 26px 12px;
+  border-top: 1px solid #26373e;
+  border-bottom: 1px solid #26373e;
+  background: #020303;
+}
+
+.tok-term-description {
+  color: #d1dadd;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-y: auto;
+  max-height: calc(100% - 20px);
+  line-height: 1.5;
+}
+
+.tok-term-input-bar {
+  order: 5;
+  flex: 0 0 auto;
+  min-height: 42px;
+  padding: 5px 26px 9px;
+  background: #000;
+}
+
+.tok-term-input-bar .tok-term-prompt-row {
+  margin-top: 0;
+  min-height: 1.5em;
+}
+
+.tok-term.embedded .tok-term-command-panel,
+.tok-term.embedded .tok-term-description-panel {
+  padding-left: 14px;
+  padding-right: 14px;
+}
+
+.tok-term.embedded .tok-term-input-bar {
+  padding-left: 14px;
+  padding-right: 14px;
 }
 
 .t-line {
@@ -240,6 +326,7 @@ body,
 .tok-slash-desc { color: #8fa3ad; }
 
 .tok-inet-footer {
+  order: 4;
   display: flex;
   justify-content: space-between;
   align-items: center;

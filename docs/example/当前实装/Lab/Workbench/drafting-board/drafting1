@@ -1,0 +1,9 @@
+Lab:/Workbench/drafting-board/drafting1　·　图纸名称
+
+操作　在首次 run board 的下一行输入 drafting1，或直接输入 mv drafting1 board。
+
+表现　登记图纸名，下次 run board 不再追问。
+
+现状　名称没有映射到单独的贴图。输入其他非空名字也能登记。无法通过 cat drafting1 读取实际图纸或坐标。
+
+修改意见

@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>模型素材库 · Terminal Seven</title>
+  <link rel="stylesheet" href="./library.css">
+</head>
+<body>
+  <header>
+    <div class="page top">
+      <a class="brand" href="./library.html" aria-label="Terminal Seven 素材库首页">
+        <svg viewBox="0 0 36 38" aria-hidden="true" fill="currentColor">
+          <path d="M18 1 34.5 9.5 18 18 1.5 9.5Z"/>
+          <path d="m2 13.1 14.5 7.5v6L2 19.1zm0 9.3 14.5 7.5v6L2 28.4z" opacity=".78"/>
+          <path d="M34 13.1v6l-14.5 7.5v-6zm0 9.3v6l-14.5 7.5v-6z"/>
+        </svg>
+        <span>TERMINAL <b>SEVEN</b></span>
+      </a>
+      <nav aria-label="素材类型">
+        <a id="models" href="#models"><i data-icon="cube"></i>模型库</a>
+        <a id="scenes" href="#scenes"><i data-icon="scene"></i>场景库</a>
+      </nav>
+      <label class="search"><i data-icon="search"></i><input type="search" autocomplete="off" placeholder="搜索名称或编号" aria-label="搜索名称或编号" id="query"><kbd>/</kbd></label>
+      <button id="saved" class="quiet" aria-pressed="false" title="只看收藏"><i data-icon="star"></i><span>收藏</span></button>
+    </div>
+  </header>
+  <main class="page">
+    <div class="bar">
+      <div id="filters" role="group" aria-label="分类"></div>
+      <div class="options">
+        <label class="source"><i data-icon="filter"></i><span id="scope">全部场景</span><i data-icon="down"></i><select id="origin" aria-label="按来源场景筛选"></select></label>
+        <div class="layout" role="group" aria-label="展示方式">
+          <button id="grid" title="网格视图" aria-label="网格视图" data-icon="grid"></button>
+          <button id="list" title="列表视图" aria-label="列表视图" data-icon="list"></button>
+        </div>
+      </div>
+    </div>
+    <section aria-label="素材" id="items"></section>
+    <div id="message" role="status">载入中…</div>
+    <button hidden id="clear">清除筛选</button>
+  </main>
+  <dialog aria-labelledby="model-name">
+    <div class="viewer">
+      <div class="frame">
+        <div id="stage"><img id="still" alt=""><canvas aria-label="三维模型，可拖动旋转、滚轮缩放"></canvas></div>
+        <div class="viewer-tools">
+          <button id="copy" title="复制编号"></button>
+          <div class="group">
+            <button id="spin" data-icon="spin" aria-label="自动旋转" title="自动旋转" aria-pressed="false"></button>
+            <button id="lines" data-icon="wire" aria-label="线框" title="线框" aria-pressed="false"></button>
+            <button id="reset" data-icon="reset" title="复位视角" aria-label="复位视角"></button>
+          </div>
+          <button id="close" title="关闭（Esc）" aria-label="关闭" data-icon="close"></button>
+        </div>
+        <button id="prev" title="上一件（←）" aria-label="上一件" data-icon="left"></button>
+        <button id="next" title="下一件（→）" aria-label="下一件" data-icon="right"></button>
+        <div id="hint" role="status"></div>
+        <video id="movie" controls playsinline hidden></video>
+      </div>
+      <div id="actions" hidden>
+        <select id="part" aria-label="选择部件" hidden></select>
+        <input type="range" id="tuning" aria-label="调频" hidden>
+        <input id="memo" aria-label="便签内容" placeholder="便签" autocomplete="off" hidden>
+        <button id="interact"></button>
+        <button id="extra" hidden></button>
+        <button id="option" hidden></button>
+        <input type="file" id="local-file" hidden>
+      </div>
+      <div class="details">
+        <div class="info">
+          <h1 id="model-name"></h1>
+          <p id="stats"></p>
+          <div id="links"></div>
+        </div>
+        <button id="save" data-icon="star" title="收藏模型" aria-label="收藏模型"></button>
+        <a id="download"><i data-icon="download"></i>下载 GLB</a>
+      </div>
+    </div>
+  </dialog>
+  <script type="module" src="./library.ts"></script>
+</body>
+</html>

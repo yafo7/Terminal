@@ -1,0 +1,2 @@
+[跨房相通柜] Lab bookshelf/x02-y02 (M-083 单层金属柜，无书) ◄──► Room file-cabinet/cb2-2
+[规则] 物品只要 mv 放进这里就会直接传递到 Room 的 cb2-2（无需关门）；Room 放进 cb2-2 的梦境画也会直接出现在这里。

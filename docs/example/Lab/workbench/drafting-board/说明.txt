@@ -1,0 +1,2 @@
+【drafting-board】cd drafting-board；打开这个，里面有一个borad是板子，然后其他就是可以放上去的图纸。现在默认是drafting1
+【board】run board，板子开始变得更亮，屏幕显示：你想要放上去查看的图纸是：drafting1；xxx；yyy这种；然后玩家输入想查看的内容，于是那个图纸被放上去。

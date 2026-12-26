@@ -1,0 +1,11 @@
+画架固定条目　·　Studio:/easel/painting.png
+
+操作　cd easel → cat painting.png
+
+表现　返回通用文本。
+
+终端　文件已打开。其正文来自当前场景资料。
+
+现状　不是实时生成的文件。查看画架和回房使用 cat easel。
+
+修改意见

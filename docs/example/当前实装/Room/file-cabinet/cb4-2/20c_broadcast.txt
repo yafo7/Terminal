@@ -1,0 +1,11 @@
+播音稿　·　Room:/file-cabinet/cb4-2/20c_broadcast.txt
+
+操作　cat 20c_broadcast.txt
+
+表现　显示通用回复和阅读声。
+
+终端　文件已打开。其正文来自当前场景资料。
+
+现状　尚未读取原示意正文，也没有对应浮空物件。
+
+修改意见

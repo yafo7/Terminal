@@ -1,0 +1,2 @@
+[说明] 此白色文件夹画册与过去 Studio/sketchbook/ 跨时间单向同步。
+画家在过去用 run easel 绘出画作并 mv 放进 Studio/sketchbook/ 后，本目录下即跨时间保留对应画作 .png；通过 cat easel → y/yes 全屏拉远切回调查员后，步 11 可在此取出目标梦境画并 mv 进相通柜 cb2-2 传给 Lab。
