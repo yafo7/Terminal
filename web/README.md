@@ -20,12 +20,22 @@
 | `npm run check:assets` | 校验模型、场景、房间与资源，统计空文本和未放入的媒体 |
 | `npm run test:flow` | 复测新手教程、主线、存储、入口与通关隔离 |
 | `npm run verify` | 类型检查、资源检查和所有测试 |
+| `npm run proof` | 读取作者文件，生成离线校样页和 UTF-8 CSV 清单 |
+| `npm run stress` | 命令与重置压力测试，默认 1,000 轮 |
+| `npm run soak -- story 1920` | 在独立、静音的无界面浏览器内走完教程和游戏流程 |
+| `npm run package:win` | 创建 Windows x64 试玩包，重新解压并自检 |
 | `npm run build` → `npm run preview` | 完整 Web，输出 `desk3d/dist/` |
 | `npm run build:player` → `npm run preview:player` | 纯游玩 Web，输出 `.build/player/`，可交给桌面壳 |
 | `npm run acceptance:publish` | 测试后构建完整 Web，检查导出和 HTTP，再原子切换 5208 |
 | `npm run acceptance:serve` | 只恢复本机验收服务 |
 
 两个构建都需要通过静态服务或桌面应用协议加载。保留 `build:game` 和 `preview:game` 作为完整 Web 的兼容命令。历史二维版使用 `dev:legacy`、`build:legacy`、`preview:legacy`，输出 `dist/`。详见 [原型说明](README.legacy.md)。
+
+## 正文校样和回归
+
+生成后直接打开 [离线校样](.build/proof/TerminalSeven-proof.html) 或 [清单](.build/proof/copy-index.csv)。校样使用与实机相同的 CRT 字体、正文折行和索引布局。试排只存在当前页面内，刷新会丢失编辑。修改原稿后再次运行 `npm run proof` 并刷新页面。使用 `npm run soak -- proof 1280` 复测生成的页面。
+
+桌面包、自然计时和磁盘往返检查见 [长测记录](../docs/technical/overnight-check-2026-12-27.md)。验收服务器和桌面包使用各自的文件存储。
 
 ## 镜头回归
 

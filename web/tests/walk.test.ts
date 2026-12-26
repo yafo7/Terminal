@@ -102,6 +102,23 @@ test('the return walk starts on the stationary panorama and parks the shelf',()=
   assert.equal(shelf.stage.scene.children.length+lab.stage.scene.children.length,0);
 });
 
+test('the last subpixel of the return turn uses the seated desk material and the final grade',()=>{
+  const {stage}=set(1);
+  stage.id=0;
+  const frame=stage.frame;
+  let moving:boolean|number=true;
+  stage.frame=(...args)=>{moving=args[6]??false;frame(...args)};
+  const walk=startWalk(stage,1,stage,'archive',0);
+  walk.frame(3600);
+  assert.ok(moving);
+  const last=walk.frame(walk.duration*.999999)!;
+  assert.equal(moving,false);
+  assert.equal(last.light?.amount,0);
+  assert.equal(last.blur,0);
+  sameLens(last.stage.camera,set(0).stage.camera);
+  walk.dispose();
+});
+
 test('turning interpolates the colour grade through the wall handover',()=>{
   for(const [i,j] of [[0,1],[1,0],[2,4],[4,2]]){
     const from=set(i).stage,to=i<2?from:set(j).stage;

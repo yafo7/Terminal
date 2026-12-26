@@ -235,8 +235,12 @@ function project(mat:T.MeshStandardMaterial, projection:ReturnType<typeof projec
         sampler2D mainZ,sampler2D negZ,sampler2D posZ,vec4 revealRect${cap?',vec4 cleanCap':''}){
       // Exactly the centre photo at rest. Avoid sampling two extra images
       // and three depth buffers until parallax or a lifted object needs them.
+      // Give ANGLE a single initialized return value, including on the
+      // uniform fast path. Both branches preserve the same sampler derivatives.
+      vec3 projected=live;
       ${cap?'':`if(revealBehind==0.&&dot(angles,angles)==0.)
-        return mix(live,texture2D(mainMap,primaryCoord.xy/primaryCoord.w*.5+.5).rgb,cacheEnabled);`}
+        projected=mix(live,texture2D(mainMap,primaryCoord.xy/primaryCoord.w*.5+.5).rgb,cacheEnabled);
+      else`} {
       vec4 center=sampleView(primaryCoord,mainMap,mainZ);
       vec4 neg=sampleView(leftCoord,negMap,negZ);
       vec4 pos=sampleView(rightCoord,posMap,posZ);
@@ -281,7 +285,9 @@ function project(mat:T.MeshStandardMaterial, projection:ReturnType<typeof projec
         fill=mix(fill,metal,hole);
         center.rgb=mix(center.rgb,metal,hole);
       `:''}
-      return mix(live,mix(fill,center.rgb,weight),cacheEnabled);
+      projected=mix(live,mix(fill,center.rgb,weight),cacheEnabled);
+      }
+      return projected;
       }
     `+shader.fragmentShader.replace('#include <opaque_fragment>',`
       vec3 live=outgoingLight/(.94+max(vec3(0.),outgoingLight)*.93);
@@ -1254,7 +1260,7 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
   // Prepare the variants against the same offscreen colour space as optics.
   // Restoring the renderer before awaiting compilation lets the old stage
   // continue to draw until the next set is ready.
-  if(room||lab||shelf){
+  if(room||lab||shelf||atelier){
     const warm=new T.WebGLRenderTarget(4,4);
     const old=renderer.getRenderTarget();
     const release:(()=>void)[]=[];

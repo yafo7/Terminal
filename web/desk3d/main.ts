@@ -12,6 +12,7 @@ import { labNote } from './lab-note';
 import { archive, bench, cabinetAt, initialNote,linkRoom } from './room-files';
 import { binderPath, bookshelf } from './shelf-path';
 import { MemoryRoomStorage } from './room-storage';
+import { attachDesktop } from './desktop-storage';
 import rooms from '#rooms';
 import { RadioTuning } from './radio-tuning';
 import { MicrophoneSwitch } from './microphone';
@@ -64,15 +65,25 @@ let opening:Opening|undefined;
 // A fast second command can arrive while the previous object is descending.
 // Wait for the original transform and its baked material before starting it.
 let afterReturn:string|undefined;
+function syncCommandLock(){
+  terminal.setExecuting(ending||!!afterReturn||stage?.id!==requested||!!walk||!!stage?.shelf?.moving||
+    (!sceneBus?.awaitingAnswer&&sceneProps.executing));
+}
 function submitScene(line:string){
   if(ending||countdown?.checkElapsed())return true;
   const cmd=line.trim().split(/\s+/,1)[0].toLowerCase();
   if(cmd==='q'||cmd==='quit')afterReturn=undefined;
   else if(sceneProps.autoReturning&&!waitingForProps&&sceneBus?.suggestions().includes(cmd)){
     afterReturn=line;
+    syncCommandLock();
     return true;
   }
-  return sceneBus?.handle(line)??false;
+  const accepted=sceneBus?.handle(line)??false;
+  // Enter can arrive twice before the next frame (especially on a cold
+  // renderer). Publish the new animation lock before returning to the event
+  // loop. Questions still accept their second line immediately.
+  syncCommandLock();
+  return accepted;
 }
 const cat=new TopBarCatState(topBarGlyphs());
 const deskTerminal=new TerminalScreen(line=>opening?.handle(line)||submitScene(line),'Room');
@@ -480,6 +491,9 @@ async function change(){
           label(id);
           stage.frame(0,0,1,0,0,heading);
           sceneProps.arriveWithPainting(departingArt,value=>optics?.crossfade(value));
+          // The Room input has just been re-mounted. Lock it synchronously:
+          // a quit between the swap and the first RAF would precede activeRead.
+          syncCommandLock();
           departingArt=undefined;
           effect('drawer',.18,.31,0,1.4);
         }
@@ -805,8 +819,7 @@ function draw(time:number){
     if(stage.id===0||!!walk)dirty=true;
   }
   const activeScreen=acceptsInput(stage.id);
-  terminal.setExecuting(ending||!!afterReturn||stage.id!==requested||!!walk||!!stage.shelf?.moving||
-    (!sceneBus?.awaitingAnswer&&sceneProps.executing));
+  syncCommandLock();
   cat.onCountdownTick(countdown?.remaining??Infinity);
   cat.onWaitLockChange(terminal.waiting);
   cat.onVinylPlayingChange(labDesk(stage.id)&&transport.running);
@@ -976,11 +989,20 @@ function syncStudio(){
 }
 // Register after the bus so the active image has already followed the edit.
 storage.subscribe(syncStudio);
+if(window.terminalFiles){
+  const mirror=attachDesktop(storage,window.terminalFiles);
+  window.addEventListener('pagehide',()=>mirror.close(),{once:true});
+  await mirror.ready;
+}
 // The scene catalogue can still open the original free inspection view.
 if(renderer&&!preview){
   opening=new Opening({
     callText:puzzle.openingCalls[Math.floor(Math.random()*puzzle.openingCalls.length)],
-    execute:line=>sceneBus!.practice(line),
+    execute:line=>{
+      const result=sceneBus!.practice(line);
+      syncCommandLock();
+      return result;
+    },
     show:frame=>{
       deskTerminal.showOpening(frame,opening!.locked);
       const busy=opening!.phase==='ringing'||opening!.phase==='listening';

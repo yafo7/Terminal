@@ -1,0 +1,33 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Terminal Seven · 终端校样</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#121516;color:#e8e8dd;font:14px "Microsoft YaHei UI",sans-serif}
+body{--line:#343a3b}header,section,.bar,.filters{display:flex;align-items:center;gap:14px}
+header{padding:18px 3vw;border-bottom:1px solid var(--line)}strong{letter-spacing:.1em;color:var(--accent)}
+header span,#count{margin-left:auto}small,#count,header span,#kind{color:#a0aeaf}
+main{display:grid;grid-template-columns:minmax(300px,25vw) 1fr;max-width:1900px;margin:auto}
+aside{border-right:1px solid var(--line);height:calc(100vh - 61px);display:flex;flex-direction:column}
+input,select,button,textarea{font:inherit;color:inherit;background:#1a2021;border:1px solid #374143;border-radius:4px;padding:9px}
+#search{margin:18px 18px 10px}.filters{padding:0 18px 16px;gap:8px}button,select{cursor:pointer}
+#list{overflow:auto;scrollbar-color:#515e60 transparent}#list button{border:none;border-radius:0;border-bottom:1px solid #262d2f;background:none;width:100%;text-align:left;padding:12px 18px;font:15px Consolas,monospace;overflow-wrap:anywhere}
+#list small{display:block;margin-bottom:6px}button:hover,#list button:hover{background:#283031}
+#list button[aria-current=true]{background:#2c3534;box-shadow:inset 3px 0 var(--accent);color:var(--accent)}
+em{float:right;color:#cfaa77;font:12px sans-serif}#work,#none{padding:3vh 3vw}#file{font:16px Consolas,monospace;overflow-wrap:anywhere;margin-bottom:10px}
+section{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(240px,1fr);align-items:start;gap:2vw;margin-top:4vh}
+#glass{background:#050505;border-radius:14px;overflow:hidden;border:7px solid #272c2c;box-shadow:0 10px 26px #0005}
+canvas{width:100%;display:block}textarea{width:100%;height:min(46vh,510px);resize:vertical;font:16px/1.65 Consolas,"Microsoft YaHei UI",monospace}
+.bar{margin-top:14px;justify-content:space-between;gap:6px}#note{color:var(--accent)}#terminal-source{display:none}#up,#down{padding:5px 12px}
+@media(max-width:1100px){section{grid-template-columns:1fr}textarea{height:180px}aside{position:sticky;top:0}}
+@media(max-width:700px){main{display:block}aside{position:static;height:36vh}header span{display:none}}
+</style>
+<header><strong>TERMINAL SEVEN</strong>终端校样<span>离线快照 &nbsp; / &nbsp; 试排仅保留在本页</span></header>
+<main><aside><input id="search" type="search" aria-label="查找" placeholder="搜索路径或正文">
+<div class="filters"><select id="room" aria-label="房间"><option value="">所有房间</option><option>Room</option><option>Lab</option><option>Studio</option></select>
+<select id="filter" aria-label="筛选"><option value="cat">阅读正文</option><option value="empty">空正文</option><option value="long">需滚动</option><option value="issues">需核对</option><option value="ls">目录说明</option><option value="device">设备</option><option value="all">全部</option></select><span id="count"></span></div>
+<div id="list"></div></aside><div id="none" hidden>未找到匹配条目</div>
+<article id="work"><div id="file"></div><div id="kind"></div>
+<section><div><div id="glass"></div><div class="bar"><span id="note"></span><div><button id="up" aria-label="上一行">↑</button> <button id="down" aria-label="下一行">↓</button></div></div></div>
+<div><textarea id="draft" spellcheck="false" aria-label="正文试排"></textarea><div class="bar"><small>修改不会写回原稿</small><button id="restore">恢复原文</button></div></div>
+</section></article></main>
+<script id="data" type="application/json">DATA_HERE</script><script type="module">SCRIPT_HERE</script></html>

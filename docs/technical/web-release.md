@@ -1,6 +1,6 @@
-# 三维 Web 工程交接与 Windows 打包路线
+# 三维 Web 工程交接与 Windows 打包
 
-2026-12-26 工程盘点。当前以 [Web 启动表](../../web/README.md) 和 [三维实装](../../web/desk3d/) 为准。下文涉及主线解法。
+2026-12-27 工程盘点。当前以 [Web 启动表](../../web/README.md) 和 [三维实装](../../web/desk3d/) 为准。下文涉及主线解法。
 
 ## 入口与数据流
 
@@ -9,7 +9,7 @@
 | 素材导航 | `library.html`、`library.ts`、`catalog.ts`、`model-view.ts` | 统一入口。模型详情按需加载 Three，收藏按原模型或场景编号保存 |
 | 启动 | `entry.ts`、`postgame.ts`、`main.ts` | 先判定正常开局、已通关或预览，再加载三维。游戏中途刷新不会借场景哈希跳过教程 |
 | 三间房 | `docs/example/{Room,Lab,Studio}` → `web/scripts/room-index.ts` → `room-package.ts` | 读取作者文件、设备、规则、媒体清单，从书墙模型补齐 56 格。构建只发出识别过的房间文件 |
-| 本局状态 | `room-storage.ts`、`room-files.ts`、`studio-files.ts` | 同步快照、跨房文件、归档副本、变更版本号、重置。当前为内存实现 |
+| 本局状态 | `room-storage.ts`、`room-files.ts`、`studio-files.ts` | 同步快照、跨房文件、归档副本、变更版本号、重置。浏览器只改本局内存，桌面版另同步游戏目录 |
 | 终端 | `scene-command-bus.ts`、`directory-index.ts`、`terminal-screen.ts`、`phosphor.ts` | 命令处理生成当前帧，索引翻页，底栏输入。屏幕配色集中在 palettes |
 | 主线 | `opening.ts`、`countdown.ts`、`puzzleConfig.ts`、`mainline.ts` | 教程、计时、匹配和配置。修改关键值后检查作者文件、实际录音与画面是否仍吻合 |
 | 画面 | `shots.ts`、`stage.ts`、`walk.ts`、`bookshelf-view.ts`、`optics.ts` | 网页顺序映射到 Blender 编号，加载场景，移动镜头，处理光照与后期 |
@@ -48,12 +48,23 @@
 - [媒体清单](../example/Lab/workbench/cd-rack/_media.json) 的七张音频盘、三张视频盘目前没有对应同名实体文件。已有环境声、机械音、电话和播音录音独立放在 `desk3d/public/audio/`。开场两版字幕共用同一份录音。
 - 中央背印的处理后识别结果见原验收记录。手机实扫仍需确认，不能把印版本身解码成功视作完整实机验证。
 
-## Windows 技术建议
+## Windows x64 试玩包
 
-当前完成到纯游玩 Web 构建。下面是建议的下一阶段，尚未接入 Electron 或真实磁盘。
+在 Windows 上使用 Node 24，进入 `web/` 后依次运行 `npm ci`、`npm run verify` 和 `npm run package:win`。首次打包从 Electron 官方发布页获取 45.8.2 的 Windows x64 运行时，使用 npm 包记录的 SHA-256 核对。后续复用 `.build/runtime/` 下校验通过的同版压缩包。
 
-1. 在独立桌面壳目录使用 Electron 和 Electron Forge。先运行 `npm run verify`、`npm run build:player`，仅复制 `web/.build/player/`。将其作为只读模板，避免将开发源码、历史应用、测试、素材库和验收快照一起收进安装包。
-2. 通过标准本地应用协议加载入口，启用 Fetch 和媒体流，正确处理中文路径、MIME 和视频范围请求。保持稳定来源以保留通关标记。渲染进程保持隔离、沙盒、关闭 Node 集成，预加载脚本只公开房间数据操作。参见 [Electron 协议](https://www.electronjs.org/docs/latest/api/protocol) 和 [隔离建议](https://www.electronjs.org/docs/latest/tutorial/security)。
-3. 主进程维护玩家可写的 `Room/`、`Lab/`、`Studio/`，建议放在用户数据下可直接打开的专用目录。用 [RoomMirror](../../web/desk3d/room-storage.ts) 连接本局快照。导出队列按版本顺序执行，过滤自己的写入事件，外部编辑按版本导回。路径限制在指定根目录，拒绝穿越和链接跳转。游戏终端始终只解释游戏命令。
-4. 实体化移动中的虚拟对象和媒体映射。清单中有名字的虚拟盘不等于已有音视频文件。重置时暂停旧队列，撤销上一局的写入与监听通知，用只读模板恢复受管文件。玩家另存的非受管文件须保留，超时和通关标志分开处理。
-5. 在桌面壳项目执行 Forge 的 `package`，先验收解包目录中的 Windows x64 可执行程序。用离线、中文用户名、无管理员权限、外部改文件、超时重置、通关重启和跨版本升级做复测。最后再执行 `make` 生成安装包，公开发布前核对签名和第三方许可。见 [Forge 构建流程](https://www.electronforge.io/core-concepts/build-lifecycle) 和 [Windows 安装包](https://www.electronforge.io/config/makers/squirrel.windows)。
+[打包脚本](../../web/scripts/package-win.mjs) 先构建纯游玩版。播放器、三个房间的只读种子和桌面入口进入应用归档。不会带入编辑器、测试工具、完整素材库、Blender 源工程或开发服务。每次构建另建一个 UTC 时间标记的目录，避免覆盖试玩中的版本。
+
+- 解压 `.build/release/TerminalSeven-时间标记-win-x64.zip` 的全部内容。保留 EXE 旁边的资源和运行库，双击 `TerminalSeven.exe`。无需启动 Vite。F11 切换全屏。Ctrl+R 重置本局文件并重新加载，保留已通关标志。
+- 构建脚本先运行本地 EXE 自检，再将 ZIP 解压到含中文和空格的新路径，核对 EXE 与应用归档的哈希，再次自检。两个阶段都通过才输出 ZIP 的 `.sha256` 文件。
+- 这是本机测试的便携版。尚未签名，没有安装器、增量更新或自动升级。公开发布前要在其他 Windows 机器上复测，核对许可、签名和升级行为。
+
+### 文件同步边界
+
+[主进程](../../web/desktop/main.cjs) 通过应用内部协议 `terminal://game/index.html` 加载只读资源。渲染页禁用 Node 集成，使用沙盒和上下文隔离。预加载仅提供一个房间同步接口。命令行仍由游戏解释。[协议参考](https://www.electronjs.org/docs/latest/api/protocol) 和 [Electron 隔离建议](https://www.electronjs.org/docs/latest/tutorial/security)。
+
+首次启动时在 EXE 旁创建 `GameFiles/Room`、`GameFiles/Lab`、`GameFiles/Studio`。若目录已被其他文件占用或不可写，使用应用用户数据目录，并提示实际路径。切勿把作者原稿目录当作可写的游戏目录。
+
+- [桌面适配](../../web/desk3d/desktop-storage.ts) 把游戏快照按顺序送到 [磁盘镜像](../../web/desktop/mirror.cjs)。外部修改由文件通知和定期扫描发现，按版本号导回当前游戏。两处 cb2-2 共享一份逻辑库存。到期时丢弃旧队列的响应，恢复受管文件。正常关闭有变更的游戏也会复原本局文件。通关标志与房间文件分开。
+- 支持既有目录内 UTF-8 TXT 的内容变动、添加、移动和移除，以及已知物品的位置变化。单份文本上限 256 KiB。note67 是只读提示。新建子目录、替换图片或音视频的二进制内容不会被加载。游戏的十个目录媒体名缺少同名素材时只生成占位文件。
+- 受管文件会重置，游戏便签也在其中。额外 TXT 在复原时移到 `GameFiles/.kept/`，无关后缀不纳入清单。不要在这里保存唯一副本。文件监听与游戏动作异步，同一文件的同时编辑没有冲突合并界面。
+- 网页和校样都不接触这套真实目录。编辑正文使用 [作者文件](../example/)，更新后重新校样和构建。技术验收记录见 [长测报告](./overnight-check-2026-12-27.md)。

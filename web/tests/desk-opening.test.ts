@@ -13,7 +13,7 @@ function completionEvent(){
   return {promise,resolve};
 }
 
-function harness(){
+function harness(callText?:string){
   const completion=completionEvent();
   let now=0,lights=0,rings=0,calls=0,starts=0,blocked=false;
   const timer=new Countdown(420,()=>now);
@@ -30,6 +30,7 @@ function harness(){
     }
   });
   const intro=new Opening({
+    callText,
     show:frame=>frames.push(frame),execute:line=>bus.practice(line),
     ring:()=>{rings++},answer:()=>{calls++;return completion.promise},
     begin:()=>{starts++;timer.reset(420);timer.start()}
@@ -39,6 +40,17 @@ function harness(){
     time:(ms:number)=>{now+=ms},block:(b:boolean)=>{blocked=b},
     counts:()=>({lights,rings,calls,starts})};
 }
+
+test('the selected call stays on the CRT when the countdown starts',async()=>{
+  const h=harness('alternate-call');
+  for(const step of lessons)h.intro.handle(step.command);
+  h.intro.returned();
+  h.intro.handle('run phone');
+  assert.equal(h.frames.at(-1)?.description,'alternate-call');
+  h.completion.resolve();
+  await h.completion.promise;
+  assert.equal(h.frames.at(-1)?.description,'alternate-call');
+});
 
 test('practice drives the real shell and returns from the archive before reading the photo',()=>{
   const h=harness();

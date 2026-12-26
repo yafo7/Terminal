@@ -1,8 +1,9 @@
 import type { TerminalFrame } from './scene-command-bus';
 import type { DvdScreen } from './dvd-screen';
 import type { IntroFrame } from './opening';
-import { DirectoryIndex, bodyCols, directoryCols, pageStep, type DirectoryLookup } from './directory-index';
-import { caretAt, commandPrefix, consoleFace, crtFamily, cell, cellWidth, left, palettes, pitch, text, wrap, type Row } from './phosphor';
+import { DirectoryIndex, directoryCols, pageStep, type DirectoryLookup } from './directory-index';
+import { caretAt, commandPrefix, consoleFace, crtFamily, cell, cellWidth, palettes, pitch, text, wrap, type Row } from './phosphor';
+import {panelLayout,panelSize} from './panel-layout';
 
 // Canvas textures do not repaint when a font loads. Resolve the shared face
 // once, before the cat glyph probe and the first frame of any room.
@@ -61,10 +62,11 @@ export class TerminalScreen {
 
   constructor(private readonly submit:(line:string)=>boolean,private readonly display:'Room'|'Lab'|'Studio'){
     const lcd=display==='Studio';
-    this.cols=bodyCols(display);
+    const size=panelSize(display);
+    this.cols=size.cols;
     this.directory=new DirectoryIndex(directoryCols(display));
-    this.width=left*2+this.cols*cell;
-    this.height=this.width*.75;
+    this.width=size.width;
+    this.height=size.height;
     this.edge=lcd?29:23;
     this.indent=this.edge+4;
     const palette=palettes[display];
@@ -303,14 +305,9 @@ export class TerminalScreen {
       ctx.fillRect(this.edge,y+thickness/4,this.width-this.edge*2,thickness/2);
     };
     const lcd=this.display==='Studio';
-    const height=Math.round(this.height*(lcd?.092:.070));
-    const rule=Math.round(this.height*.011);
-    const lower=baseline-12-rule;
+    const {height,rule,lower,gap,upper,top,end,capacity}=panelLayout(this.display,this.height,baseline,this.guide.length);
     const size=(this.cols+1)/directoryCols(this.display);
     const linesHeight=(this.pageNumber?3:this.index.length)*pitch*size;
-    // Keep both separators stationary, including on a sparse last page.
-    const gap=this.height*.205;
-    const upper=Math.round(lower-gap-rule);
     ctx.fillStyle=this.stripe;
     ctx.fillRect(0,0,this.width,height);
     const label=this.topBar.trim();
@@ -338,10 +335,8 @@ export class TerminalScreen {
     this.index.forEach((row,i)=>this.drawLine(row,indexTop+i*pitch*size,size));
     if(this.pageNumber)this.drawLine(this.pageNumber,indexTop+2*pitch*size,size,true);
 
-    const top=height+12;
-    const end=upper-10-this.guide.length*pitch;
     this.guide.forEach((row,i)=>text(ctx,row,end+i*pitch,this.indent,this.distant));
-    this.capacity=Math.max(1,Math.floor((end-top)/pitch));
+    this.capacity=capacity;
     this.maxOffset=Math.max(0,this.sceneRows.length-this.capacity);
     this.offset=Math.min(this.offset,this.maxOffset);
     this.sceneRows.slice(this.offset,this.offset+this.capacity).forEach((row,i)=>this.drawLine(row,top+i*pitch,1));

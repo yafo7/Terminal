@@ -143,6 +143,15 @@ export function startWalk(from:Stage,id:number,to:Stage,path:Passage,start:numbe
     const time=Math.max(0,(now-start)/duration);
     if(time>=1)return;
     const {yaw,facing,travel,rise,settle,bob,sway,roll,blur}=stride(path,reverse,time);
+    // Smootherstep can leave a tiny nonzero eye height after the footfall.
+    // Once it is below 1/100 mm use the actual seated transform and materials
+    // together. A truthy rounding remainder used to select a moving desk for
+    // one more frame, especially visible across the last 4K lamp highlights.
+    if(room&&time>.947&&Math.abs(rise-settle)<1e-5){
+      wall?.removeFromParent();
+      to.frame(0,0,1,0,0,to.id===cabinetId?1:0,false,to.id);
+      return {stage:to,blur:0,light:{front:frontId,rear:rearId,amount:facing}};
+    }
     const standing=room?.82:1.15;
     const height=lerp(lerp(reverse?b.position.y:a.position.y,standing,rise),reverse?a.position.y:b.position.y,settle)+bob;
     const tilt=lerp(lerp(reverse?eulerB.x:eulerA.x,bench?-.134:-.057,rise),

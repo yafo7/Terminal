@@ -101,7 +101,7 @@ export class Opening {
     await this.port.answer();
     this.phase='playing';
     this.port.begin();
-    this.port.show({command:'run phone',reply:'[phone] 通话结束',description:transcript});
+    this.port.show({command:'run phone',reply:'[phone] 通话结束',description:this.port.callText??transcript});
   }
 }
 
