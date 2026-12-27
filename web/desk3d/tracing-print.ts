@@ -1,3 +1,4 @@
+import { playNow } from './play-clock.ts';
 import { drawing, fitPicture, sizes } from './artwork.ts';
 import { PUZZLE_CONFIG as puzzle } from './puzzleConfig.ts';
 
@@ -8,7 +9,7 @@ export function tracingPrint(replace:(image?:HTMLCanvasElement)=>void){
   let sheet:HTMLCanvasElement|undefined;
   const aged={value:0},exposure={value:0};
   let since:number|undefined;
-  function sync(file:string|undefined,reveal:boolean,original?:HTMLCanvasElement,now=performance.now()){
+  function sync(file:string|undefined,reveal:boolean,original?:HTMLCanvasElement,now=playNow()){
     const bitmap=file?drawing(file):original;
     const dream=file===puzzle.dreamPaintingFile;
     if(!dream||!reveal)since=undefined;

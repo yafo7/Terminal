@@ -1,3 +1,4 @@
+import { playNow } from './play-clock.ts';
 import type { TerminalFrame } from './scene-command-bus';
 import type { DvdScreen } from './dvd-screen';
 import type { IntroFrame } from './opening';
@@ -148,7 +149,7 @@ export class TerminalScreen {
     this.pending=true;
   }
   private changed(){
-    this.caretTime=performance.now();
+    this.caretTime=playNow();
     this.pending=true;
   }
   mount(show:boolean){
@@ -169,7 +170,7 @@ export class TerminalScreen {
     this.input.disabled=true;
     this.pending=true;
   }
-  // While the handset returns, keep the live index and WAIT cursor, but the
+  // While the call connects, keep the live index and WAIT cursor, but the
   // phone question has already been answered. Ordinary blur keeps everything.
   depart(){
     this.release();
@@ -279,7 +280,7 @@ export class TerminalScreen {
     this.anchor.x=cx/this.width;this.anchor.y=(cy+pitch)/this.height;
     if(this.blink&&a===b&&!waiting){
       ctx.fillStyle=ctx.strokeStyle=this.inputInk;
-      if(this.input===document.activeElement)ctx.fillRect(cx,cy+5,raw.length===a?cell-2:4,pitch-9);
+      if(this.active)ctx.fillRect(cx,cy+5,raw.length===a?cell-2:4,pitch-9);
       else ctx.strokeRect(cx,cy+5,cell-2,pitch-9);
     }
     return baseline;

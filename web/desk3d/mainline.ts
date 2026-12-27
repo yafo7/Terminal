@@ -16,10 +16,8 @@ export function tuneChannel(input:string,previous:string,expected:string=config.
   return {channel,tuned};
 }
 
-// A player may speak the diary's words or select the existing script file.
-// Never accept an unrelated sentence or a path containing the right substring.
+// The microphone accepts a spoken line, never a filename or a file's contents.
 export function isBroadcast(input:string,expected:string=config.targetMicPhrase){
-  const normalize=(s:string)=>s.trim().toLowerCase().replace(/\.txt$/,'').replace(/[\s_-]+/g,'');
-  const text=normalize(input);
-  return text===normalize(expected)||(expected===config.targetMicPhrase&&text===normalize(config.micFilename));
+  const normalize=(s:string)=>s.trim().toLowerCase().replace(/\s+/g,' ');
+  return normalize(input)===normalize(expected);
 }

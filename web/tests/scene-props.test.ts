@@ -206,7 +206,7 @@ test('cup tilts at the rim, holds for three seconds and returns along its approa
   assert.ok(!state.live&&!controller.viewing);
 });
 
-test('the handset stays up until dial or hangup, even during long calls',t=>{
+test('the handset stays up throughout a connection but returns on cancel or busy',t=>{
   let now=0;
   t.mock.method(performance,'now',()=>now);
   const {controller,state}=desk();
@@ -216,8 +216,15 @@ test('the handset stays up until dial or hangup, even during long calls',t=>{
     controller.update(now+=60000);
     assert.equal(state.receiver,1);
     assert.ok(!controller.autoReturning&&state.live);
+    if(!incoming){
+      controller.returnToRest(true);
+      controller.handleAction({...room,kind:'phone',target:'11098',args:['connected']});
+      controller.update(now+=9000);
+      assert.equal(state.receiver,1);
+      assert.ok(controller.receiverRaised&&state.live&&!controller.returning);
+    }
     if(incoming)controller.handleAction({...room,kind:'quit',target:'phone'});
-    else controller.handleAction({...room,kind:'phone',target:'11098',args:['connected']});
+    else controller.handleAction({...room,kind:'phone',target:'999',args:['busy']});
     controller.update(now+=500);
     assert.ok(controller.returning);
     assert.equal(state.receiver,.5);

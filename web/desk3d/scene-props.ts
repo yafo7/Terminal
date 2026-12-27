@@ -1,3 +1,4 @@
+import { playNow } from './play-clock.ts';
 import * as T from 'three';
 import { BUTTON_MS, CONTACT } from './motor-controller.ts';
 import { CASE_MS, CaseTransfer, cases } from './media-case.ts';
@@ -75,6 +76,7 @@ export class ScenePropController {
 
   get viewing(){return !!this.activeRead}
   get receiverOut(){return !!(this.receiver||this.receiverTarget)}
+  get receiverRaised(){return this.receiver===1&&this.receiverTarget===1}
   get returning(){return !!this.filing?.leaving||!!this.activeRead?.returning || (this.receiver>0&&!this.receiverTarget)}
   // Continuous playback and a held inspection leave the prompt available.
   get executing(){
@@ -195,15 +197,15 @@ export class ScenePropController {
     this.animation=undefined;
   }
 
-  returnToRest(){
+  returnToRest(keepReceiver=false){
     if(this.filing){this.filing.leaving=true;return}
     if(!this.cancelArrival)this.stowAlbum();
     if(this.activeRead&&!this.activeRead.returning)this.closeRead();
-    if(this.receiverTarget)this.hang();
+    if(!keepReceiver&&this.receiverTarget)this.hang();
   }
   private hang(){
     this.receiverTarget=0;
-    this.receiverTime=performance.now();
+    this.receiverTime=playNow();
     if(!this.receiver&&!this.activeRead)this.stage?.setInteractiveLive(false);
   }
   readonly dvd = new OpticalDrive();
@@ -219,7 +221,7 @@ export class ScenePropController {
     }else if(this.animation){
       if(this.stage?.studio){
         this.animation.step(1);
-        this.animation.done?.(performance.now());
+        this.animation.done?.(playNow());
       }else this.animation.step(0);
     }
     this.stage?.album?.reset();
@@ -339,7 +341,7 @@ export class ScenePropController {
   }
 
   private animate(duration: number, step: Motion, done?: (now:number) => void) {
-    this.animation = { start: performance.now(), duration, step, done };
+    this.animation = { start: playNow(), duration, step, done };
   }
 
   private finishRead() {
@@ -373,7 +375,7 @@ export class ScenePropController {
     return {reply:'[ok] 对象已移至镜头前',description:isCup?'现在时间比你更渴了。':auto?'':'输入 q、quit 或按 Esc 放回。'};
   }
 
-  private closeRead(now=performance.now()):SceneActionResult{
+  private closeRead(now=playNow()):SceneActionResult{
     const active=this.activeRead;
     if(!active)return {reply:'[ok] 已退出阅读'};
     if(!active.returning){
@@ -393,7 +395,7 @@ export class ScenePropController {
     // One track per physical drawer. Reuse its closed pose when reversing
     // or re-entering a directory before the slide has finished.
     if(this.selectedDrawer===node)return;
-    const time=performance.now();
+    const time=playNow();
     if(this.selectedDrawer)this.drawers.get(this.selectedDrawer)!.time=time;
     this.selectedDrawer=node;
     if(!node)return;
@@ -458,7 +460,7 @@ export class ScenePropController {
       const lamp=stage.deskLamp;
       lamp.off=!lamp.off;
       lamp.adaptation=lamp.off?0:1;
-      this.darkSince=lamp.off?performance.now():undefined;
+      this.darkSince=lamp.off?playNow():undefined;
       return {reply:lamp.off?'[ok] 台灯已关闭':'[ok] 台灯已点亮'};
     }
     if(key==='cup'&&firstObject(stage,'cup'))return this.present('cup',0,angle('x',0),true);
@@ -468,7 +470,7 @@ export class ScenePropController {
       if(key==='controller'&&!args[0])return;
       const yes=key==='player'||/^(y|yes)$/i.test(args[0]??'');
       if(yes&&this.turntable.ejected)return {handled:false,reply:'[error] player',description:'(empty)'};
-      const now=performance.now();
+      const now=playNow();
       const pressing=key==='controller'&&stage.rack?.pressMotor(yes,now);
       this.turntable.setPlaying(yes,now,pressing?BUTTON_MS*CONTACT:0);
       return {
@@ -491,7 +493,7 @@ export class ScenePropController {
       };
     }
     if (key === 'computer') {
-      this.refreshStart=performance.now();
+      this.refreshStart=playNow();
       return { reply: '[ok] 屏幕已刷新', description: '电脑从上到下完成一次扫描刷新。' };
     }
     return undefined;
@@ -563,8 +565,11 @@ export class ScenePropController {
       return;
     }
     if (action.kind === 'phone') {
+      // The departing desk keeps the handset live until attach() retires it.
+      // Do not restart a lift if the number was typed unusually quickly.
+      if(action.args?.[0]==='connected')return;
       this.receiverTarget = action.target === 'phone' ? 1 : 0;
-      this.receiverTime=performance.now();
+      this.receiverTime=playNow();
       if (this.receiverTarget) stage.setInteractiveLive(true);
       else if(!this.receiver&&!this.activeRead)stage.setInteractiveLive(false);
       return;
@@ -588,7 +593,7 @@ export class ScenePropController {
         const route=rack&&index!==undefined&&cases(rack,device)[index]
           ?new CaseTransfer(device,index,action.media?.caseOnly?!remove:remove,this.turntable.onCaseSound):undefined;
         route?.bind(rack);
-        const now=performance.now();
+        const now=playNow();
         if(action.media?.caseOnly){
           if(!route)return {handled:false,reply:'[error] cd-rack'};
           this.shelf={route,start:now};

@@ -73,7 +73,11 @@ async function start(){
   win.removeMenu();
   const content=win.webContents;
   content.setWindowOpenHandler(()=>({action:'deny'}));
-  content.on('will-navigate',event=>event.preventDefault());
+  // Returning to the title reloads the exact packaged entry in this window.
+  // All other top-level destinations and new windows stay blocked.
+  content.on('will-navigate',(event,url)=>{
+    if((event.url??url)!==game)event.preventDefault();
+  });
   content.on('before-input-event',(event,input)=>{
     if(input.type!=='keyDown'||input.isAutoRepeat)return;
     if(input.key==='F11')win.setFullScreen(!win.isFullScreen());
@@ -113,12 +117,23 @@ async function selfCheck(){
   const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   const input=()=>document.getElementById('command-Room');
   if(!document.querySelector('#stage canvas'))throw Error('Missing game '+document.body.textContent.slice(0,200));
+  for(let i=0;i<100&&!document.getElementById('start-game');i++)await pause(100);
+  const start=document.getElementById('start-game');
+  if(!start||input()||!document.getElementById('game-menu').open)throw Error('Missing title');
+  start.click();
   const ready=()=>input()&&!input().disabled&&!input().readOnly&&document.querySelector('progress').hidden;
   for(let i=0;i<300&&!ready();i++)await pause(100);
   const canvas=document.querySelector('#stage canvas');
   const status={ok:false,width:canvas.width,height:canvas.height,gl:!!canvas.getContext('webgl2'),
     status:document.querySelector('#status').textContent,input:!!input(),files:!!window.terminalFiles};
   if(!ready()||!status.gl||!status.files)return status;
+  input().value='sleep';
+  input().dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+  const menu=document.getElementById('game-menu');
+  status.menu=menu.open&&menu.dataset.page==='pause'&&document.querySelector('nav').hidden;
+  if(!status.menu)return status;
+  document.getElementById('resume-game').click();
+  if(document.activeElement!==input()||menu.open)return status;
   for(const line of ['ls','cd fileroom']){
     input().value=line;
     input().dispatchEvent(new Event('input',{bubbles:true}));

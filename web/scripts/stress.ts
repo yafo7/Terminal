@@ -18,7 +18,8 @@ const route=[
 ];
 const interruption=['q','quit','ls','cat','run','cd .','cd ../../..','cd missing','mv / /','cd /','run phone','run mic',
   'n','yes','cat 404','mount computer','umount','mv missing cb2-2','del all invalid','echo abc > note','cat note',
-  'cat ../../..','run controller','run radio','run board','y','echo > note','cd box','run dvd','?','键'.repeat(1024)];
+  'cat ../../..','run controller','run radio','run board','y','echo > note','cd box','run dvd','?','键'.repeat(1024),
+  'sleep','cd room','cd /lab','cd studio','draw_your_dream.txt'];
 const seed=new MemoryRoomStorage(rooms).snapshot;
 const rounds=Number(process.argv[2]||1000);
 assert.ok(Number.isSafeInteger(rounds)&&rounds>=route.length);

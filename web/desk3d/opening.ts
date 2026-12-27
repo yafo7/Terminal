@@ -35,6 +35,7 @@ function normalized(line:string){
     .replace(/^q$/,'quit')
     .replace(/^(run (?:phone|light))\.device$/,'$1')
     .replace(/^cat photo1\.txt$/,'cat photo1')
+    .replace(/^cd \/?room\/?$/,'cd ..')
     .replace(/^cd fileroom\/$/,'cd fileroom');
 }
 

@@ -72,7 +72,7 @@ test('game exports final destinations in one revision including cross-room and m
   send('run phone','11098','mv key.obj bookshelf/x02-y02/cb2-2');
   assert.equal(changes.length,1);
   assert.deepEqual(changes[0].edits,[{type:'move',path:'Lab:/bookshelf/x02-y02/box/key.obj',to:'Room:/fileroom/cb2-2/key.obj'}]);
-  send('run radio','FM97.5','run mic','draw_your_dream.txt','run easel','2026-12-25.txt','mv dream.png sketchbook');
+  send('run radio','FM97.5','run mic','draw ur dream','run easel','2026-12-25.txt','mv dream.png sketchbook');
   const copy=changes.at(-1)!;
   assert.equal(copy.edits.length,2);
   assert.equal(copy.after.revision,copy.before.revision+1);
@@ -107,7 +107,7 @@ test('420 elapsed seconds restore all rooms exactly once including locks, device
   assert.equal(bus.entries().length,8);
   send('run phone','82460','cd fileroom/cb2-2','run key');
   assert.equal(send('cd ../cb3-2').entries[0],'diary/');
-  send('run phone','11098','run radio','FM97.5','run mic','draw_your_dream.txt','run easel','2026-12-25.txt','mv dream.png sketchbook','cat easel');
+  send('run phone','11098','run radio','FM97.5','run mic','draw ur dream','run easel','2026-12-25.txt','mv dream.png sketchbook','cat easel');
   assert.equal(bus.awaitingAnswer,true);
   incoming({type:'write',path:'Lab:/added.txt',text:'new'},{type:'remove',path:'Room:/card.txt'});
   const saved=storage.snapshot;

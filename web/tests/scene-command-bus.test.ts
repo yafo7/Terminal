@@ -92,7 +92,7 @@ test('an earlier timer cannot clear a two-stage prompt or its answer',t=>{
   let now=0;
   t.mock.method(performance,'now',()=>now);
   for(const [scene,device,answer] of [
-    ['Room','phone','11098'],['Lab','radio','FM97.5'],['Lab','mic','draw_your_dream.txt'],
+    ['Room','phone','11098'],['Lab','radio','FM97.5'],['Lab','mic','draw ur dream'],
     ['Lab','board','drafting1'],['Studio','easel','diary.txt'],['Studio','radio','FM97.5']
   ] as const){
     const h=harness();
@@ -174,13 +174,13 @@ test('radio and mic use the authored station and switch only after a correct pai
   h.bus.handle('93.4');
   assert.equal(h.output.at(-1)?.reply, '[error] 频道错误');
   h.bus.handle('run mic');
-  h.bus.handle('draw_your_dream.txt');
+  h.bus.handle('draw ur dream');
   assert.equal(h.output.at(-1)?.reply, '[error] 频道错误');
   h.bus.handle('run radio');
   h.bus.handle('FM97.5');
   assert.equal(h.output.at(-1)?.reply, '[ok] 频道已调谐');
   h.bus.handle('run mic');
-  h.bus.handle('draw_your_dream.txt');
+  h.bus.handle('draw ur dream');
   assert.equal(h.output.at(-1)?.reply, '[ok] 播报内容已提交');
   assert.equal(h.selected.at(-1), 6);
 });
@@ -396,7 +396,7 @@ test('unknown commands are rendered in the three-region terminal instead of fall
 test('the mic remains open until an answer, cancellation or a camera change',()=>{
   const {bus}=harness();
   assert.equal(bus.microphoneActive,false);
-  for(const answer of ['q','quit','draw_your_dream.txt']){
+  for(const answer of ['q','quit','draw ur dream']){
     bus.handle('run mic');
     bus.update(performance.now()+60000);
     assert.equal(bus.microphoneActive,true);
@@ -416,8 +416,8 @@ test('the mic remains open until an answer, cancellation or a camera change',()=
 test('only the correct mic submission requests the split voice during scene change', () => {
   const calls:unknown[]=[];
   const h=harness({select:(id,mode)=>calls.push([id,mode])});
-  for(const line of ['run radio','93.4','run mic','draw_your_dream.txt',
-    'run radio','FM97.5','run mic','draw_your_dream.txt'])h.bus.handle(line);
+  for(const line of ['run radio','93.4','run mic','draw ur dream',
+    'run radio','FM97.5','run mic','draw ur dream'])h.bus.handle(line);
   assert.deepEqual(calls,[[6,'broadcast']]);
   assert.deepEqual(h.actions.map(a=>a.args?.[0]),[undefined,'noise',undefined,'rejected',undefined,'tuned',undefined,'broadcast']);
 });

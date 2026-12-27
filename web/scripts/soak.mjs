@@ -14,7 +14,7 @@ const browser=process.env.CHROME_PATH||[
 ].find(existsSync);
 if(!browser)throw Error('Set CHROME_PATH to a Chromium browser.');
 const mode=process.argv[2]||'story';
-if(!['story','timeout','cycles','motion','linear','lifecycle','proof'].includes(mode))throw Error('Unknown scenario');
+if(!['story','timeout','cycles','motion','linear','lifecycle','proof','controls'].includes(mode))throw Error('Unknown scenario');
 const width=Number(process.argv[3]||1280);
 const count=Number(process.argv[4]||3);
 if(!Number.isInteger(width)||width<640||width>4096||!Number.isInteger(count)||count<1||count>100)throw Error('Invalid size/count');
@@ -53,7 +53,7 @@ const server=await createServer({
     },
     transform(code,id){
       if(id.endsWith('/desk3d/main.ts'))return code+
-        '\nexport const inspectTest=()=>({stage,walk,sceneBus,busy,current,requested,waitingForProps,terminal,sceneProps,opening,renderer,countdown,ending,ended,storage});';
+        '\nexport const inspectTest=()=>({stage,walk,sceneBus,busy,current,requested,waitingForProps,terminal,sceneProps,opening,renderer,countdown,ending,ended,storage,view,target,playClock,mix,transport,movie,connectedCall});';
     },
     resolveId(id){if(id==='/__soak.js')return id},
     load(id){if(id==='/__soak.js')return readFileSync('scripts/soak-client.js','utf8')}

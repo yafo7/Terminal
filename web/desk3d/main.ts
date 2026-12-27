@@ -1,3 +1,6 @@
+import { glance, glanceAxis } from './cursor-glance.ts';
+import { playClock, playNow } from './play-clock.ts';
+import { menuOpen, reduced, showPause, titleLoaded } from './game-menu.ts';
 import * as T from 'three';
 import { DvdScreen } from './dvd-screen';
 import { loadStage, number, atelierId, studioId, type Stage } from './stage';
@@ -9,7 +12,7 @@ import { TopBarCatState } from './topbar-cat';
 import { topBarGlyphs } from './phosphor';
 import { cabinetId, inRoom, labDesk, labTable, playableShot, root, setNumber, shotIndex, shots } from './shots';
 import { labNote } from './lab-note';
-import { archive, bench, cabinetAt, initialNote,linkRoom } from './room-files';
+import { archive, cabinetAt, initialNote,linkRoom } from './room-files';
 import { binderPath, bookshelf } from './shelf-path';
 import { MemoryRoomStorage } from './room-storage';
 import { attachDesktop } from './desktop-storage';
@@ -22,7 +25,7 @@ import { Opening } from './opening';
 import { PUZZLE_CONFIG as puzzle } from './puzzleConfig';
 import { isPreview, recordFinish } from './postgame';
 import { Countdown, parseTimecode, timecode } from './countdown';
-import { SceneCommandBus, type SceneAction, type SceneActionResult, type SceneKey } from './scene-command-bus';
+import { SceneCommandBus, type SceneAction, type SceneActionResult, type SceneKey, type SceneTransition } from './scene-command-bus';
 import { ScenePropController } from './scene-props';
 import { SceneSound } from './scene-sound';
 import { mix } from './sound-mix';
@@ -32,7 +35,7 @@ import { audioPanel } from './sound-settings';
 const preview=isPreview(new URL(location.href));
 document.body.classList.toggle('preview',preview);
 if(preview)document.querySelector<HTMLAnchorElement>('.library-link')!.href='./library.html#scenes';
-else document.querySelector('nav')!.setAttribute('aria-label','游戏设置');
+else document.querySelector('nav')!.hidden=true;
 const canvas=document.querySelector('canvas')!;
 const wrapper=document.querySelector('main')!;
 const still=document.querySelector<HTMLImageElement>('#still')!;
@@ -58,6 +61,7 @@ let tuning=new RadioTuning();
 const micSwitch=new MicrophoneSwitch();
 const soundPanel=audioPanel(type=>type==='phone'?sound.call():sound.previewBroadcast(),()=>sound.stopVoice());
 let broadcasting=false;
+let connectedCall:{dialledAt:number;raisedAt?:number;audio?:Promise<void>}|undefined;
 let departingArt:ReturnType<ScenePropController['leaveWithPainting']>;
 let ending=false;
 let ended=false;
@@ -70,7 +74,8 @@ function syncCommandLock(){
     (!sceneBus?.awaitingAnswer&&sceneProps.executing));
 }
 function submitScene(line:string){
-  if(ending||countdown?.checkElapsed())return true;
+  if(ending||menuOpen()||countdown?.checkElapsed())return true;
+  if(line.toLowerCase()==='sleep')return sceneBus!.handle(line);
   const cmd=line.trim().split(/\s+/,1)[0].toLowerCase();
   if(cmd==='q'||cmd==='quit')afterReturn=undefined;
   else if(sceneProps.autoReturning&&!waitingForProps&&sceneBus?.suggestions().includes(cmd)){
@@ -86,9 +91,10 @@ function submitScene(line:string){
   return accepted;
 }
 const cat=new TopBarCatState(topBarGlyphs());
-const deskTerminal=new TerminalScreen(line=>opening?.handle(line)||submitScene(line),'Room');
+const deskTerminal=new TerminalScreen(line=>
+  (line.toLowerCase()!=='sleep'&&opening?.handle(line))||submitScene(line),'Room');
 const atelierTerminal=new TerminalScreen(submitScene,'Studio');
-const note=labNote(initialNote);
+const note=labNote(initialNote,preview);
 const transport=labAudio(message=>{status.value=message},active=>sound.externalMedia(active));
 mix.media(transport.audio);
 const movie=new DvdScreen(document.createElement('video'));
@@ -99,7 +105,7 @@ sceneProps.dvd.onCue=cue=>{
     const disc=sceneBus?.dvdDisc;
     if(!disc)return;
     transport.audio.pause();
-    movie.play(disc,performance.now());
+    movie.play(disc,playNow());
     if(disc.path){
       mix.media(movie.video);
       sound.externalMedia(true);
@@ -116,7 +122,6 @@ let terminal=deskTerminal;
 let tracing:HTMLCanvasElement|undefined;
 const acceptsInput=playableShot;
 document.querySelector('#total')!.textContent=String(shots.length);
-const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 const renderer=canvas.getContext('webgl2',{powerPreference:'high-performance',antialias:false})
   ?new T.WebGLRenderer({canvas,antialias:false,powerPreference:'high-performance'}):null;
 renderer?.setClearColor(0x000000,0);
@@ -125,7 +130,6 @@ let stage:Stage|undefined;
 let requested=-1, current=-1, busy=false, dirty=true;
 let aspect=2560/1140;
 let pointer=-1,x=0,y=0;
-let dragging=false;
 const home=()=>({yaw:0,pitch:0,zoom:1,u:0,v:0});
 const view=home(),target=home();
 let heading=0;
@@ -136,6 +140,43 @@ const editor=cardEditor(bitmap=>{
 const clockPanel=document.querySelector<HTMLFormElement>('#clock-panel')!;
 const clockField=document.querySelector<HTMLInputElement>('#timecode')!;
 let countdown:Countdown|undefined;
+let mirror:ReturnType<typeof attachDesktop>|undefined;
+function pauseGame(){
+  if(ending||menuOpen()||!stage||countdown?.checkElapsed())return;
+  const restart=countdown?.running;
+  countdown?.pause();
+  playClock.pause();
+  mix.pause(true);
+  const playing=[movie.video,transport.audio].filter(el=>!el.paused&&!el.ended);
+  for(const media of playing)media.pause();
+  showPause({
+    resume(){
+      playClock.resume();
+      if(restart)countdown?.start();
+      mix.pause(false);
+      for(const media of playing){
+        if(media.hasAttribute('src')&&!media.ended)void media.play().catch(()=>{});
+      }
+      fit();
+      if(reduced.matches)reset(true);
+      terminal.focus();
+      dirty=true;
+    },
+    async home(){
+      ending=true;
+      if(mirror){
+        storage.reset();
+        await mirror.flush();
+        mirror.close();
+      }
+      const url=new URL(location.href);
+      url.searchParams.delete('preview');
+      url.hash='';
+      history.replaceState(null,'',url);
+      location.reload();
+    }
+  });
+}
 let editingTime=false;
 function showTime(){
   if(!countdown||editingTime)return;
@@ -177,6 +218,7 @@ button('clock-reset').onclick=()=>{
 };
 let timer=0;
 function wake(){
+  if(!preview||menuOpen())return;
   document.body.classList.add('awake');
   clearTimeout(timer);
   timer=window.setTimeout(()=>document.body.classList.remove('awake'),3100);
@@ -202,6 +244,7 @@ if(preview)for(const [i,title] of shots.entries()){
   gallery.append(el);
 }
 function fit(){
+  if(playClock.paused)return;
   const w=Math.min(innerWidth,innerHeight*aspect);
   const h=w/aspect;
   const letterbox=(innerHeight-h)/2;
@@ -229,7 +272,7 @@ function reset(snap=false){
   dirty=true;
 }
 function focusTerminal(){
-  if(!stage||stage.id!==requested||stage.shelf?.wide||!acceptsInput(requested)||!gallery.hidden)return;
+  if(menuOpen()||!stage||stage.id!==requested||stage.shelf?.wide||!acceptsInput(requested)||!gallery.hidden)return;
   if(stage.shelf?.away){
     reset(true);
     stage.shelf.backToScreen();
@@ -272,12 +315,14 @@ function stopWalk(){
   walk=undefined;
   dirty=true;
 }
-function selectView(i:number,transition?:'broadcast'|'painting'){
+function selectView(i:number,transition?:SceneTransition){
   stopWalk();
   optics?.release();
   afterReturn=undefined;
   requested=i;
   broadcasting=transition==='broadcast';
+  connectedCall=transition==='phone'&&current!==requested?{dialledAt:playNow()}:undefined;
+  if(transition==='phone'&&!connectedCall)sceneProps.returnToRest();
   // A cd within Room runs while the controller is busy handling Enter.
   // Blurring its shared input here would discard the next keystroke.
   if(terminal!==terminals[sceneKey(requested)])terminal.depart();
@@ -290,11 +335,11 @@ function selectView(i:number,transition?:'broadcast'|'painting'){
   if(departingArt&&sceneBus?.studioFiles.preview){
     rememberDrawing(sceneBus.studioFiles.preview.name,departingArt.canvas);
   }
-  if(requested!==current&&!departingArt)sceneProps.returnToRest();
+  if(requested!==current&&!departingArt)sceneProps.returnToRest(!!connectedCall);
   const leavingWall=requested!==current&&!!stage?.shelf;
   overviewSince=undefined;
   if(leavingWall)reset(reduced.matches);
-  waitingForProps=sceneProps.returning||leavingWall||!!stage?.shelf?.moving;
+  waitingForProps=!!connectedCall||sceneProps.returning||leavingWall||!!stage?.shelf?.moving;
   if(waitingForProps)return;
   // Finish the command's screen update before even a cached camera can draw.
   queueMicrotask(()=>{if(!busy&&!waitingForProps)void change()});
@@ -324,10 +369,16 @@ function sceneAction(action:SceneAction):SceneActionResult|void{
     if(action.kind==='quit'&&!action.target&&movie.active&&!shelf)sceneProps.dvd.stop();
     if(action.kind==='quit'&&action.target==='radio')stage?.portableRadio?.reset();
     if(action.kind==='radio'&&action.target&&action.args?.length){
-      if(action.scene==='Studio')stage?.portableRadio?.submit(performance.now(),action.target,action.args[0]==='tuned');
-      else tuning.submit(performance.now(),action.target);
+      if(action.scene==='Studio')stage?.portableRadio?.submit(playNow(),action.target,action.args[0]==='tuned');
+      else tuning.submit(playNow(),action.target);
     }
-    sound.action(action);
+    const audio=sound.action(action);
+    if(connectedCall&&audio){
+      const call=connectedCall;
+      call.audio=audio;
+      const done=()=>{call.audio=undefined};
+      void audio.then(done,done);
+    }
     if(!action.media?.caseOnly&&action.media?.device==='dvd')transport.audio.pause();
     if(!action.media?.caseOnly&&action.media?.device==='player'&&action.media.remove&&transport.running)toggleMotor();
     if(action.kind==='run'&&(action.target==='player'||(action.target==='controller'&&action.args?.length))){
@@ -357,7 +408,7 @@ function prepareShelf(){
   // GLB load in the middle of a walk, a prop animation or an active drag.
   const warm=()=>{
     if(ended||ending||busy||parkedLab||warmingShelf||!labTable(current)||current!==requested)return;
-    if(document.hidden||walk||pointer!==-1||performance.now()-lastInputAt<700||
+    if(document.hidden||playClock.paused||walk||pointer!==-1||playNow()-lastInputAt<700||
        sceneProps.executing||sceneProps.viewing||sceneProps.receiverOut||sceneBus?.awaitingAnswer||
        keys.some(k=>target[k]!==view[k])){
       warmTimer=window.setTimeout(warm,900);
@@ -384,7 +435,7 @@ async function change(){
   busy=true;
   status.value='';
   const delay=window.setTimeout(()=>{
-    if(departingArt||route(current,requested))return;
+    if(departingArt||connectedCall||route(current,requested))return;
     wrapper.classList.add('loading');
     progress.hidden=false;
   },250);
@@ -427,6 +478,7 @@ async function change(){
           micSwitch.holdThrough(sound.receive());
         }
         const lastStage=sameRoom?undefined:stage;
+        connectedCall=undefined;
         stage=next;
         stage.id=id;
         sceneProps.attach(stage);
@@ -477,6 +529,8 @@ async function change(){
         replace.title=labDesk(id)?'更换图纸':'更换画作';
         replace.setAttribute('aria-label',replace.title);
         button('keyboard').hidden=!acceptsInput(id)||!!stage.shelf?.wide;
+        titleLoaded();
+        canvas.classList.toggle('fixed-view',acceptsInput(id));
         if(terminal!==nextTerminal)terminal.mount(false);
         terminal=nextTerminal;
         terminal.mount(acceptsInput(id));
@@ -498,7 +552,7 @@ async function change(){
           effect('drawer',.18,.31,0,1.4);
         }
         if(passage){
-          walk=startWalk(lastStage??next,current,next,passage,performance.now(),retireView);
+          walk=startWalk(lastStage??next,current,next,passage,playNow(),retireView);
         }else if(lastStage)retireView(lastStage);
         // The next animation frame is already scheduled. Drawing inside
         // change() used to submit two entire scenes on the final docking tick.
@@ -512,6 +566,7 @@ async function change(){
         aspect=still.naturalWidth/still.naturalHeight;
         still.alt=shots[id];
         still.hidden=false;
+        titleLoaded();
         status.value='WebGL 2 不可用，当前显示 Blender 静帧';
         fit();
       }
@@ -528,6 +583,7 @@ async function change(){
     }
   } catch(e){
     console.error(e);
+    titleLoaded();
     broadcasting=false;
     status.value=`场景 ${number(requested)} 加载失败，按 R 重试`;
     if(current>=0)label(current);
@@ -608,87 +664,94 @@ button('full').onclick=toggleFull;
 curtain.onclick=()=>galleryOpen(false);
 if(preview)window.addEventListener('hashchange',fromURL);
 window.addEventListener('resize',fit);
-window.addEventListener('pointermove',wake,{passive:true});
-window.addEventListener('pointerdown',e=>{
-  sound.unlock();
+const inspection=()=>preview&&!acceptsInput(current);
+function inputAvailable(){
+  return !menuOpen()&&!ending&&gallery.hidden&&!editor.visible()&&
+    !clockPanel.matches(':popover-open')&&!soundPanel.matches(':popover-open');
+}
+function restoreFocus(){
+  if(inputAvailable()&&stage&&stage.id===requested&&!stage.shelf?.wide&&acceptsInput(requested)&&
+    (!terminal.capturing||!document.activeElement?.classList.contains('tok-term-sink')))terminal.focus();
+}
+function atComputer(e:MouseEvent){
+  if(!stage?.shelf?.wide||stage.id!==requested||walk||waitingForProps)return false;
+  const r=canvas.getBoundingClientRect();
+  return stage.shelf.hitComputerBay(stage.camera,(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height);
+}
+function approachComputer(){
+  if(!stage?.shelf?.wide||stage.id!==requested||walk||waitingForProps||!inputAvailable())return;
+  reset(reduced.matches);
+  stage.shelf.approachComputer(playNow(),reduced.matches);
+  button('keyboard').hidden=false;
+  canvas.classList.remove('over-device');
+  terminal.setExecuting(stage.shelf.moving);
+  focusTerminal();
+}
+function glanceAllowed(){
+  return !reduced.matches&&inputAvailable()&&stage?.id===requested&&!walk&&!waitingForProps&&
+    !stage.shelf?.wide&&!stage.shelf?.moving&&!stage.shelf?.mounted&&!stage.shelf?.boxOpen&&
+    !stage.studio?.holding&&!stage.album?.holding&&!sceneProps.viewing&&!departingArt;
+}
+function centerGlance(){
+  if(!inspection())target.yaw=target.pitch=0;
+}
+window.addEventListener('focus',restoreFocus);
+window.addEventListener('blur',centerGlance);
+document.documentElement.addEventListener('pointerleave',centerGlance);
+window.addEventListener('pointermove',e=>{
+  if(menuOpen())return;
   wake();
-  if(e.target instanceof Element&&e.target.closest('nav')&&!e.target.closest('#keyboard'))terminal.release();
+  if(inspection()||!glanceAllowed()||e.pointerType==='touch')return;
+  const rect=canvas.getBoundingClientRect();
+  target.yaw=glanceAxis((e.clientX-rect.left)*2/rect.width-1);
+  target.pitch=glanceAxis((e.clientY-rect.top)*2/rect.height-1);
 },{passive:true});
-function screenAt(e:MouseEvent){
-  if(!stage||stage.id!==requested||!acceptsInput(requested)||!!walk||stage.shelf?.wide)return;
-  const r=canvas.getBoundingClientRect();
-  return stage.screenPoint((e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height);
-}
-function deviceAt(e:MouseEvent){
-  if(!stage||stage.id!==requested||stage.scene.overrideMaterial||walk||stage.shelf?.moving)return;
-  if(!stage.rack&&!stage.shelf?.wide)return;
-  const r=canvas.getBoundingClientRect();
-  const u=(e.clientX-r.left)/r.width,v=(e.clientY-r.top)/r.height;
-  if(stage.shelf?.hitComputerBay(stage.camera,u,v))return 'computer-bay';
-  return stage.rack?.hit(u,v);
-}
-canvas.onpointerdown=e=>{
-  if(e.button!==0||pointer!==-1||walk||waitingForProps)return;
+window.addEventListener('pointerdown',e=>{
+  if(menuOpen())return;
+  if(preview&&e.target instanceof Element&&e.target.closest('nav,#gallery,#clock-panel,#sound-panel,#card-proof,#curtain')){
+    if(e.target.closest('nav')&&!e.target.closest('#keyboard'))terminal.release();
+    sound.unlock();
+    wake();
+    return;
+  }
+  if(inspection())return;
+  // Include letterbox bars. Suppress the browser's default focus transfer
+  // without stealing focus from real menus, IME composition or the OS.
   e.preventDefault();
-  dragging=false;
+  restoreFocus();
+});
+window.addEventListener('contextmenu',e=>{
+  if(!inspection()&&!menuOpen())e.preventDefault();
+});
+canvas.onpointerdown=e=>{
+  if(!inspection()||e.button!==0||pointer!==-1)return;
+  e.preventDefault();
   canvas.setPointerCapture(e.pointerId);
   pointer=e.pointerId;x=e.clientX;y=e.clientY;
 };
 canvas.onlostpointercapture=()=>pointer=-1;
 canvas.onpointermove=e=>{
-  if(stage?.shelf?.moving||walk||waitingForProps)return;
-  if(pointer!==e.pointerId){
-    canvas.classList.toggle('over-crt',!!screenAt(e));
-    canvas.classList.toggle('over-device',!!deviceAt(e));
+  if(!inspection()){
+    canvas.classList.toggle('over-device',atComputer(e));
     return;
   }
-  if(stage?.shelf?.boxOpen||stage?.studio?.holding||stage?.album?.holding||sceneProps.viewing||departingArt)return;
-  if(!dragging&&Math.hypot(e.clientX-x,e.clientY-y)<4)return;
-  dragging=true;
+  if(pointer!==e.pointerId)return;
   const speed=.72/(canvas.clientWidth*target.zoom);
   target.yaw=T.MathUtils.clamp(target.yaw-(e.clientX-x)*speed,-.167,.167);
   target.pitch=T.MathUtils.clamp(target.pitch+(e.clientY-y)*speed,-.046,.123);
   x=e.clientX;y=e.clientY;
 };
-canvas.onpointerup=e=>{
-  if(pointer!==e.pointerId||dragging||stage?.shelf?.moving||walk||waitingForProps)return;
-  const device=deviceAt(e);
-  if(device==='computer-bay'){
-    if(!stage?.shelf)return;
-    reset(reduced.matches);
-    stage.shelf.approachComputer(performance.now(),reduced.matches);
-    button('keyboard').hidden=false;
-    canvas.classList.remove('over-device');
-    terminal.setExecuting(stage.shelf.moving);
-    focusTerminal();
-    return;
-  }
-  if(device){
-    leaveScreen();
-    if(device==='motor'){
-      sceneAction({kind:'run',scene:'Lab',cwd:bench,target:'controller',args:[transport.running?'no':'yes']});
-    }else if(sceneBus?.dvdDisc){
-      if(!sceneProps.executing&&!sceneBus.awaitingAnswer)submitScene('run DVD');
-    }else{
-      effect('switch',.2,.26);
-      transport.press(device);
-    }
-    dirty=true;
-    return;
-  }
-  const hit=screenAt(e);
-  if(hit){
-    focusTerminal();
-  }else if(stage&&acceptsInput(stage.id))leaveScreen();
+canvas.onclick=e=>{
+  if(e.button===0&&atComputer(e))approachComputer();
 };
 canvas.onwheel=e=>{
   e.preventDefault();
   if(walk||waitingForProps||stage?.shelf?.moving)return;
-  if(!e.ctrlKey&&!e.altKey&&((stage&&inRoom(stage.id))||stage?.id===atelierId||terminal.capturing)&&screenAt(e)){
-    terminal.scroll(-Math.sign(e.deltaY)*(Math.abs(e.deltaY)>50?3:1));
+  if(!inspection()){
+    if(terminal.capturing&&terminal.readingLongText&&!e.ctrlKey&&!e.altKey)
+      terminal.scroll(-Math.sign(e.deltaY)*(Math.abs(e.deltaY)>50?3:1));
     return;
   }
-  if(stage?.shelf?.mounted||stage?.shelf?.boxOpen||stage?.studio?.holding||stage?.album?.holding||sceneProps.viewing||departingArt)return;
   const rect=canvas.getBoundingClientRect();
   const zoom=T.MathUtils.clamp(target.zoom*Math.exp(-.00125*e.deltaY),1,3);
   const span=1/target.zoom-1/zoom;
@@ -697,35 +760,33 @@ canvas.onwheel=e=>{
   target.zoom=zoom;
 };
 canvas.ondblclick=e=>{
-  if(walk||stage?.shelf?.moving||stage?.studio?.holding||stage?.album?.holding||sceneProps.viewing||departingArt)return;
-  if(!screenAt(e)){
-    if(!deviceAt(e))reset();
-    return;
-  }
-  if(stage?.id!==cabinetId)return;
-  if(target.zoom>1){reset();return}
-  // Fit the whole face in the reading view even if the stool moves in Blender.
-  const center=stage.caretPoint(.5,.5);
-  const top=stage.caretPoint(.5,0),bottom=stage.caretPoint(.5,1);
-  if(!center||!top||!bottom)return;
-  const cabinetZoom=T.MathUtils.clamp(.66*view.zoom/Math.abs(bottom.y-top.y),1,3);
-  const offset=(v:number)=>T.MathUtils.clamp(v-.5/cabinetZoom,0,1-1/cabinetZoom);
-  target.u=offset(view.u+center.x/view.zoom);
-  target.v=offset(view.v+center.y/view.zoom);
-  target.zoom=cabinetZoom;
+  e.preventDefault();
+  if(inspection())reset();
 };
 canvas.addEventListener('webglcontextlost',e=>{
   e.preventDefault();
   status.value='显卡连接中断，正在等待恢复';
 });
 canvas.addEventListener('webglcontextrestored',()=>location.reload());
+let entryKey='';
+window.onkeyup=e=>{if((e.code||e.key)===entryKey)entryKey=''};
 window.onkeydown=e=>{
-  lastInputAt=performance.now();
+  if(menuOpen())return;
+  if(e.repeat&&entryKey&&(e.code||e.key)===entryKey){e.preventDefault();return}
+  lastInputAt=playNow();
   cat.onUserKeyActivity();
   if(ending){e.preventDefault();return}
   sound.unlock();
   if(editor.visible()||clockPanel.matches(':popover-open')||soundPanel.matches(':popover-open'))return;
-  if(e.key==='Escape'&&departingArt){e.preventDefault();return}
+  if(gallery.hidden&&stage?.shelf?.wide){
+    e.preventDefault();
+    if(!e.repeat&&!walk&&!waitingForProps&&current===requested){
+      entryKey=e.code||e.key;
+      approachComputer();
+    }
+    return;
+  }
+  if(e.key==='Escape'&&(departingArt||connectedCall||broadcasting)){e.preventDefault();return}
   if(e.key==='Escape'&&!e.isComposing&&gallery.hidden&&!opening?.locked&&
       (sceneProps.viewing||sceneProps.receiverOut||(terminal.capturing&&(terminal.readingLongText||sceneBus?.viewingBoard))||
         (movie.active&&terminal===labTerminal&&!stage?.shelf))){
@@ -734,7 +795,13 @@ window.onkeydown=e=>{
     focusTerminal();
     return;
   }
+  if(!preview)restoreFocus();
   if(terminal.capturing&&gallery.hidden){
+    if(e.key==='Escape'&&!preview&&!e.isComposing){e.preventDefault();return}
+    if(e.key==='Tab'&&(sceneBus?.microphoneActive||e.shiftKey&&!preview)){e.preventDefault();return}
+    if(stage?.shelf?.away&&e.key==='Enter'&&e.target instanceof HTMLInputElement&&!e.target.value){
+      e.preventDefault();focusTerminal();return;
+    }
     if(!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.isComposing&&!e.repeat&&
        (e.key.length===1||e.key==='Backspace'||e.key==='Enter'))typing(e.key==='Enter',stage?.id===atelierId ? .32 : stage?.id===0 ? .15 : 0);
     terminal.key(e,scope=>sceneBus?.completionEntries(scope)??[]);
@@ -746,7 +813,10 @@ window.onkeydown=e=>{
   if(key==='enter'&&stage&&acceptsInput(stage.id)&&gallery.hidden&&!(e.target instanceof HTMLButtonElement)){
     e.preventDefault();focusTerminal();return;
   }
-  if(!preview&&!['escape','r','f','h'].includes(key))return;
+  if(!preview){
+    if(key==='r'&&current!==requested&&!busy&&!waitingForProps&&!connectedCall)void change();
+    return;
+  }
   if(/^[0-9]$/.test(key)){select((Number(key)||10)-1);return}
   switch(key){
     case 'arrowleft':case 'arrowright':
@@ -770,6 +840,7 @@ let last=0, lastTube=0;
 const keys=Object.keys(view) as (keyof typeof view)[];
 document.addEventListener('visibilitychange',()=>countdown?.checkElapsed());
 function draw(time:number){
+  if(playClock.paused)return;
   countdown?.checkElapsed();
   if(ended)return;
   if(!stage||!optics||document.hidden)return;
@@ -779,11 +850,15 @@ function draw(time:number){
   if(stage.backlight?.update(time,!!sceneBus?.boardActive))dirty=true;
   if(stage.shelf?.update(time)){
     dirty=true;
-    if(stage.shelf.away&&terminal.capturing)leaveScreen();
   }
   // First return a lifted file, then close any binder/drawer, dock the CRT
   // and dolly out. Only a rendered, stationary overview can start the turn.
-  const settled=waitingForProps&&!sceneProps.returning&&!stage.shelf?.moving&&!busy;
+  // Even an immediately pasted number must play the whole pickup. Keep the
+  // live handset at the ear through the last tone and the next scene's load.
+  if(connectedCall&&sceneProps.receiverRaised)connectedCall.raisedAt??=time;
+  const callReady=!connectedCall||(!connectedCall.audio&&connectedCall.raisedAt!==undefined&&
+    time-connectedCall.raisedAt>=460&&time-connectedCall.dialledAt>=820);
+  const settled=callReady&&waitingForProps&&!sceneProps.returning&&!stage.shelf?.moving&&!busy;
   if(settled&&requested!==current&&stage.shelf&&!stage.shelf.wide){
     stage.shelf.leaveWall(time,reduced.matches);
   }
@@ -848,9 +923,13 @@ function draw(time:number){
     if(stage.id===cabinetId&&sceneBus?.cwd===archive+'/sketchbook')
       sceneProps.handleAction({kind:'change-directory',scene:'Room',cwd:sceneBus.cwd,target:cabinetAt(sceneBus.cwd)});
   }
+  if((target.yaw||target.pitch)&&!inspection()&&!glanceAllowed())centerGlance();
+  // Both receivers come within a few pixels of the upper bezel at full lift.
+  if(sceneProps.receiverOut&&target.pitch>.13)target.pitch=.13;
   const moving=propMoving||keys.some(k=>view[k]!==target[k]);
   if(!moving&&!dirty&&(reduced.matches||time-last<1000/24))return;
-  const a=reduced.matches?1:1-Math.exp(-.018*(time-last));
+  const rate=inspection() ? .018 : .009;
+  const a=reduced.matches?1:1-Math.exp(-rate*T.MathUtils.clamp(time-last,0,75));
   last=time;
   for(const k of keys){
     const remain=target[k]-view[k];
@@ -859,7 +938,11 @@ function draw(time:number){
   clock.value=reduced.matches?0:time/1000;
   const redraw=dirty||moving||(!reduced.matches&&stage.id===atelierId)||(activeScreen&&time-lastTube>1000/(inRoom(stage.id)?30:17));
   if(redraw){
-    stage.frame(view.yaw,view.pitch,view.zoom,view.u,view.v,heading);
+    if(inspection())stage.frame(view.yaw,view.pitch,view.zoom,view.u,view.v,heading);
+    else{
+      stage.frame(0,0,1,0,0,heading);
+      glance(stage.camera,view.yaw,view.pitch);
+    }
     if(activeScreen&&terminal.capturing){
       const p=stage.caretPoint(terminal.caret.x,terminal.caret.y);
       if(p){
@@ -880,7 +963,7 @@ function draw(time:number){
 function animate(time:number){
   if(ended)return;
   requestAnimationFrame(animate);
-  draw(time);
+  draw(playClock.frame(time));
 }
 // The desktop host will attach its watcher and write queue here. The web
 // build only mutates this instance, never the installation or author files.
@@ -905,6 +988,7 @@ sceneBus=new SceneCommandBus({
   },
   getScene:()=>sceneKey(requested),
   select:selectView,
+  onSleep:pauseGame,
   recordPlaying:()=>transport.running,
   viewing:()=>sceneProps.viewing,
   onLocked:()=>effect('lock',.25,.14,0,.83),
@@ -914,7 +998,7 @@ sceneBus=new SceneCommandBus({
   onCommandError:()=>cat.onCommandError(),
   action:sceneAction,
   present:frame=>terminals[frame.scene].present(frame,!!opening?.active),
-  initialNote:note.initial,
+  initialNote:preview?note.initial:undefined,
   writeNote:(value,origin)=>{
     if(origin==='reset')note.reset(value);
     else note.write(value);
@@ -935,6 +1019,7 @@ sceneBus=new SceneCommandBus({
   },
   onFilesReset:()=>{
     afterReturn=undefined;
+    connectedCall=undefined;
     broadcasting=false;
     departingArt=undefined;
     optics?.release();
@@ -990,8 +1075,8 @@ function syncStudio(){
 // Register after the bus so the active image has already followed the edit.
 storage.subscribe(syncStudio);
 if(window.terminalFiles){
-  const mirror=attachDesktop(storage,window.terminalFiles);
-  window.addEventListener('pagehide',()=>mirror.close(),{once:true});
+  mirror=attachDesktop(storage,window.terminalFiles);
+  window.addEventListener('pagehide',()=>mirror?.close(),{once:true});
   await mirror.ready;
 }
 // The scene catalogue can still open the original free inspection view.

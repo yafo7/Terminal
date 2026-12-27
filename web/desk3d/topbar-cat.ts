@@ -1,3 +1,4 @@
+import { playNow } from './play-clock.ts';
 const sleeping='(=-.-=)', awake='(=o.o=)', flat='(=-_-=)', happy='(=^.^=)';
 const exitStep=65;
 const idleTime=30000;
@@ -25,7 +26,7 @@ export class TopBarCatState {
   private remaining=Infinity;
   private exit?:{start:number;length:number};
 
-  constructor(glyphs:Glyphs={not:false,music:false},now=()=>performance.now(),random=Math.random){
+  constructor(glyphs:Glyphs={not:false,music:false},now=()=>playNow(),random=Math.random){
     this.now=now;
     this.random=random;
     this.glyphs=glyphs;

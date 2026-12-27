@@ -10,6 +10,7 @@ import {PUZZLE_CONFIG as config} from '../desk3d/puzzleConfig.ts';
 if(!process.argv[2])throw Error('Pass an extracted TerminalSeven-win32-x64 directory');
 const src=resolve(process.argv[2]),dest=mkdtempSync(resolve('.build/desktop-test-'));
 const story=process.argv[3]==='story';
+const menus=process.argv[3]==='controls';
 const archive=join(src,'resources/app.asar');
 if(!existsSync(archive))throw Error(archive);
 const main=join(dest,'resources/app/main.cjs');
@@ -26,6 +27,10 @@ function observe(content,root,fs,join,story){
     if(event.message==='EXTERNAL'){
       if(fs.readFileSync(note,'utf8')!=='82460')throw Error('Echo did not reach disk');
       fs.writeFileSync(note,'edited-outside');
+    }
+    if(event.message==='PAUSED-PAST-DEADLINE'){
+      if(fs.readFileSync(note,'utf8')!=='edited-outside')throw Error('Disk reset during pause');
+      console.log('DISK-PAUSE-OK');
     }
   });
   return ()=>{
@@ -49,11 +54,97 @@ const test=code.split('async function selfCheck()')[0]
   .replace('if(status.ok){','verifyReset();if(status.ok){');
 if(!test.includes('verifyReset()'))throw Error('Missing desktop probe');
 const args=JSON.stringify([lessons.map(l=>l.command),config,story]);
-writeFileSync(main,test+'\nasync function selfCheck(){return ('+play.toString()+')(...'+args+')}');
+if(menus){
+  const probe=code.replace('const status=await content.executeJavaScript',
+    'return ('+checkMenus.toString()+')(content,win,root,seed,fs,join);const status=await content.executeJavaScript');
+  if(probe===code)throw Error('Desktop menu probe missing');
+  writeFileSync(main,probe);
+}else writeFileSync(main,test+'\nasync function selfCheck(){return ('+play.toString()+')(...'+args+')}');
 try{
   const result=spawnSync(join(dest,'TerminalSeven.exe'),['--self-check'],{windowsHide:true,stdio:'inherit',timeout:550000});
   if(result.status!==0)throw result.error??Error('Desktop soak failed '+result.status);
 }finally{rmSync(dest,{recursive:true,force:true,maxRetries:5,retryDelay:500})}
+
+// This run uses the same hidden, disposable application and GameFiles as the
+// disk route above. Navigation and window.close() must both reach Electron.
+async function checkMenus(content,win,root,seed,fs,join){
+  console.log('MENU-TITLE');
+  const run=fn=>content.executeJavaScript('('+fn.toString()+')()',true);
+  const wait=ms=>new Promise(r=>setTimeout(r,ms));
+  const ready=async test=>{
+    for(let i=0;i<230;i++){if(await run(test))return;await wait(100)}
+    throw Error('Desktop menu timeout');
+  };
+  // Exercise Chromium defaults, including the focus transfer synthetic
+  // dispatchEvent omits. All input goes to the isolated WebContents only.
+  const key=async keyCode=>{
+    content.sendInputEvent({type:'keyDown',keyCode});
+    if(keyCode.length===1)content.sendInputEvent({type:'char',keyCode});
+    content.sendInputEvent({type:'keyUp',keyCode});
+    await wait(45);
+  };
+  const click=async(x,y,button='left')=>{
+    const point={x:Math.round(x),y:Math.round(y)};
+    content.sendInputEvent({type:'mouseMove',...point});
+    for(const type of ['mouseDown','mouseUp'])
+      content.sendInputEvent({type,...point,button,clickCount:1});
+    await wait(120);
+  };
+  await ready(()=>!!document.getElementById('start-game'));
+  await click(...await run(()=>{
+    const r=document.getElementById('start-game').getBoundingClientRect();
+    return [r.x+r.width/2,r.y+r.height/2];
+  }));
+  await ready(()=>document.activeElement?.id==='command-Room'&&!document.activeElement.readOnly);
+  console.log('MENU-ROOM');
+  const note=join(root,'Lab','note.txt');
+  fs.writeFileSync(note,'disk-menu');
+  const [width,height]=await run(()=>{
+    window.clickTest={blur:0,context:0,down:0};
+    document.activeElement.addEventListener('blur',()=>clickTest.blur++);
+    window.addEventListener('contextmenu',e=>{if(e.defaultPrevented)clickTest.context++});
+    window.addEventListener('pointerdown',e=>{if(e.defaultPrevented)clickTest.down++});
+    return [innerWidth,innerHeight];
+  });
+  await key('s');
+  for(const [x,y] of [[.3,.39],[.9,.8],[.1,.9],[.5,.01],[.75,.99]]){
+    await click(x*width,y*height);
+    await click(x*width,y*height,'right');
+  }
+  await key('Escape');
+  for(const letter of 'leep')await key(letter);
+  const state=await run(()=>({...clickTest,id:document.activeElement.id,text:document.activeElement.value,
+    menu:document.getElementById('game-menu').open}));
+  if(state.blur||state.id!=='command-Room'||state.text!=='sleep'||state.menu||state.down!==10||state.context!==5)
+    throw Error('Unexpected scene input '+JSON.stringify(state));
+  console.log('NATIVE-INPUT-OK',JSON.stringify(state));
+  await key('Return');
+  await ready(()=>document.getElementById('game-menu').dataset.page==='pause');
+  await key('Down');
+  await key('Return');
+  await ready(()=>document.getElementById('game-menu').dataset.page==='settings');
+  await run(()=>{
+    const volume=document.getElementById('volume-speech');
+    volume.value='24';
+    volume.dispatchEvent(new Event('input',{bubbles:true}));
+    document.getElementById('settings-back').click();
+  });
+  console.log('MENU-PAUSED');
+  const loaded=new Promise(resolve=>content.once('did-finish-load',resolve));
+  await run(()=>{setTimeout(()=>document.getElementById('return-home').click(),50)});
+  await Promise.race([loaded,wait(9500).then(()=>{throw Error('Home did not load')})]);
+  console.log('MENU-RELOADED');
+  await ready(()=>!!document.getElementById('start-game'));
+  if(fs.readFileSync(note,'utf8')!==seed.files['Lab:/']['note.txt'])throw Error('Menu did not reset disk');
+  await run(()=>{
+    document.getElementById('open-settings').click();
+    if(document.getElementById('volume-speech').value!=='24')throw Error('Settings lost on reload');
+    document.getElementById('settings-back').click();
+  });
+  win.once('closed',()=>console.log('DISK-MENU-EXIT-OK'));
+  console.log('MENU-EXIT');
+  await run(()=>{setTimeout(()=>document.getElementById('exit-game').click(),50)});
+}
 
 async function play(commands,p,story){
   const wait=ms=>new Promise(r=>setTimeout(r,ms));
@@ -82,6 +173,9 @@ async function play(commands,p,story){
       throw Error('Missing file after '+line);
     if(line==='cd sketchbook')await until(()=>input.previousElementSibling.textContent.includes('/sketchbook'),6000);
   }
+  await until(()=>document.getElementById('start-game'));
+  document.getElementById('start-game').click();
+  await until(()=>current()&&!current().readOnly);
   for(const line of commands)await send(line,250);
   await send('run phone');
   await until(()=>current()&&!current().readOnly);
@@ -97,6 +191,7 @@ async function play(commands,p,story){
   console.log('DISK-ROUNDTRIP-OK');
   if(story){
     const run=async(...lines)=>{for(const line of lines)await send(line)};
+    let visits=0;
     async function wall(){
       await send('cd /bookshelf',4600);
       const canvas=document.querySelector('#stage canvas');
@@ -106,13 +201,15 @@ async function play(commands,p,story){
           const point={clientX:box.left+i*box.width/36,clientY:box.top+j*box.height/36};
           canvas.onpointermove({...point,pointerId:1});
           if(canvas.classList.contains('over-device')){
-            canvas.onpointerup({...point,pointerId:-1});
+            if(++visits%2===1)canvas.dispatchEvent(new MouseEvent('click',{...point,bubbles:true,button:0}));
+            else window.dispatchEvent(new KeyboardEvent('keydown',{key:'k',bubbles:true,cancelable:true}));
             return true;
           }
         }
         return false;
       });
-      await wait(1800);
+      await until(()=>current()&&!current().readOnly);
+      if(current().value)throw Error('Unexpected text from panorama');
       await send('mount computer');
     }
     const call=async number=>{
@@ -146,7 +243,20 @@ async function play(commands,p,story){
     await until(()=>localStorage.getItem(p.clearedKey)==='true');
     return {ok:true,ms:Math.round(performance.now()-start)};
   }
-  await until(()=>document.querySelector('.terminal-ending'),430000);
+  // Cross the original deadline with the pause menu open. A stale timeout
+  // must not restore GameFiles while the clock is stopped.
+  const deadline=start+p.durationSeconds*1000;
+  await wait(Math.max(0,deadline-12000-performance.now()));
+  await send('sleep');
+  const menu=document.getElementById('game-menu');
+  await wait(Math.max(0,deadline+2500-performance.now()));
+  if(!menu.open||menu.dataset.page!=='pause'||document.querySelector('.terminal-ending'))
+    throw Error('Round ended during sleep');
+  console.log('PAUSED-PAST-DEADLINE');
+  const resumed=performance.now();
+  document.getElementById('resume-game').click();
+  await until(()=>document.querySelector('.terminal-ending'),20000);
+  if(performance.now()-resumed<5000)throw Error('Countdown included menu time');
   await wait(800);
   return {ok:true,ms:Math.round(performance.now()-start)};
 }

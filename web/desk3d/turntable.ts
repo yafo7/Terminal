@@ -1,3 +1,4 @@
+import { playNow } from './play-clock.ts';
 import * as T from 'three';
 import { CASE_MS, type CaseTransfer, type CaseSound } from './media-case.ts';
 import { angle, ramp, spinRadians, type Motion } from './prop-motion.ts';
@@ -109,7 +110,7 @@ export class Turntable {
     this.parts.disc.visible=!this.empty;
     if(this.change&&this.change.remove===undefined)this.parts.seat(this.change.elapsed/this.change.duration);
   }
-  setPlaying(on:boolean,now=performance.now(),delay=0){
+  setPlaying(on:boolean,now=playNow(),delay=0){
     this.relay=undefined;
     if(on===this.requested||(on&&this.ejected))return;
     if(delay>0){
@@ -128,7 +129,7 @@ export class Turntable {
     this.contactAt=undefined;
     this.onContact?.(false,this.played);
   }
-  transfer(remove:boolean,now=performance.now(),route?:CaseTransfer){
+  transfer(remove:boolean,now=playNow(),route?:CaseTransfer){
     if(remove&&this.ejected)return false;
     const duration=route?CASE_MS.closed:1650;
     if(!this.exchange(duration,now))return false;
@@ -139,7 +140,7 @@ export class Turntable {
     if(!this.phase)this.parts?.travel(0,remove,route);
     return true;
   }
-  exchange(duration:number,now=performance.now()){
+  exchange(duration:number,now=playNow()){
     if(!this.parts||this.change)return false;
     this.update(now);
     this.last=now;

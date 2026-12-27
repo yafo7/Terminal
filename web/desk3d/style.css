@@ -3,10 +3,12 @@
 html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #000 }
 body { color: var(--ink); font: 14px/1.5 "Microsoft YaHei UI",system-ui,sans-serif; user-select: none }
 [hidden] { display: none !important }
-body:not(.preview) :is(.library-link,#listen,#broadcast,#clock,#card,#turn,#replace,#picker) {display:none!important}
+body:not(.preview) :is(nav,#sound-panel,#clock-panel) {display:none!important}
 main { position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden }
 canvas, #still { grid-area: 1 / 1; display: block; touch-action: none; cursor: grab; max-width: 100vw; max-height: 100vh }
 canvas:active { cursor: grabbing }
+body:not(.preview) canvas, canvas.fixed-view { cursor: default }
+body:not(.preview) canvas.over-device { cursor: pointer }
 canvas.over-crt { cursor: text }
 canvas.over-device { cursor: pointer }
 /* Native text entry for IME, selection, and assistive technology. Only the

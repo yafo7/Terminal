@@ -78,7 +78,7 @@ test('index stays in sync with the path, locks, cap-free device names and the au
   const lab=send('run phone','11098');
   assert.equal(lab.prompt,'Lab:/$');
   assert.deepEqual(lab.entries,['computer','keyboard','mic','phone','radio','bookshelf/','workbench/','note.txt']);
-  const studio=send('run radio','FM97.5','run mic','draw_your_dream.txt');
+  const studio=send('run radio','FM97.5','run mic','draw ur dream');
   assert.deepEqual(studio.entries,['computer','easel','keyboard','radio','diary/','sketchbook/']);
   assert.equal(studio.prompt,'Studio:/$');
   assert.deepEqual(send('cd sketchbook').entries,puzzle.portfolio);

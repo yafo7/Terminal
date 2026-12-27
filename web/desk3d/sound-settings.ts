@@ -1,4 +1,4 @@
-import { mix, type Bus } from './sound-mix';
+import { busLabels as names, mix, type Bus } from './sound-mix';
 
 export function audioPanel(audition:(type:'phone'|'radio')=>Promise<void>|undefined,stop:()=>void){
   const panel=document.querySelector<HTMLElement>('#sound-panel')!;
@@ -13,7 +13,6 @@ export function audioPanel(audition:(type:'phone'|'radio')=>Promise<void>|undefi
     listen.textContent=playing==='phone'?'停止试听':'试听来电';
     broadcast.textContent=playing==='radio'?'停止试听':'试听播音';
   };
-  const names:Record<Bus,string>={master:'总音量',music:'配乐',space:'环境',effects:'音效',speech:'人声'};
   for(const key of Object.keys(names) as Bus[]){
     const label=document.createElement('label');
     label.textContent=names[key];

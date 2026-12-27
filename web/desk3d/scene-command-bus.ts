@@ -1,3 +1,4 @@
+import { playNow } from './play-clock.ts';
 import { RoomFiles, archive, bench, board, fileRoom, cabinetAt, linkRoom, rack, roots as SCENE_ROOT, type SceneKey } from './room-files.ts';
 export type { SceneKey } from './room-files.ts';
 import { binderPath, bookshelf, onBookshelf, shelfHint, shelfNote } from './shelf-path.ts';
@@ -51,6 +52,7 @@ export interface TerminalFrame {
   description: string;
 }
 
+export type SceneTransition='broadcast'|'painting'|'phone';
 export interface SceneCommandBusOptions {
   ids: {
     room: number;
@@ -61,7 +63,8 @@ export interface SceneCommandBusOptions {
     studio: number;
   };
   getScene: () => SceneKey;
-  select: (id: number, transition?: 'broadcast'|'painting') => void;
+  select: (id: number, transition?: SceneTransition) => void;
+  onSleep?:()=>void;
   action?: (action: SceneAction) => void | SceneActionResult;
   onLocked?: () => void;
   onCommandSuccess?:(cmd:string,target:string,emptyDirectory?:string)=>void;
@@ -273,7 +276,7 @@ export class SceneCommandBus {
   }
 
   suggestions(): string[] {
-    const names=['ls', 'pwd', 'cd', 'cat', 'quit', 'run', 'mv', 'echo', deleteParts[0], 'help'];
+    const names=['ls', 'pwd', 'cd', 'cat', 'quit', 'run', 'mv', 'echo', deleteParts[0], 'help', 'sleep'];
     if(onBookshelf(this.cwd))names.push('mount','umount','unmount');
     return names;
   }
@@ -287,6 +290,11 @@ export class SceneCommandBus {
   handle(rawLine: string): boolean {
     const line = rawLine.trim();
     if (!line) return false;
+    // Pausing must not consume an answer, replace a page or cancel its timer.
+    if (line.toLowerCase()==='sleep') {
+      this.options.onSleep?.();
+      return true;
+    }
 
     // A move can still change a directory after its animation is accepted.
     // Publish only the final state, including the target location of a call.
@@ -409,7 +417,8 @@ export class SceneCommandBus {
   private cd(line:string,target:string){
     const value=clean(target);
     const old=this.cwd;
-    const next=this.files.directory(old,old===fileRoom&&value==='.'?'..':value);
+    const home=value.replace(/\\/g,'/').replace(/^\/+|\/+$/g,'').toLowerCase()===this.scene().toLowerCase();
+    const next=this.files.directory(old,home?'/':old===fileRoom&&value==='.'?'..':value);
     if(!next)return this.typo(line,'cd: '+value+': No such file or directory','路径不存在：'+value);
     if(this.locked(next))return this.denied(line);
     if(old===next)return this.pwd(line);
@@ -522,7 +531,7 @@ export class SceneCommandBus {
     const singleRun = (reply: string, description: string, params: string[] = []) => {
       const handled = this.emit(line, reply, description, this.action('run', normalized, params,normalized==='cup'?description:undefined));
       if (this.lastResult.accepted && !this.pending) {
-        this.resetAt = performance.now() + 3000;
+        this.resetAt = playNow() + 3000;
       }
       return handled;
     };
@@ -543,7 +552,7 @@ export class SceneCommandBus {
         return this.emit(line, '[error] 麦克风只在 Lab 可用', '请先拨号回到 Lab。');
       }
       this.pending = { kind: 'mic-content' };
-      return this.emit(line, '[ok] 麦克风已开启', '请选择要播报的文本文件。', this.action('mic', 'mic'));
+      return this.emit(line, '[ok] 麦克风已开启', '请输入播音内容。', this.action('mic', 'mic'));
     }
     if(normalized==='dvd'){
       const disc=this.dvdDisc;
@@ -740,13 +749,13 @@ export class SceneCommandBus {
       if (answer === puzzle.labPhone) {
         this.boardUntil=0;
         this.paths.Lab = SCENE_ROOT.Lab;
-        this.options.select(this.options.ids.lab);
+        this.options.select(this.options.ids.lab,'phone');
         return this.emit(line, '[ok] 已接通研究员', 'Lab:/ · 调查员号码：'+puzzle.roomPhone, this.action('phone', answer, ['connected']));
       }
       if (answer === puzzle.roomPhone) {
         this.boardUntil=0;
         this.paths.Room = SCENE_ROOT.Room;
-        this.options.select(this.options.ids.room);
+        this.options.select(this.options.ids.room,'phone');
         return this.emit(line, '[ok] 已接通调查员', 'Room:/', this.action('phone', answer, ['connected']));
       }
       return this.emit(line, '[error] 无法接通', '未找到对应的电话号码。', this.action('phone', answer, ['busy']));
@@ -772,10 +781,7 @@ export class SceneCommandBus {
       if (!this.radioTuned) {
         return this.emit(line, '[error] 频道错误', '我不知道自己在和谁对话。', this.action('mic', answer, ['rejected']));
       }
-      const message=this.files.lookup(this.cwd,answer);
-      const matches=isBroadcast(answer,this.options.expectedMicContent)||
-        (!!message&&message.name.endsWith('.txt')&&isBroadcast(message.text,this.options.expectedMicContent));
-      if (!matches) {
+      if (!isBroadcast(line,this.options.expectedMicContent)) {
         return this.emit(line, '[error] 内容错误', '我到底在说什么呢？这太蠢了！', this.action('mic', answer, ['rejected']));
       }
       this.radioTuned = false;

@@ -1,3 +1,4 @@
+import { playNow } from './play-clock.ts';
 import * as T from 'three';
 import { CASE_MS, type CaseTransfer } from './media-case.ts';
 import { BUTTON_MS, CONTACT, motorButton } from './motor-controller.ts';
@@ -142,8 +143,8 @@ export class OpticalDrive {
       this.button(1);
     }
   }
-  load(now=performance.now(),route?:CaseTransfer){return this.move(false,now,route)}
-  eject(now=performance.now(),route?:CaseTransfer){return this.move(true,now,route)}
+  load(now=playNow(),route?:CaseTransfer){return this.move(false,now,route)}
+  eject(now=playNow(),route?:CaseTransfer){return this.move(true,now,route)}
   private move(remove:boolean,now:number,route?:CaseTransfer){
     if(!this.parts||this.loadingAt!==undefined||(remove&&this.empty))return false;
     this.reset();
@@ -156,7 +157,7 @@ export class OpticalDrive {
     this.onCue?.('open');
     return true;
   }
-  play(now=performance.now(),duration=DVD_PREVIEW_SECONDS){
+  play(now=playNow(),duration=DVD_PREVIEW_SECONDS){
     if(this.ejected||this.pressedAt!==undefined||(!this.parts&&!this.queued))return;
     this.duration=Number.isFinite(duration)&&duration>0?duration:DVD_PREVIEW_SECONDS;
     if(this.loadingAt!==undefined){this.queued=true;return}

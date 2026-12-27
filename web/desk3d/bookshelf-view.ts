@@ -1,3 +1,4 @@
+import { playNow } from './play-clock.ts';
 import * as T from 'three';
 import {bayIn,bayName,inBinder,inShelfDrawer} from './shelf-path.ts';
 import {angle,present,slide,type Motion} from './prop-motion.ts';
@@ -132,12 +133,12 @@ export class BookshelfView {
     const {clear_width,clear_height}=this.computerCell.userData;
     return Math.abs(this.hit.z-c.z)<=clear_width/2&&Math.abs(this.hit.y-c.y)<=clear_height/2;
   }
-  approachComputer(now=performance.now(),instant=false){
+  approachComputer(now=playNow(),instant=false){
     if(!this.wide)return;
     if(instant)this.shot=this.home;
     else this.fly(this.home,now,wallTravelMs);
   }
-  leaveWall(now=performance.now(),instant=false){
+  leaveWall(now=playNow(),instant=false){
     if(instant){this.enterWall();return}
     if(this.destination===this.overview)return;
     this.putBack(now,true);
@@ -173,7 +174,7 @@ export class BookshelfView {
     this.legs.push({from,to,start:previous?previous.start+previous.duration:now,
       duration:duration||Math.min(1620,690+distance*290)});
   }
-  focus(path:string,now=performance.now()){
+  focus(path:string,now=playNow()){
     const name=bayIn(path);
     const open=inBinder(path),drawer=inShelfDrawer(path);
     const {box:heldBox,drawer:heldDrawer}=this.destination;
@@ -194,12 +195,12 @@ export class BookshelfView {
   }
   // Enter or the existing keyboard button returns to the physical screen.
   // The shell stays inside the selected bay.
-  backToScreen(now=performance.now()){
+  backToScreen(now=playNow()){
     if(!this.away)return;
     this.target=undefined;
     this.fly({...this.home,box:this.destination.box,drawer:this.destination.drawer},now);
   }
-  mount(path:string,now=performance.now()){
+  mount(path:string,now=playNow()){
     if(this.carrying)return;
     this.showBox(false,now);
     this.carrying=true;
@@ -211,7 +212,7 @@ export class BookshelfView {
     if(this.target)this.fly({...destination,drawer},now);
     this.showBox(inBinder(path),now);
   }
-  putBack(now=performance.now(),leaving=false){
+  putBack(now=playNow(),leaving=false){
     this.showBox(false,now);
     if(leaving)this.showDrawer(false,now);
     if(!this.carrying)return;

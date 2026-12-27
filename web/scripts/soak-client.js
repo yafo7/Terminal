@@ -64,6 +64,43 @@ async function run(){
     const frames=await checkMotion(canvas,Number(params.get('width')),line=>report('view',{line}),mode==='linear');
     return {frames};
   }
+  const key=(name,options={})=>(document.activeElement||window).dispatchEvent(
+    new KeyboardEvent('keydown',{key:name,bubbles:true,cancelable:true,...options}));
+  const button=id=>document.getElementById(id);
+  const page=name=>button('game-menu').open&&button('game-menu').dataset.page===name;
+  await import('/entry.ts');
+  if(mode==='cycles')check(!button('game-menu').open,'Preview blocked by title');
+  else{
+    check(page('title')&&!button('command-Room'),'Title did not precede the game');
+    check(getComputedStyle(document.querySelector('nav')).display==='none','Hidden game tools still visible');
+    if(mode==='controls'){
+      if(sessionStorage.getItem('returning')){
+        check(!localStorage.getItem(p.clearedKey),'Back to title recorded a victory');
+        check(!button('command-Lab'),'Stale command input survived restart');
+        button('open-settings').click();
+        check(button('volume-music').value==='42','Music preference lost on restart');
+        button('settings-back').click();
+        await report('home',{restart:true});
+      }else{
+        key('ArrowDown');key('Enter');
+        check(page('settings')&&document.activeElement===button('volume-master'),'Keyboard menu navigation');
+        button('volume-music').value=42;
+        button('volume-music').dispatchEvent(new Event('input',{bubbles:true}));
+        button('toggle-mute').click();
+        check(button('toggle-mute').getAttribute('aria-pressed')==='true','Mute did not turn on');
+        button('toggle-mute').click();
+        if(!button('toggle-motion').disabled){
+          button('toggle-motion').click();
+          check(button('toggle-motion').getAttribute('aria-pressed')==='true','Reduced motion did not turn on');
+          button('toggle-motion').click();
+        }
+        key('Escape');
+        check(page('title')&&document.activeElement===button('open-settings'),'Return from settings');
+        await report('title',{options:[...document.querySelectorAll('.menu-options button')].map(el=>el.textContent)});
+      }
+    }
+    button('start-game').click();
+  }
   const {inspectTest:get}=await import('/main.ts');
   const frames=[],walks=[];
   let last;
@@ -104,12 +141,33 @@ async function run(){
   };
   const settled=s=>s.stage&&s.current===s.requested&&!s.busy&&!s.waitingForProps&&!s.walk&&!s.stage.shelf?.moving;
   const idle=s=>settled(s)&&!s.terminal.waiting;
+  const mouse=(el,kind,x,y,button=0,buttons=0)=>{
+    const EventClass=kind.startsWith('pointer')?PointerEvent:MouseEvent;
+    return el.dispatchEvent(new EventClass(kind,{bubbles:true,cancelable:true,clientX:x,clientY:y,button,buttons,pointerId:3,pointerType:'mouse'}));
+  };
+  const click=(el,x,y,button=0)=>{
+    mouse(el,'pointerdown',x,y,button,button===2?2:1);
+    mouse(el,'pointerup',x,y,button);
+    return mouse(el,button===2?'contextmenu':'click',x,y,button);
+  };
+  let visits=0;
   async function press(){
     const {stage}=get(),cell=stage.shelf.computerCell,rect=canvas.getBoundingClientRect();
     const point=cell.getWorldPosition(new T.Vector3());point.y+=cell.userData.clear_height/2;point.project(stage.camera);
-    canvas.onpointerup({pointerId:-1,clientX:rect.left+(point.x+1)*rect.width/2,clientY:rect.top+(1-point.y)*rect.height/2});
+    const x=rect.left+(point.x+1)*rect.width/2,y=rect.top+(1-point.y)*rect.height/2;
+    if(++visits%2===1){
+      click(canvas,rect.left+8,rect.top+10);
+      click(canvas,x,y,2);
+      check(stage.shelf.wide,'The wrong click opened the desk');
+      click(canvas,x,y);
+    }else{
+      check(!key('j'),'Entry key was not consumed');
+      check(!key('j',{repeat:true}),'Entry repeat was not consumed');
+    }
     await until(idle);
-    check(!stage.shelf.wide,'Computer bay click missed');
+    check(!stage.shelf.wide&&document.activeElement===button('command-Lab'),'Computer approach missed');
+    check(button('command-Lab').value==='','Entry key leaked');
+    await report('bay',{via:visits%2?'mouse':'key'});
   }
   async function command(line){
     await until(idle);
@@ -138,7 +196,13 @@ async function run(){
   async function send(...commands){for(const line of commands)await command(line)}
   const cwd=path=>check(get().sceneBus.cwd===path,'Expected '+path+', saw '+get().sceneBus.cwd);
   await until(idle);
-  const original=JSON.stringify(get().storage.snapshot.files);
+  // The three roots arrive over independent fetches. Compare every file and
+  // its contents, retaining the authored order inside each directory.
+  const inventory=()=>{
+    const files=get().storage.snapshot.files;
+    return JSON.stringify(Object.keys(files).sort().map(path=>[path,files[path]]));
+  };
+  const original=inventory();
   await sampleInfo('start');
   if(mode==='cycles'){
     for(let n=0;n<Number(params.get('count'));n++){
@@ -148,7 +212,80 @@ async function run(){
     return {};
   }
   check(get().opening?.phase==='tutorial','Missing tutorial');
-  await send(...lessons.map(l=>l.command));
+  const rest=ms=>new Promise(r=>setTimeout(r,ms));
+  async function sleepCheck(ms,settings=false){
+    await until(idle);
+    const {terminal,sceneBus,countdown,mix,playClock,sceneProps,transport}=get();
+    const running=countdown.running,pending=sceneBus.awaitingAnswer;
+    const text=document.activeElement.parentElement.textContent;
+    await command('sleep');
+    check(page('pause')&&!countdown.running&&playClock.paused,'Sleep did not pause');
+    const stamp=playClock.now(),seconds=countdown.remaining,dvd=sceneProps.dvd.seconds;
+    const motor=transport.motorTime(stamp);
+    await rest(120);
+    const audio=mix.now;
+    if(settings){
+      key('ArrowDown');key('Enter');
+      check(page('settings')&&button('volume-music').value==='42','Missing shared settings');
+      key('Escape');
+    }
+    await rest(ms);
+    check(playClock.now()===stamp&&countdown.remaining===seconds,'Countdown leaked into pause');
+    check(mix.active&&Math.abs(mix.now-audio)<.01,'Audio ran while paused');
+    check(transport.motorTime(playClock.now())===motor&&sceneProps.dvd.seconds===dvd,'Playback advanced while paused');
+    check(terminal.capturing&&pending===sceneBus.awaitingAnswer,'Pause stole the pending prompt');
+    button('resume-game').click();
+    check(countdown.running===running&&!playClock.paused,'Incorrect timer state after resume');
+    check(document.activeElement?.parentElement.textContent===text,'Lost CRT at resume');
+    await rest(180);
+    check(mix.now>audio,'Audio did not resume');
+    await report('sleep',{running,seconds,dvd,pending,pausedMs:ms});
+  }
+  async function mouseCheck(){
+    const box=canvas.getBoundingClientRect();
+    const {stage,target,terminal,transport}=get();
+    const pose=stage.camera.quaternion.clone(),eye=stage.camera.position.clone();
+    const input=document.activeElement;
+    check(input.classList.contains('tok-term-sink'),'Prompt missing focus');
+    input.value='abc';
+    for(const [u,v] of [[.15,.2],[.15,.65],[.7,.85],[.91,.35],[.95,.9],[.5,.5]]){
+      const x=box.x+u*box.width,y=box.y+v*box.height;
+      click(canvas,x,y);
+      check(!click(canvas,x,y,2),'Right click not consumed');
+      mouse(canvas,'dblclick',x,y);
+      canvas.dispatchEvent(new WheelEvent('wheel',{deltaY:-520,bubbles:true,cancelable:true}));
+    }
+    click(document.querySelector('main'),2,1);
+    key('Escape');
+    check(!button('game-menu').open&&terminal.capturing&&input===document.activeElement&&input.value==='abc','Click, Esc or letterbox broke capture');
+    check(!transport.running&&target.zoom===1,'Mouse activated the rack or changed zoom');
+    input.value='';
+    mouse(canvas,'pointermove',box.right-1,box.top+2);
+    await rest(610);
+    const angle=pose.angleTo(stage.camera.quaternion);
+    check(angle>.001&&angle<.045&&eye.distanceTo(stage.camera.position)<1e-5,'Unbounded or missing turn '+angle);
+    check(target.yaw>0&&target.pitch<0,'Inverted pointer');
+    mouse(canvas,'pointermove',box.left+box.width/2,box.top+box.height/2);
+    await until(s=>!s.view.yaw&&!s.view.pitch);
+    check(pose.angleTo(stage.camera.quaternion)<.00001,'View did not return to centre');
+    await report('pointer',{view:get().current,angleDeg:(angle*180/Math.PI).toFixed(3)});
+  }
+  if(mode==='controls'){
+    if(sessionStorage.getItem('returning')){
+      check(!get().countdown.running,'Restart started the clock');
+      const before=sessionStorage.getItem('original');
+      if(original!==before){
+        const seed=new Map(JSON.parse(before));
+        const changed=JSON.parse(original).filter(([key,files])=>JSON.stringify(seed.get(key))!==JSON.stringify(files));
+        throw Error('Restart did not reset room files '+changed.map(row=>row[0]));
+      }
+      return {restarted:true};
+    }
+    sessionStorage.setItem('original',original);
+    await mouseCheck();
+    await sleepCheck(650,true);
+  }
+  await send(...lessons.map(l=>mode==='controls'&&l.command==='cd ..'?'cd room':l.command));
   await until(s=>s.opening.phase==='ringing');
   check(!get().countdown.running,'Early countdown');
   await command('run phone');
@@ -157,6 +294,60 @@ async function run(){
   const began=performance.now();
   check(get().countdown.running&&get().countdown.remaining===p.durationSeconds,'Expected full countdown');
   await sampleInfo('playing');
+  if(mode==='controls'){
+    await send('cd fileroom/cb2-2','cd /room','cat card');
+    await sleepCheck(1500);
+    check(get().sceneProps.viewing,'Reading was cancelled by pause');
+    await send('q','run phone');
+    await sleepCheck(1300,true);
+    check(get().sceneProps.receiverOut,'Receiver returned during pause');
+    const phone=async number=>{
+      const old=get().current;
+      await command(number);
+      await until(s=>s.sceneProps.receiverRaised);
+      const from=performance.now();
+      while(get().current===old&&performance.now()-from<30000){
+        check(get().sceneProps.receiverRaised&&!get().sceneProps.returning,'Handset hung up before switch');
+        await tick();
+      }
+      check(get().current!==old&&performance.now()-from>310,'Premature phone cut');
+      await until(idle);
+      check(!get().sceneProps.receiverOut,'Receiver carried to new scene');
+      await report('connected',{old,current:get().current});
+    };
+    await phone(p.labPhone);
+    await send('cd bookshelf','mount computer','cd x02-y02','cd /lab','cd workbench');
+    await until(idle);cwd('Lab:/workbench');
+    await mouseCheck();
+    await send('run controller');
+    await sleepCheck(1050);
+    await send('y');
+    check(get().transport.running,'Controller lost the pending start');
+    await sleepCheck(1350);
+    check(get().transport.running,'Vinyl stopped after resume');
+    await send('run controller','y','cd cd-rack','mv rain_window.mp4 dvd','cd ../DVD','run dvd');
+    await until(s=>s.movie.active&&s.sceneProps.dvd.playing);
+    await sleepCheck(1550);
+    check(get().movie.active&&get().sceneProps.dvd.playing,'DVD stopped after resume');
+    await send('q','cd lab','cd bookshelf','mount computer','cd x07-y03','cd lab','echo 123 > note','run phone');
+    check(get().storage.snapshot.files['Lab:/']['note.txt']==='123','Test note was not written');
+    await phone(p.roomPhone);
+    await send('cd fileroom','cd room','run phone');
+    await phone(p.labPhone);
+    await send('run radio',p.targetRadioChannel,'run mic');
+    await sleepCheck(550);
+    await send('draw_your_dream.txt');
+    cwd('Lab:/');
+    await send('run mic',p.targetMicPhrase,'cd diary','cd /studio');
+    await until(idle);
+    cwd('Studio:/');
+    await mouseCheck();
+    await command('sleep');
+    check(page('pause'),'Studio failed to sleep');
+    sessionStorage.setItem('returning','true');
+    button('return-home').click();
+    await new Promise(()=>{});
+  }
   await send('cat card','q','run phone',p.labPhone);
   cwd('Lab:/');
   if(mode==='timeout')await send('echo 82460 > note');
@@ -170,14 +361,16 @@ async function run(){
     await until(idle);
     for(const left of [330,240,150,60]){
       await until(s=>s.countdown.remaining<=left,120000);
+      if(left===150)await sleepCheck(4200);
       await send('cd workbench','cd /bookshelf','mount computer','cd x02-y02','cd cb2-2');
       if(left>60)await send('cd /');
       await until(idle);await sampleInfo('timeout-check');
     }
     await until(s=>s.ended,90000);
-    check(JSON.stringify(get().storage.snapshot.files)===original,'Files differ after timeout');
+    check(inventory()===original,'Files differ after timeout');
     check(!localStorage.getItem(p.clearedKey),'Timeout marked as victory');
     check(!get().countdown.running&&get().countdown.remaining===0,'Clock did not expire');
+    check(performance.now()-began>=p.durationSeconds*1000+4000,'Paused time was charged against this round');
     return {elapsed:Math.round(performance.now()-began),revision:get().storage.snapshot.revision};
   }
   await send('cd /','run phone',p.roomPhone,'cd fileroom/cb2-2','run key','cd /fileroom/cb3-2/diary','cat 1225','q');

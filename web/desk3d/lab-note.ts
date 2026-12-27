@@ -43,11 +43,13 @@ export function notePaper(){
   }
   return {bitmap,write};
 }
-export function labNote(initial=''){
+export function labNote(initial='',preview=false){
   const key='desk3d.lab.note';
   const {bitmap,write}=notePaper();
   let last=initial;
-  try{last=sessionStorage.getItem(key)??initial}catch{ /* Memory only if storage is disabled. */ }
+  // Only the scene catalogue carries a handwritten preview across reloads.
+  // A new round must start from its RoomStorage, including desktop edits.
+  if(preview)try{last=sessionStorage.getItem(key)??initial}catch{ /* Memory only. */ }
   last=Array.from(last).slice(0,15).join('');
   write(last);
   return {
@@ -55,10 +57,12 @@ export function labNote(initial=''){
     initial:last,
     reset(value:string){
       write(value);
+      if(!preview)return;
       try{sessionStorage.removeItem(key)}catch{ /* Storage disabled. */ }
     },
     write(value:string){
       write(value);
+      if(!preview)return;
       try{sessionStorage.setItem(key,value)}catch{ /* The two views still share the bitmap. */ }
     }
   };

@@ -24,6 +24,11 @@ type Options = {
   offset?: number;
 };
 const storageKey = 'terminal-ok.desk3d.audio.v1';
+export const busLabels:Record<Bus,string>={master:'总音量',music:'配乐',space:'环境',effects:'音效',speech:'人声'};
+function initialMute(){
+  if(typeof location!=='undefined'&&new URLSearchParams(location.search).has('mute'))return true;
+  try{return localStorage.getItem(storageKey+'.muted')==='true'}catch{return false}
+}
 function readSettings(){
   const settings = {...defaults};
   try {
@@ -49,13 +54,26 @@ export class SoundMix {
   private beds=new Map<string,Voice>();
   private duck=1;
   private speaking=false;
-  private muted=typeof location!=='undefined'&&new URLSearchParams(location.search).has('mute');
+  private muted=initialMute();
+  private paused=false;
   private external?:HTMLMediaElement;
 
   get silent(){return this.muted||this.levels.master===0}
   get isMuted(){return this.muted}
   get active(){return !!this.ctx}
+  get clockRunning(){return this.ctx?.state==='running'}
   get now(){return this.ctx?.currentTime??0}
+  private syncContext(){
+    const c=this.ctx;
+    if(!c)return;
+    this.gains();
+    if(document.hidden||this.paused)void c.suspend().catch(()=>{});
+    else void c.resume().catch(()=>{});
+  }
+  pause(on:boolean){
+    this.paused=on;
+    this.syncContext();
+  }
   start(){
     if(typeof window==='undefined'||!window.AudioContext)return false;
     if(!this.ctx){
@@ -75,19 +93,16 @@ export class SoundMix {
         this.channels={master,music:bus(),space:bus(),effects:bus(),speech:bus()};
         this.gains();
         void this.load('foley');
-        document.addEventListener('visibilitychange',()=>{
-          this.gains();
-          if(document.hidden)void c.suspend().catch(()=>{});
-          else void c.resume().catch(()=>{});
-        });
+        document.addEventListener('visibilitychange',()=>this.syncContext());
+        if(this.paused||document.hidden)this.syncContext();
       } catch { this.ctx=undefined;return false }
     }
-    if(this.ctx.state==='suspended'&&!document.hidden)void this.ctx.resume().catch(()=>{});
+    if(this.ctx.state==='suspended'&&!document.hidden&&!this.paused)void this.ctx.resume().catch(()=>{});
     return true;
   }
   private gains(){
     if(!this.channels)return;
-    const gain=this.silent||document.hidden?0:this.levels.master;
+    const gain=this.silent||this.paused||document.hidden?0:this.levels.master;
     for(const bus of Object.keys(this.levels) as Bus[]){
       const factor=bus==='music' ? this.duck : bus==='space'&&this.speaking ? .65 : 1;
       const level=bus==='master' ? gain : this.levels[bus]*factor;
@@ -99,11 +114,15 @@ export class SoundMix {
   media(el:HTMLMediaElement){this.external=el;this.gains()}
   set(bus:Bus,value:number){
     this.levels[bus]=Math.max(0,Math.min(1,value));
-    if(bus==='master')this.muted=false;
-    this.gains();
+    if(bus==='master')this.mute(false);
+    else this.gains();
     try {localStorage.setItem(storageKey,JSON.stringify(this.levels))} catch {}
   }
-  mute(on:boolean){this.muted=on;this.gains()}
+  mute(on:boolean){
+    this.muted=on;
+    this.gains();
+    try{localStorage.setItem(storageKey+'.muted',String(on))}catch{}
+  }
   duckMusic(amount:number,speaking=false){this.duck=amount;this.speaking=speaking;this.gains()}
   private load(file:Track|'foley'){
     const old=this.buffers.get(file);

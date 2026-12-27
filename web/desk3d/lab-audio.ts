@@ -1,3 +1,4 @@
+import { playNow } from './play-clock.ts';
 import * as T from 'three';
 import { propSurface } from './prop-surface.ts';
 import { timecode } from './countdown.ts';
@@ -49,7 +50,7 @@ export function labAudio(report:(message:string)=>void, onMedia?:(active:boolean
   };
   function press(device:'motor'|'cd'){
     if(device==='motor'){
-      const now=performance.now();
+      const now=playNow();
       if(running)elapsed+=now-start;
       else start=now;
       running=!running;

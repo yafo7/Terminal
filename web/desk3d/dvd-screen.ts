@@ -30,8 +30,8 @@ export class DvdScreen {
     this.frame=-1;
     if(!disc.path)return;
     this.video.src=assetRoot+disc.path.split('/').map(encodeURIComponent).join('/');
-    void this.video.play().catch(()=>{
-      if(this.disc===disc)this.failed=true;
+    void this.video.play().catch(error=>{
+      if(this.disc===disc&&error?.name!=='AbortError')this.failed=true;
     });
   }
   stop(){

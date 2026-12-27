@@ -1,0 +1,129 @@
+/* The title lives inside the original desk CRT. Keep the screen, bezel and
+   lettering on one scale, even on ultrawide or very narrow windows. */
+#game-menu {
+  --amber: #ffda8e;
+  --gold: #dda269;
+  --black: #211516;
+  position: fixed; inset: 0; margin: 0; border: 0;
+  padding: 0; width: 100%; height: 100%; max-width: none; max-height: none;
+  background: transparent; color: var(--amber); overflow: hidden;
+  font: 500 18px/1.4 "Microsoft YaHei UI","PingFang SC",system-ui,sans-serif;
+}
+#game-menu[open] { display: grid; place-items: center }
+#game-menu::backdrop { background: #060507cd; backdrop-filter: blur(7px) }
+#game-menu[data-page="title"]::backdrop { background: #030303; backdrop-filter: none }
+#game-menu :is(h1,fieldset) { margin: 0; padding: 0; border: 0 }
+#game-menu button { font: inherit; color: inherit; outline: none }
+#game-menu button:disabled { opacity: .54; cursor: default }
+#game-menu .menu-room { display: grid; place-items: center; position: relative }
+#game-menu[data-page="title"] .menu-room {
+  width: min(224.65dvh, 254vw);
+  aspect-ratio: 2880/1282;
+  container-type: inline-size;
+  background-position: center; background-size: cover;
+  justify-self: start; margin-left: max(0px, (100vw - 224.65dvh)/2);
+  isolation: isolate;
+}
+#game-menu[data-page="title"] .menu-room::before {
+  content: ""; position: absolute; inset: 0;
+  background: radial-gradient(ellipse 68% 96% at 23% 55%, #170a000a 19%, #09081144 69%, #06050b86),
+    linear-gradient(180deg,#050508b3,transparent 23%,transparent 73%,#020203b5);
+}
+#game-menu .menu-glass {
+  --tube: min(82vw, 63dvh, 520px);
+  width: var(--tube); height: calc(var(--tube)*.78);
+  position: relative; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 12%; overflow: hidden;
+  container-type: inline-size;
+}
+#game-menu[data-page="title"] .menu-glass {
+  position: absolute; left: 3.63%; top: 28.15%; width: 30.7%; height: 55.7%;
+  border-radius: 7% 10% 8% 8% / 11% 10% 12% 13%;
+  transform: perspective(143cqw) rotateY(11deg) rotate(-.18deg);
+  background: radial-gradient(ellipse at 49% 50%, #352326, #20181c 75%, #130f12 100%);
+  box-shadow: inset 0 0 2.1cqw #0e0a0e, 0 0 .34cqw #1b1215, 0 0 2cqw #ffad4714;
+  gap: 8%;
+}
+#game-menu[data-page="title"] .menu-glass::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: repeating-linear-gradient(#26090730 0 1px,transparent 1px 3px),
+    linear-gradient(180deg,transparent 43%, #ffe3c309 51%, transparent 55%) 0 0 / 100% 230%,
+    radial-gradient(ellipse at 50% 50%,transparent 43%,#04010845);
+  animation: glass-roll 8s linear infinite;
+}
+@keyframes glass-roll { from { background-position: 0 0, 0 100%, 0 0 } to { background-position: 0 0, 0 0, 0 0 } }
+#game-menu .wordmark {
+  width: 74%; aspect-ratio: 94/34;
+  background: url('./mark.svg') center / contain no-repeat;
+  filter: drop-shadow(.19cqw 0 .17cqw #de623884) drop-shadow(0 0 1.38cqw #ffb5485c);
+}
+#game-menu .menu-options {
+  display: grid; place-items: stretch;
+  gap: 1.05cqw; width: 66%; font-size: 5.15cqw; font-weight: 600;
+  text-shadow: 0 0 1cqw #ffb0538f;
+}
+#game-menu .menu-options button {
+  position: relative; line-height: 1.88; letter-spacing: .17em; padding-left: .17em;
+  border-radius: .45cqw; text-shadow: inherit;
+}
+#game-menu .menu-options button:focus, #game-menu #settings-back:focus {
+  color: var(--black); background: var(--amber); text-shadow: none;
+  box-shadow: 0 0 1.1cqw #ffb96750;
+}
+#game-menu .menu-options button:focus::before {
+  content: ""; position: absolute; top: 50%; transform: translateY(-50%); left: 8%;
+  width: .42em; height: .65em; background: currentColor;
+  clip-path: polygon(0 0,100% 50%,0 100%);
+}
+#game-menu[data-loading] { cursor: progress }
+#game-menu[data-loading] .menu-options { opacity: .45; pointer-events: none }
+#game-menu[data-loading]:not(.still) #start-game { animation: title-wait .8s ease-in-out infinite alternate }
+@keyframes title-wait { to { opacity: .42 } }
+#game-menu.still[data-page="title"] .menu-glass::after { animation: none }
+#game-menu:is([data-page="pause"],[data-page="settings"]) h1 {
+  font-size: min(6.1cqw,34px); font-weight: 600; letter-spacing: .25em; padding-left: .25em;
+  display: flex; align-items: center; justify-content: center; gap: 1em; width: 100%;
+  text-shadow: 0 0 16px #ffb05359;
+}
+#game-menu:is([data-page="pause"],[data-page="settings"]) h1::before,
+#game-menu:is([data-page="pause"],[data-page="settings"]) h1::after {
+  content: ""; flex: 1; height: 1px; background: var(--gold);
+}
+#game-menu .menu-settings {
+  container-type: inline-size;
+  width: min(90vw, 504px); max-height: 100dvh; overflow: auto;
+  padding: min(5dvh,36px) 12px; display: grid; gap: clamp(12px,3dvh,26px);
+  font-size: clamp(15px,2.35dvh,19px);
+  scrollbar-color: var(--gold) transparent;
+}
+#game-menu .menu-settings fieldset { display: grid; min-width: 0 }
+#game-menu .menu-settings legend {
+  font-size: .88em; letter-spacing: .17em; color: var(--gold);
+  padding: 0 .6em .38em;
+}
+#game-menu .menu-settings :is(button,label) {
+  min-height: 2.12em; padding: .18em .55em;
+  display: flex; justify-content: space-between; align-items: center; gap: 1em;
+}
+#game-menu .menu-settings button:focus, #game-menu .menu-settings label:focus-within {
+  background: #ffd99219; box-shadow: inset 2px 0 currentColor;
+}
+#game-menu .menu-settings button[aria-pressed]::after {
+  content: "关"; color: #a7917b; font-size: .9em;
+}
+#game-menu .menu-settings button[aria-pressed="true"]::after { content: "开"; color: var(--amber) }
+#game-menu .menu-settings span { width: 2em; text-align: right; font: 1em/1.4 Consolas,monospace }
+#game-menu .menu-settings input {
+  appearance: none; margin: 0 0 0 auto; width: 54%; min-width: 40px; cursor: pointer;
+  background: transparent; height: 1.5em; outline: none;
+}
+#game-menu .menu-settings input::-webkit-slider-runnable-track {
+  height: 4px; background: linear-gradient(to right,var(--amber) var(--level),#554439 var(--level));
+}
+#game-menu .menu-settings input::-webkit-slider-thumb {
+  appearance: none; width: 9px; height: 16px; background: #ffe2ac; margin-top: -6px;
+}
+#game-menu #settings-back { place-self: center; justify-content: center; width: 48%; letter-spacing: .2em }
+@media (prefers-reduced-motion: reduce) {
+  #game-menu[data-page="title"] .menu-glass::after { animation: none }
+}

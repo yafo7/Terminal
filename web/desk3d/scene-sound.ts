@@ -231,10 +231,13 @@ export class SceneSound {
       }else{
         this.stopVoice();
         const digits=target.slice(0,12);
-        for(let i=0;i<digits.length;i++)effect(('digit'+digits[i]) as Cue,.2,.16,i*.108);
+        let last:ReturnType<typeof effect>;
+        for(let i=0;i<digits.length;i++)last=effect(('digit'+digits[i]) as Cue,.2,.16,i*.108);
+        // A connected call owns the outgoing camera through the audio tail.
+        // Any dialogue added to this cue can extend the same promise.
+        if(arg==='connected')return mix.clockRunning?last?.finished:undefined;
         const delay=digits.length*.108;
-        if(arg==='connected')effect('hang',.24,.21,delay+.06);
-        else for(let i=0;i<3;i++)effect('busy',.21,.1,delay+i*.38);
+        for(let i=0;i<3;i++)effect('busy',.21,.1,delay+i*.38);
       }
       return;
     }

@@ -176,11 +176,23 @@ test('outgoing Room calls only lift and dial, never trigger the opening guide',t
   scene.action(phone);
   assert.deepEqual(heard.splice(0),['lift']);
   scene.action({...phone,target:'11098',args:['connected']});
-  assert.deepEqual(heard.splice(0),['digit1','digit1','digit0','digit9','digit8','hang']);
+  assert.deepEqual(heard.splice(0),['digit1','digit1','digit0','digit9','digit8']);
   scene.action(phone);
   assert.deepEqual(heard.splice(0),['lift']);
   scene.action({...phone,target:'9',args:['busy']});
   assert.deepEqual(heard,['digit9','busy','busy','busy']);
+});
+
+test('the handoff waits for the final dial cue only if the audio clock can advance',t=>{
+  const tail=Promise.resolve();
+  const scene=new SceneSound();
+  const action={scene:'Lab' as const,kind:'phone' as const,cwd:'Lab:/',target:'82460',args:['connected']};
+  let running=true;
+  t.mock.getter(mix,'clockRunning',()=>running);
+  t.mock.method(mix,'play',(name:string)=>({finished:name==='digit0'?tail:Promise.resolve()}));
+  assert.equal(scene.action(action),tail);
+  running=false;
+  assert.equal(scene.action(action),undefined);
 });
 
 test('a Lab sweep spans the turn and a new search cancels the scheduled station',t=>{

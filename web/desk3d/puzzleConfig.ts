@@ -5,7 +5,6 @@ export const PUZZLE_CONFIG = {
   roomPhone: '82460',
   targetRadioChannel: 'FM 97.5',
   targetMicPhrase: 'draw ur dream',
-  micFilename: 'draw_your_dream.txt',
   dreamDiaryName: '2026-12-25',
   dreamPaintingFile: 'dream.png',
   qrDecodeText: '07-03-4',

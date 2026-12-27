@@ -61,7 +61,7 @@ test('complete single-session route through both transfers, the broadcast, print
   assert.equal(bus.awaitingAnswer,false);
   assert.equal(send('q','cat easel','n').cwd,'Studio:/sketchbook');
   assert.equal(send('cat easel','yes').cwd,archive);
-  assert.deepEqual(stops,['broadcast','painting']);
+  assert.deepEqual(stops,['phone','phone','phone','broadcast','painting']);
   assert.deepEqual(send('q','cd sketchbook').entries,['dream.png']);
   send('mv dream.png /fileroom/cb2-2');
   assert.ok('dream.png' in storage.snapshot.files[folioPath]);
@@ -96,7 +96,7 @@ test('empty easel can return, no unfiled work travels, drawer aliases also follo
   send('cd fileroom/cb2-2','mv a /');
   assert.ok(!('a.txt' in storage.snapshot.files[linkLab]));
   call('11098');
-  send('run radio','97.5','run mic','draw_your_dream.txt','cat easel','y');
+  send('run radio','97.5','run mic','draw ur dream','cat easel','y');
   assert.equal(bus.cwd,archive);
   assert.deepEqual(send('cd sketchbook').entries,[]);
   call('11098');
@@ -108,16 +108,19 @@ test('empty easel can return, no unfiled work travels, drawer aliases also follo
   assert.deepEqual(storage.snapshot.files[linkLab],{});
 });
 
-test('FM variants, file or typed speech, wrong channel and wrong message are independent',()=>{
-  for(const [station,input] of [['97.5','draw ur dream'],['FM97.5','draw_your_dream'],
-    ['fm 97.5','DRAW_YOUR_DREAM.TXT'],['FM 97.5','/bookshelf/x02-y02/folder1/draw_your_dream']]){
+test('FM variants, typed speech, wrong channel and wrong message are independent',()=>{
+  for(const [station,input] of [['97.5','draw ur dream'],['FM97.5','draw  ur dream'],
+    ['fm 97.5','DRAW UR DREAM'],['FM 97.5','  draw ur dream ']]){
     const {call,send,stops,bus}=run();
     call('11098');
     send('run radio','xxx,yyy');
     assert.equal(bus.reception,'search');
     assert.match(send('q','run radio','98.5','run mic',input).description,/我不知道自己在和谁对话/);
     assert.match(send('run radio',station,'run mic','notdrawyourdream.txt').description,/我到底在说什么呢/);
-    assert.deepEqual(stops,[]);
+    for(const file of ['draw_your_dream.txt','DRAW_YOUR_DREAM','draw ur dream.txt','drawurdream','/bookshelf/x02-y02/folder1/draw_your_dream']){
+      assert.match(send('run mic',file).description,/我到底在说什么呢/);
+    }
+    assert.deepEqual(stops,['phone']);
     assert.equal(send('run mic',input).cwd,'Studio:/');
   }
 });
