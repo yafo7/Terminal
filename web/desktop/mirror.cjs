@@ -64,12 +64,34 @@ class Mirror {
     for(const dir of this.paths.keys())this.directory(dir);
     if(fresh)this.put(this.original,true);
     else this.rows=this.original;
+    if(seed.mirrors)this.seedPortfolio(fresh);
     try{
       this.watcher=fs.watch(root,{recursive:true},()=>{this.dirty=true});
       this.watcher.on('error',()=>{this.deadline=0;this.watcher.close()});
     }catch{/* Poll if the volume has no change notifications. */}
   }
   close(){this.watcher?.close()}
+  // Older builds shipped only the Studio copies. Backfill that specific
+  // omission once, before the first scan could treat it as a player deletion.
+  // Later moves and offline deletions must survive subsequent scans.
+  seedPortfolio(fresh){
+    const flag=join(this.root,'.terminal-seven-portfolio-v1');
+    if(stat(flag))return;
+    if(!fresh){
+      for(const [source,dir] of Object.entries(this.seed.mirrors)){
+        const base=this.directory(dir);
+        for(const name of Object.keys(this.seed.files[source])){
+          if(!/\.png$/i.test(name)||!this.original.has(filePath(dir,name)))continue;
+          const path=join(base,name);
+          if(stat(path))continue;
+          const bytes=this.content({dir,name});
+          if(!bytes.length)throw Error('Missing portfolio image '+name);
+          fs.writeFileSync(path,bytes,{flag:'wx'});
+        }
+      }
+    }
+    fs.writeFileSync(flag,'Terminal Seven\n',{flag:'wx'});
+  }
   directory(dir){
     let path=this.root;
     if(!stat(path,true)||!this.paths.has(dir))throw Error('Unavailable room');

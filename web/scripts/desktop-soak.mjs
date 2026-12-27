@@ -20,20 +20,30 @@ const code=readFileSync(main,'utf8');
 if(!code.includes('async function selfCheck()'))throw Error('Missing test entry');
 // Register a watcher in the isolated test process before the fixed QA entry.
 // Check the real deadline before the short built-in disk probe does a reset.
-function observe(content,root,fs,join,story){
+function observe(content,root,fs,join,story,portfolio){
   const note=join(root,'Lab','note.txt');
+  const album=join(root,'Room','fileroom','cb4-1','sketchbook');
+  const moved=join(root,'Room','fileroom','cb2-2',portfolio[0]);
   content.on('console-message',event=>{
     if(!event.message.startsWith('THREE.'))console.log('GAME',event.message);
     if(event.message==='EXTERNAL'){
       if(fs.readFileSync(note,'utf8')!=='82460')throw Error('Echo did not reach disk');
       fs.writeFileSync(note,'edited-outside');
+      if(!story)fs.renameSync(join(album,portfolio[0]),moved);
     }
     if(event.message==='PAUSED-PAST-DEADLINE'){
       if(fs.readFileSync(note,'utf8')!=='edited-outside')throw Error('Disk reset during pause');
+      if(!fs.existsSync(moved)||fs.existsSync(join(album,portfolio[0])))throw Error('Album reset during pause');
       console.log('DISK-PAUSE-OK');
     }
   });
   return ()=>{
+    for(const name of portfolio){
+      const copy=fs.readFileSync(join(album,name));
+      if(copy.subarray(1,4).toString()!=='PNG'||!copy.equals(fs.readFileSync(join(root,'Studio','sketchbook',name))))
+        throw Error('Incorrect archive copy '+name);
+    }
+    console.log('DISK-PORTFOLIO-OK',portfolio.length);
     if(story){
       const picture=join(root,'Lab','workbench','drafting-board','dream.png');
       if(fs.readFileSync(picture).subarray(1,4).toString()!=='PNG')throw Error('Missing board painting');
@@ -43,14 +53,14 @@ function observe(content,root,fs,join,story){
       console.log('DISK-ROUTE-OK');
       return;
     }
-    if(fs.readFileSync(note,'utf8')!=='')throw Error('Disk did not reset');
+    if(fs.readFileSync(note,'utf8')!==''||fs.existsSync(moved))throw Error('Disk did not reset');
     console.log('DISK-RESET-OK');
   };
 }
 const test=code.split('async function selfCheck()')[0]
   .replace('60000).unref','545000).unref')
   .replace('const status=await content.executeJavaScript',
-    'const verifyReset=('+observe.toString()+')(content,root,fs,join,'+story+');const status=await content.executeJavaScript')
+    'const verifyReset=('+observe.toString()+')(content,root,fs,join,'+story+','+JSON.stringify(config.portfolio)+');const status=await content.executeJavaScript')
   .replace('if(status.ok){','verifyReset();if(status.ok){');
 if(!test.includes('verifyReset()'))throw Error('Missing desktop probe');
 const args=JSON.stringify([lessons.map(l=>l.command),config,story]);
@@ -229,7 +239,10 @@ async function play(commands,p,story){
     await run('cd diary','cat '+p.dreamDiaryName,'q','run easel',p.dreamDiaryName,
       'cd /easel','mv dream /sketchbook','cd /sketchbook','cat dream','q','cat easel','n','cat easel','y');
     await until(()=>current()?.id==='command-Room');
-    await run('q','cd sketchbook','mv dream.png /fileroom/cb2-2');
+    await until(()=>current()?.previousElementSibling.textContent.includes('/sketchbook'));
+    await run('cat '+p.portfolio[1],'cat dream.png','q');
+    if(!current()?.previousElementSibling.textContent.includes('/sketchbook'))throw Error('q left archive');
+    await run('mv dream.png /fileroom/cb2-2');
     await call(p.labPhone);
     await wall();
     await run('cd x02-y02','cd cb2-2','mv dream.png /workbench/drafting-board','cd /workbench/drafting-board',

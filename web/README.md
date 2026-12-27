@@ -23,6 +23,7 @@
 | `npm run proof` | 读取作者文件，生成离线校样页和 UTF-8 CSV 清单 |
 | `npm run stress` | 命令与重置压力测试，默认 1,000 轮 |
 | `npm run soak -- story 1920` | 在独立、静音的无界面浏览器内走完教程和游戏流程 |
+| `npm run soak -- album 1440` | 验证档案室首访、日记连续翻阅、画作留边、未作画穿越、合书与归位 |
 | `npm run package:win` | 创建 Windows x64 试玩包，重新解压并自检 |
 | `npm run build` → `npm run preview` | 完整 Web，输出 `desk3d/dist/` |
 | `npm run build:player` → `npm run preview:player` | 纯游玩 Web，输出 `.build/player/`，可交给桌面壳 |

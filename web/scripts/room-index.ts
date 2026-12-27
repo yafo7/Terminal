@@ -77,6 +77,9 @@ const json=(data:unknown)=>JSON.stringify(data,null,2)+'\n';
 export function roomPackage(){
   const tree=readRooms();
   const files=new Map<string,string|Buffer>();
+  const copies=new Map<string,string>();
+  // Resolve initial paintings before emitting any room's index. The archive
+  // is a one-way copy, not the shared inventory used by the linked drawers.
   for(const room of rooms){
     const prefix=room+':/';
     const rules:RoomRules=JSON.parse(readFileSync(join(examples,room,'_rules.json'),'utf8'));
@@ -85,8 +88,19 @@ export function roomPackage(){
       const key=prefix+(path==='/'?'':path);
       if(rule.container)tree[key]??={};
       if(!tree[key])throw new Error('Unknown rule directory '+key);
+      if(!rule.mirror)continue;
+      const to=tree[rule.mirror];
+      if(!to)throw new Error('Missing archive '+rule.mirror);
+      for(const name of Object.keys(tree[key])){
+        if(!/\.png$/i.test(name)||Object.hasOwn(to,name))continue;
+        to[name]='';
+        copies.set(rule.mirror.replace(':','')+'/'+name,key.replace(':','')+'/'+name);
+      }
     }
     files.set(room+'/_rules.json',json(rules));
+  }
+  for(const room of rooms){
+    const prefix=room+':/';
     const index:Record<string,string[]>=Object.create(null);
     for(const [path,entries] of Object.entries(tree)){
       if(!path.startsWith(prefix))continue;
@@ -100,6 +114,7 @@ export function roomPackage(){
       for(const [name,body] of Object.entries(entries)){
         if(name.endsWith('/'))continue;
         const file=folder+name;
+        if(copies.has(file))continue;
         const input=join(examples,file);
         if(name.endsWith('.device')){
           files.set(file,json({run:name.slice(0,-7)}));
@@ -113,6 +128,11 @@ export function roomPackage(){
       }
     }
     files.set(room+'/_index.json',json(index));
+  }
+  for(const [dest,source] of copies){
+    const png=files.get(source);
+    if(!Buffer.isBuffer(png))throw new Error('Missing archived picture '+source);
+    files.set(dest,png);
   }
   const media='Lab/workbench/cd-rack/_media.json';
   files.set(media,json(JSON.parse(readFileSync(join(examples,media),'utf8'))));

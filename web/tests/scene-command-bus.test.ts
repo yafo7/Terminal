@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SceneCommandBus, type SceneAction, type SceneKey } from '../desk3d/scene-command-bus.ts';
+import { PUZZLE_CONFIG as puzzle } from '../desk3d/puzzleConfig.ts';
 
 function harness(options: Partial<ConstructorParameters<typeof SceneCommandBus>[0]> = {}) {
   let scene: SceneKey = 'Lab';
@@ -330,22 +331,20 @@ test('cross-room moves are reflected by the destination directory listing', () =
 
   h.setScene('Studio');
   for(const line of ['run easel','2026-12-25.txt','mv dream.png sketchbook','cat easel','y'])h.bus.handle(line);
-  assert.equal(h.bus.cwd,'Room:/fileroom/cb4-1');
-  assert.deepEqual(h.bus.entries(),['sketchbook/']);
+  assert.equal(h.bus.cwd,'Room:/fileroom/cb4-1/sketchbook');
+  assert.deepEqual(h.bus.entries(),[...puzzle.portfolio,'dream.png']);
   h.bus.handle('q');
-  assert.equal(h.bus.cwd,'Room:/fileroom/cb4-1');
-  h.bus.handle('cd sketchbook');
+  assert.equal(h.bus.cwd,'Room:/fileroom/cb4-1/sketchbook');
   h.bus.handle('cat dream.png');
   assert.equal(h.actions.at(-1)?.paper?.name,'dream.png');
   h.bus.handle('quit');
-  assert.equal(h.bus.cwd,'Room:/fileroom/cb4-1');
-  h.bus.handle('cd sketchbook');
-  assert.deepEqual(h.bus.entries(),['dream.png']);
+  assert.equal(h.bus.cwd,'Room:/fileroom/cb4-1/sketchbook');
+  assert.deepEqual(h.bus.entries(),[...puzzle.portfolio,'dream.png']);
   h.bus.handle('mv dream.png cb2-2');
   assert.deepEqual(h.actions.at(-1)?.paper,{
     name:'dream.png',from:'Room:/fileroom/cb4-1/sketchbook',to:'Room:/fileroom/cb2-2'
   });
-  assert.deepEqual(h.bus.entries(),[]);
+  assert.deepEqual(h.bus.entries(),puzzle.portfolio);
   const count=h.actions.length;
   h.bus.handle('mv dream.png cb2-2');
   assert.equal(h.actions.length,count);

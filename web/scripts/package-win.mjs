@@ -27,6 +27,7 @@ try{
   for(const name of ['main.cjs','preload.cjs','mirror.cjs'])cpSync('desktop/'+name,join(staging,name));
   json('package.json',{name:'terminal-seven',productName:'Terminal Seven',version:'0.1.0',main:'main.cjs'});
   json('seed.json',{files:new MemoryRoomStorage(rooms).snapshot.files,
+    mirrors:Object.fromEntries(Object.entries(rooms.rules).map(([path,value])=>[path,value.mirror])),
     links:Object.fromEntries(Object.entries(rooms.rules).map(([path,value])=>[path,value.transfer]))});
   cpSync('.build/player',join(staging,'www'),{recursive:true});
   const [app]=await packager({dir:staging,out:folder,platform:'win32',arch:'x64',

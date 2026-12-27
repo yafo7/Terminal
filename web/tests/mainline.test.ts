@@ -60,9 +60,9 @@ test('complete single-session route through both transfers, the broadcast, print
   send('cd /easel','mv DREAM /sketchbook','cd /sketchbook','cat dream');
   assert.equal(bus.awaitingAnswer,false);
   assert.equal(send('q','cat easel','n').cwd,'Studio:/sketchbook');
-  assert.equal(send('cat easel','yes').cwd,archive);
+  assert.equal(send('cat easel','yes').cwd,archive+'/sketchbook');
   assert.deepEqual(stops,['phone','phone','phone','broadcast','painting']);
-  assert.deepEqual(send('q','cd sketchbook').entries,['dream.png']);
+  assert.deepEqual(send('q').entries,[...puzzle.portfolio,'dream.png']);
   send('mv dream.png /fileroom/cb2-2');
   assert.ok('dream.png' in storage.snapshot.files[folioPath]);
   assert.ok(!('dream.png' in storage.snapshot.files[archive+'/sketchbook']));
@@ -89,7 +89,7 @@ test('complete single-session route through both transfers, the broadcast, print
   assert.deepEqual(clears,['114514']);
 });
 
-test('empty easel can return, no unfiled work travels, drawer aliases also follow external changes',()=>{
+test('the archive starts with the old prints, including when the easel is empty or has an unfiled work',()=>{
   const {send,call,storage,bus}=run();
   storage.importExternal(0,[{type:'write',path:linkLab+'/a.txt',text:'a'}]);
   assert.equal(storage.snapshot.files[linkRoom]['a.txt'],'a');
@@ -97,15 +97,57 @@ test('empty easel can return, no unfiled work travels, drawer aliases also follo
   assert.ok(!('a.txt' in storage.snapshot.files[linkLab]));
   call('11098');
   send('run radio','97.5','run mic','draw ur dream','cat easel','y');
-  assert.equal(bus.cwd,archive);
-  assert.deepEqual(send('cd sketchbook').entries,[]);
+  assert.equal(bus.cwd,archive+'/sketchbook');
+  assert.deepEqual(send('q').entries,puzzle.portfolio);
   call('11098');
   send('run radio','FM97.5','run mic','draw ur dream','run easel','2026-12-23');
   assert.equal(bus.studioFiles.canvas,'2026-12-23.png');
-  assert.deepEqual(send('cat easel','y','q','cd sketchbook').entries,[]);
+  assert.deepEqual(send('cat easel','y','q').entries,puzzle.portfolio);
   bus.resetFiles();
   assert.equal(storage.snapshot.files[linkLab],storage.snapshot.files[linkRoom]);
   assert.deepEqual(storage.snapshot.files[linkLab],{});
+});
+
+test('each archived diary drawing is kept alongside all the original portfolio pictures',()=>{
+  const {call,send,storage,bus}=run();
+  call(puzzle.labPhone);
+  send('run radio',puzzle.targetRadioChannel,'run mic',puzzle.targetMicPhrase);
+  const made:string[]=[];
+  for(const date of ['2026-12-23','2026-12-24',puzzle.dreamDiaryName]){
+    send('run easel',date+'.txt');
+    const file=bus.studioFiles.canvas!;
+    made.push(file);
+    send('mv '+file+' sketchbook');
+  }
+  const names=[...puzzle.portfolio,...made];
+  const album=archive+'/sketchbook';
+  assert.deepEqual(send('cat easel','yes').entries,names);
+  assert.equal(send('q').cwd,album);
+  for(const name of names)assert.match(send('cat '+name).reply,/^\[ok\]/);
+  assert.equal(send('cd ..').cwd,archive);
+  assert.deepEqual(Object.keys(storage.snapshot.files[folioPath]),names);
+  bus.resetFiles();
+  assert.deepEqual(Object.keys(storage.snapshot.files[album]),puzzle.portfolio);
+});
+
+test('old prints are independent copies: a second trip does not respawn a moved print, but reset does',()=>{
+  const {send,call,storage,bus}=run();
+  const album=archive+'/sketchbook';
+  assert.deepEqual(send('cd '+album,'ls').entries,puzzle.portfolio);
+  assert.notEqual(storage.snapshot.files[album],storage.snapshot.files[folioPath]);
+  for(const name of puzzle.portfolio){
+    assert.match(send('cat '+name).reply,/^\[ok\]/);
+    assert.equal(send('q').cwd,archive+'/sketchbook');
+  }
+  const [first,...rest]=puzzle.portfolio;
+  assert.deepEqual(send('mv '+first+' cb2-2').entries,rest);
+  assert.ok(first in storage.snapshot.files[linkLab]);
+  call(puzzle.labPhone);
+  assert.deepEqual(send('run radio','97.5','run mic',puzzle.targetMicPhrase,'cd sketchbook').entries,puzzle.portfolio);
+  assert.deepEqual(send('cat easel','yes','q').entries,rest);
+  bus.resetFiles();
+  assert.deepEqual(send('cd '+album).entries,puzzle.portfolio);
+  assert.ok(!(first in storage.snapshot.files[linkLab]));
 });
 
 test('FM variants, typed speech, wrong channel and wrong message are independent',()=>{

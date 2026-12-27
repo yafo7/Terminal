@@ -4,6 +4,7 @@ import { coverMs,leafMs,portfolioGuard,timed,type StudioCue } from './studio-mot
 import type { ArchiveCue } from './archive-transfer.ts';
 import { propSurface } from './prop-surface.ts';
 import { studioPaper } from './studio-paper.ts';
+import { turnPrint } from './portfolio-turn.ts';
 
 export type CarriedPainting={canvas:HTMLCanvasElement; pigment:number};
 export const DISSOLVE_MS=1350;
@@ -48,18 +49,27 @@ export function archiveAlbum(camera:T.PerspectiveCamera,drawer:T.Object3D,book:T
   face.material=paper.mat;
   textures.add(paper.mat.map!);
   paper.lift.value=paper.age.value=1;
-  function display(art?:CarriedPainting){
-    paper.pigment.value=art?.pigment??0;
-    if(!art||paper.mat.map?.image===art.canvas)return;
-    const prev=paper.mat.map!;
-    const map=new T.CanvasTexture(art.canvas);
+  function print(canvas:HTMLCanvasElement){
+    const map=new T.CanvasTexture(canvas);
     map.colorSpace=T.SRGBColorSpace;
     map.flipY=false;
     map.anisotropy=8;
-    textures.delete(prev);
-    prev.dispose();
     textures.add(map);
-    paper.mat.map=map;
+    return map;
+  }
+  function drop(map:T.Texture){
+    textures.delete(map);
+    map.dispose();
+  }
+  function display(art?:CarriedPainting){
+    paper.pigment.value=art?.pigment??0;
+    if(!art||paper.mat.map?.image===art.canvas)return;
+    drop(paper.mat.map!);
+    paper.mat.map=print(art.canvas);
+  }
+  function turn(canvas:HTMLCanvasElement,backwards:boolean){
+    paper.pigment.value=1;
+    return turnPrint(insert,paper,print(canvas),backwards,cue=>album.onCue?.(cue),drop);
   }
 
   const flat=angle('x',-Math.PI/2);
@@ -123,7 +133,7 @@ export function archiveAlbum(camera:T.PerspectiveCamera,drawer:T.Object3D,book:T
   function reset(){clearance=0;pose(0);display()}
   const album={
     get progress(){return progress},get holding(){return progress>0},
-    drawer,insert,raised,total,display,arrive,frame,route,reset,
+    drawer,insert,raised,total,display,turn,arrive,frame,route,reset,
     makeSpace(value:number){clearance=value},
     onCue:undefined as ((cue:ArchiveCue)=>void)|undefined
   };

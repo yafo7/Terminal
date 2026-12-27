@@ -118,6 +118,7 @@ export function portfolioGuard(insert:T.Object3D){
 export const coverMs=1200,leafMs=530;
 
 export type StudioSequence={duration:number;step:Motion;finish?:()=>void};
+export type TurnPage=(name:string,backwards:boolean)=>StudioSequence|undefined;
 export type StudioCue='tie'|'hinge'|'page'|'pull'|'settle'|'cover'|'brush'|'paint'|'lift';
 
 // Trigger sounds on crossing the physical contact, including early reversals.

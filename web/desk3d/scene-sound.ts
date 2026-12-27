@@ -288,6 +288,10 @@ export class SceneSound {
       return;
     }
     if(kind==='change-directory'){
+      if(this.reading){
+        this.reading=undefined;
+        this.duck();
+      }
       if(scene!=='Studio'&&(key==='diary'||key==='sketchbook'))book(true);
       if(scene==='Room'&&key!==arg){
         if(arg&&/^cb\d-\d$/.test(arg))drawer(false,(Number(arg[2])-2.5)*.28);

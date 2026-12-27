@@ -117,6 +117,15 @@ export class TerminalScreen {
   }
   get waiting(){return this.input.readOnly}
   get readingLongText(){return this.reading&&this.maxOffset>0}
+  // The diary uses the same UTF-16 range as the CRT, including paragraph
+  // breaks but without hard-coding the width or height of a particular lens.
+  get readingExcerpt(){
+    if(!this.readingLongText)return;
+    const rows=this.sceneRows.slice(this.offset,this.offset+this.capacity);
+    const first=rows.find(row=>row.cells.length)?.cells[0];
+    const last=rows.reverse().find(row=>row.cells.length)?.cells.at(-1);
+    return first&&last?this.body.textContent.slice(first.index,last.index+last.char.length):'';
+  }
   present({cwd,entries,command,reply,description}:TerminalFrame,lesson=false){
     this.archive=cwd.startsWith('Room:/fileroom');
     this.prompt.textContent=cwd+'$';

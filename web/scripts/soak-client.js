@@ -69,7 +69,7 @@ async function run(){
   const button=id=>document.getElementById(id);
   const page=name=>button('game-menu').open&&button('game-menu').dataset.page===name;
   await import('/entry.ts');
-  if(mode==='cycles')check(!button('game-menu').open,'Preview blocked by title');
+  if(mode==='cycles'||mode==='album')check(!button('game-menu').open,'Preview blocked by title');
   else{
     check(page('title')&&!button('command-Room'),'Title did not precede the game');
     check(getComputedStyle(document.querySelector('nav')).display==='none','Hidden game tools still visible');
@@ -178,15 +178,15 @@ async function run(){
     }
     const el=document.getElementById('command-'+get().sceneBus.cwd.split(':')[0]);
     check(el&&!el.readOnly,'No input for '+line);
-    const closingAlbum=line==='q'&&get().sceneBus.cwd==='Room:/fileroom/cb4-1'&&get().sceneProps.viewing;
+    const closingAlbum=line==='q'&&get().sceneBus.cwd==='Room:/fileroom/cb4-1/sketchbook'&&get().sceneProps.viewing;
     el.value=line;
     el.dispatchEvent(new Event('input',{bubbles:true}));
     el.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
     if(closingAlbum){
       check(el.readOnly,'Album closing exposed an unlocked input before the next frame');
-      el.value='cd sketchbook';
+      el.value='cd ..';
       el.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
-      check(get().sceneBus.cwd==='Room:/fileroom/cb4-1','Second Enter skipped the album return');
+      check(get().sceneBus.cwd==='Room:/fileroom/cb4-1/sketchbook','Second Enter skipped the album return');
       el.value='';
       await report('lock',{closingAlbum:true});
     }
@@ -204,6 +204,116 @@ async function run(){
   };
   const original=inventory();
   await sampleInfo('start');
+  if(mode==='album'){
+    const {drawing}=await import('/artwork.ts');
+    const archive='Room:/fileroom/cb4-1',album=archive+'/sketchbook';
+    const book=()=>get().stage.album;
+    const checkBook=async (name,closed=false)=>{
+      await until(idle);cwd(album);
+      const names=get().sceneBus.entries();
+      check(names.length===p.portfolio.length&&p.portfolio.every(n=>names.includes(n)),'Archive missing originals');
+      check(book().holding&&book().progress===(closed?book().raised:1),'Wrong binding pose before '+name);
+      await command('cat '+name);
+      await until(idle);
+      const image=book().insert.children[0].material.map.image;
+      check(book().progress===1&&image&&image===drawing(name),'Incorrect or empty print '+name);
+      check(get().sceneProps.openBook===album,'Missing archive session');
+      await report('print',{name,names});
+    };
+    const closeBook=async()=>{
+      await command('q');
+      await until(idle);cwd(album);
+      check(book().progress===book().raised&&!get().sceneProps.viewing,'q must close the book in hand');
+      await report('closed-in-hand');
+    };
+    const exitBook=async()=>{
+      await command('cd ..');
+      await until(idle);cwd(archive);
+      check(!book().holding&&!get().sceneProps.viewing,'Album not returned to drawer');
+    };
+    // The desk and archive share a GLB. This first read cannot depend on
+    // Lab or Studio having already decoded a picture.
+    await command('cd '+album);
+    await checkBook(p.portfolio[0],true);
+    await checkBook(p.portfolio[1]);
+    await closeBook();
+    await checkBook(p.portfolio[2],true);
+    await exitBook();
+    await send('cd room','run phone',p.labPhone,'run radio',p.targetRadioChannel,'run mic',p.targetMicPhrase);
+    await until(idle);cwd('Studio:/');
+    const desk=()=>get().stage.studio;
+    await command('cd diary');
+    await until(idle);
+    const leaves=[];
+    get().stage.interactive.get('diary')[0].traverse(o=>{if(o.userData.part==='diary_page')leaves.push(o)});
+    const dates=get().sceneBus.studioFiles.diary.map(d=>d.date);
+    check(leaves.length>=dates.length&&desk().holding,'Insufficient diary leaves');
+    for(const index of [0,dates.length-1,1,1,2]){
+      await command('cat '+dates[index]);
+      await until(idle);
+      check(get().sceneProps.openBook==='Studio:/diary','Diary closed when turning a page');
+      check(leaves.every(o=>Math.abs(o.rotation.z-(o.userData.slot<index?Math.PI:0))<.001),'Wrong diary page '+index);
+      await report('diary',{index});
+      if(index===dates.length-1&&get().terminal.readingLongText){
+        let ink;
+        leaves.find(o=>o.userData.slot===index).traverse(o=>{if(o.write)ink=o.material.map});
+        const before=ink.version,excerpt=get().terminal.readingExcerpt;
+        key('PageDown');
+        await until(s=>ink.version>before&&s.terminal.readingExcerpt!==excerpt);
+        key('Home',{ctrlKey:true});
+        await until(s=>ink.version>before+1&&s.terminal.readingExcerpt===excerpt);
+        await report('ink-scroll');
+      }
+    }
+    await command('q');
+    await until(idle);cwd('Studio:/diary');
+    check(desk().holding&&leaves.every(o=>o.rotation.z===0)&&!get().sceneProps.viewing,'Diary did not close in hand');
+    await send('cat '+dates[1],'cd ..');
+    await until(idle);cwd('Studio:/');
+    check(!desk().holding&&!get().sceneProps.viewing,'Open diary did not return home');
+    await send('cd sketchbook','cat '+p.portfolio[2]);
+    await until(idle);cwd('Studio:/sketchbook');
+    let sheet;
+    get().stage.interactive.get('sketchbook')[0].traverse(o=>{
+      if(o.userData.part==='folio_sheet')sheet=o.children[0];
+    });
+    check(sheet?.material.map.image===drawing(p.portfolio[2])&&get().sceneProps.viewing,'Wrong Studio print');
+    await report('studio-book');
+    for(const name of [p.portfolio[0],p.portfolio[1],p.portfolio[2]]){
+      await command('cat '+name);
+      const temp=sheet.parent.getObjectByName('Turning portfolio print');
+      check(temp,'No turning sheet');
+      const vertex=new T.Vector3(),pos=temp.geometry.getAttribute('position');
+      await until(s=>{
+        if(!temp.parent)return idle(s);
+        temp.updateWorldMatrix(true,false);
+        for(let i=0;i<pos.count;i++){
+          vertex.fromBufferAttribute(pos,i).applyMatrix4(temp.matrixWorld).project(s.stage.camera);
+          check(Math.max(Math.abs(vertex.x),Math.abs(vertex.y))<1,'Print clipped '+vertex.toArray());
+        }
+        return false;
+      });
+      check(sheet.material.map.image===drawing(name)&&get().sceneProps.openBook==='Studio:/sketchbook','Wrong print '+name);
+    }
+    await command('q');
+    await until(idle);cwd('Studio:/sketchbook');
+    check(desk().holding&&!get().sceneProps.viewing,'Studio book dropped by q');
+    await send('cd ..','cat easel');
+    await until(s=>idle(s)&&!s.sceneProps.executing);
+    check(get().sceneBus.awaitingAnswer&&get().sceneProps.viewing,'No sheet at easel');
+    await report('single-print');
+    await command('y');
+    await until(idle);cwd(album);
+    check(book().progress===1&&get().sceneProps.viewing,'Closed book on arrival');
+    await report('arrival',{drawn:false});
+    await checkBook(p.portfolio[0]);
+    await checkBook(p.portfolio[2]);
+    await checkBook(p.portfolio[1]);
+    await closeBook();
+    await exitBook();
+    check(inventory()===original,'Read or travel modified the inventory');
+    return {prints:p.portfolio.length};
+  }
   if(mode==='cycles'){
     for(let n=0;n<Number(params.get('count'));n++){
       await send('cd workbench','cd /bookshelf','mount computer','cd x02-y02','cd cb2-2','cd /');
@@ -387,10 +497,10 @@ async function run(){
   observer.observe(archiveInput,{attributes:true,attributeFilter:['disabled']});
   await send('cd diary','cat '+p.dreamDiaryName,'q','run easel',p.dreamDiaryName,
     'cd /easel','mv dream /sketchbook','cd /sketchbook','cat dream','q','cat easel','n','cat easel','y');
-  await until(idle);cwd('Room:/fileroom/cb4-1');await sampleInfo('painting');
+  await until(idle);cwd('Room:/fileroom/cb4-1/sketchbook');await sampleInfo('painting');
   observer.disconnect();
   check(lockedOnArrival===true,'Premature keyboard release on arrival');
-  await send('q','cd sketchbook','mv dream.png /fileroom/cb2-2');
+  await send('cat '+p.portfolio[0],'cat dream.png','q','mv dream.png /fileroom/cb2-2');
   await until(idle);
   check(p.dreamPaintingFile in get().storage.snapshot.files[drawer],'Missing transferred painting');
   await send('cd /','run phone',p.labPhone,'cd /bookshelf','mount computer','cd x02-y02','cd cb2-2',

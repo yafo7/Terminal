@@ -126,7 +126,9 @@ test('420 elapsed seconds restore all rooms exactly once including locks, device
   assert.equal(changes.filter(e=>e.origin==='reset').length,1);
   assert.deepEqual(storage.snapshot.files,initial.files);
   assert.deepEqual(send('cd sketchbook').entries,puzzle.portfolio);
-  send('cat easel','y');
+  assert.deepEqual(send('cat easel','y').entries,puzzle.portfolio);
+  assert.equal(send('q').cwd,'Room:/fileroom/cb4-1/sketchbook');
+  assert.equal(send('cd ..').cwd,'Room:/fileroom/cb4-1');
   assert.equal(send('cd ../cb3-2').reply,'permission denied');
   assert.deepEqual(send('run phone','11098','cd workbench/player').entries,[]);
   assert.equal(send('cd ../cd-rack').entries.length,10);

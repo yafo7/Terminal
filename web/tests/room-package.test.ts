@@ -40,8 +40,12 @@ test('published rooms reflect real paths, including empty cells, without dev not
   assert.ok(fs.canRun('Studio','keyboard'));
   assert.ok(!fs.canRun('Studio','phone'));
   assert.ok(!String(output.get('Room/_index.json')).includes('Sakura'));
-  for(const name of puzzle.portfolio)
+  const album=fs.mirror('Studio:/sketchbook')!;
+  assert.deepEqual(fs.names(album),puzzle.portfolio);
+  for(const name of puzzle.portfolio){
     assert.deepEqual([...output.get('Studio/sketchbook/'+name)!.slice(0,4)],[137,80,78,71]);
+    assert.deepEqual(output.get(album.replace(':','')+'/'+name),output.get('Studio/sketchbook/'+name));
+  }
   for(const [file,body] of output){
     assert.doesNotMatch(file,/说明\.txt|\.meta\.txt|\.png\.txt|全局流程/);
     if(typeof body==='string')assert.doesNotMatch(body,/【交互备忘】|待作者填写|^\[设备\]/m);

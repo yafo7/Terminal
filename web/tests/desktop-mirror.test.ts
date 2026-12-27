@@ -9,6 +9,8 @@ import {MemoryRoomStorage,loadedName,slots,rack,type RoomEdit} from '../desk3d/r
 import {attachDesktop} from '../desk3d/desktop-storage.ts';
 import {archive,board,linkRoom,linkLab,RoomFiles} from '../desk3d/room-files.ts';
 import {folioPath,easelPath} from '../desk3d/studio-files.ts';
+import {PUZZLE_CONFIG as puzzle} from '../desk3d/puzzleConfig.ts';
+import {roomPackage} from '../scripts/room-index.ts';
 
 const {Mirror}=createRequire(import.meta.url)('../desktop/mirror.cjs');
 function setup(){
@@ -83,6 +85,42 @@ test('drawing keeps its text in memory, while the real picture reaches the other
   disk.exchange({reset:true});
   assert.ok(!existsSync(file(board+'/dream.png')));
   assert.deepEqual(sync(),[]);
+});
+
+test('upgrading an old GameFiles fills the missing prints once and preserves offline edits',t=>{
+  const dir=mkdtempSync(join(tmpdir(),'album-upgrade-'));
+  const root=join(dir,'GameFiles'),album=archive+'/sketchbook';
+  const store=new MemoryRoomStorage(rooms);
+  const files=store.snapshot.files;
+  const seed={files,links:{},mirrors:{[folioPath]:album}};
+  const packaged=roomPackage();
+  const path=(folder:string)=>folder.replace(':/','/');
+  const copy=(name:string)=>join(root,path(album),name);
+  const image=(name:string)=>packaged.get(path(folioPath)+'/'+name) as Buffer;
+  let disk:InstanceType<typeof Mirror>|undefined;
+  t.after(()=>{disk?.close();rmSync(dir,{recursive:true,force:true,maxRetries:4})});
+  for(const folder of [folioPath,album]){
+    mkdirSync(join(dir,path(folder)),{recursive:true});
+    for(const name of puzzle.portfolio)writeFileSync(join(dir,path(folder),name),image(name));
+  }
+  disk=new Mirror(root,dir,{files:{...files,[album]:{}},links:{}});
+  disk.close();
+  const [forest,street,tree]=puzzle.portfolio;
+  writeFileSync(copy(forest),'edited by player');
+  writeFileSync(join(root,'Lab','note.txt'),'keep note');
+  disk=new Mirror(root,dir,seed);
+  assert.equal(readFileSync(copy(forest),'utf8'),'edited by player');
+  assert.equal(readFileSync(join(root,'Lab','note.txt'),'utf8'),'keep note');
+  for(const name of [street,tree])assert.deepEqual(readFileSync(copy(name)),image(name));
+  disk.close();
+  renameSync(copy(street),join(root,path(linkRoom),street));
+  disk=new Mirror(root,dir,seed);
+  assert.ok(!existsSync(copy(street)));
+  assert.ok(disk.exchange({}).some((edit:RoomEdit)=>edit.type==='remove'&&edit.path===album+'/'+street));
+  disk.exchange({reset:true});
+  for(const name of puzzle.portfolio)assert.deepEqual(readFileSync(copy(name)),image(name));
+  assert.ok(!existsSync(join(root,path(linkRoom),street)));
+  assert.ok(readdirSync(join(root,'.kept')).some(name=>name.endsWith(forest)));
 });
 
 test('external player and DVD moves change occupancy without importing external audio or video',t=>{

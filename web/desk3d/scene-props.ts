@@ -11,7 +11,7 @@ import { DISSOLVE_MS,SETTLE_MS,type CarriedPainting } from './archive-painting.t
 import { archive,linkRoom,cabinetAt } from './room-files.ts';
 import { fileDrawing } from './archive-transfer.ts';
 import { drawing } from './artwork.ts';
-import type { StudioSequence } from './studio-motion.ts';
+import type { StudioSequence,TurnPage } from './studio-motion.ts';
 import { diaryPath,folioPath } from './studio-files.ts';
 import type { Stage } from './stage';
 import type { SceneAction, SceneActionResult } from './scene-command-bus';
@@ -40,6 +40,8 @@ type ActiveRead = {
   returnAt:number;
   finish?:()=>void;
   onDock?:()=>void;
+  book?:{dir:string;page:number;name:string;turn:TurnPage;close?:()=>StudioSequence};
+  rest?:number;
 };
 
 function firstObject(stage: Stage, key: string, index = 0): T.Object3D | undefined {
@@ -64,6 +66,7 @@ export class ScenePropController {
   private stage?: Stage;
   private animation?: Animation;
   private activeRead?: ActiveRead;
+  private pageTurn?:{sequence:StudioSequence;closeAfter?:()=>void};
   private drawers = new Map<T.Object3D,{motion:Motion,amount:number,time:number}>();
   private selectedDrawer?:T.Object3D;
   readonly turntable = new Turntable();
@@ -75,6 +78,7 @@ export class ScenePropController {
   onReturn?:(key:string)=>void;
 
   get viewing(){return !!this.activeRead}
+  get openBook(){return this.activeRead?.book?.dir}
   get receiverOut(){return !!(this.receiver||this.receiverTarget)}
   get receiverRaised(){return this.receiver===1&&this.receiverTarget===1}
   get returning(){return !!this.filing?.leaving||!!this.activeRead?.returning || (this.receiver>0&&!this.receiverTarget)}
@@ -105,19 +109,25 @@ export class ScenePropController {
     return {canvas:exit.canvas,pigment:exit.pigment};
   }
 
-  private albumRead(album:NonNullable<Stage['album']>):ActiveRead{
+  private albumRead(album:NonNullable<Stage['album']>,page?:number,name=''):ActiveRead{
     const {step,duration}=album.route();
+    const turn:TurnPage=(file,backwards)=>{
+      const bitmap=drawing(file);
+      if(bitmap)return album.turn(bitmap,backwards);
+    };
     return {key:'archive',motion:step,progress:album.progress,returning:false,
-      auto:false,duration,returnAt:Infinity,finish:album.reset};
+      book:page===undefined?undefined:{dir:archive+'/sketchbook',page,name,turn},
+      rest:page===undefined?0:album.raised,
+      auto:false,duration,returnAt:Infinity,finish:()=>album.holding?album.display():album.reset()};
   }
 
-  private liftAlbum(album:NonNullable<Stage['album']>,picture?:string){
+  private liftAlbum(album:NonNullable<Stage['album']>,picture?:string,page?:number){
     this.selectDrawer(album.drawer);
     // Do not lift through the cabinet roof on a nested cd or a quick cat.
     const wait=(1-this.drawers.get(album.drawer)!.amount)*650;
     const from=album.progress,to=picture?1:album.raised;
     if(to===from)return;
-    const read=this.albumRead(album);
+    const read=this.albumRead(album,page,picture);
     if(picture){
       const canvas=drawing(picture);
       album.display(canvas?{canvas,pigment:1}:undefined);
@@ -133,12 +143,14 @@ export class ScenePropController {
 
   private stowAlbum(onDock?:()=>void){
     const album=this.stage?.album;
-    if(!album?.holding||this.activeRead)return;
-    this.activeRead={...this.albumRead(album),onDock};
+    if(!album?.holding||this.activeRead&&this.activeRead.key!=='archive')return;
+    const read=this.activeRead??=this.albumRead(album);
+    read.rest=0;
+    read.onDock=onDock;
     this.closeRead();
   }
 
-  arriveWithPainting(art:CarriedPainting,blend:(amount:number)=>void){
+  arriveWithPainting(art:CarriedPainting,blend:(amount:number)=>void,page=-1,name=''){
     const album=this.stage?.album;
     if(!album){blend(1);return}
     this.selectDrawer(album.drawer);
@@ -152,7 +164,7 @@ export class ScenePropController {
       album.arrive(t*duration);
     },()=>{
       this.cancelArrival=undefined;
-      this.activeRead=this.albumRead(album);
+      this.activeRead=this.albumRead(album,page,name);
     });
     this.cancelArrival=()=>{blend(1);album.reset()};
   }
@@ -212,6 +224,7 @@ export class ScenePropController {
   private shelf?:{route:CaseTransfer,start:number};
 
   resetFiles(){
+    this.endTurn();
     this.cancelFiling();
     if(this.cancelArrival){this.cancelArrival();this.animation=undefined}
     this.cancelArrival=undefined;
@@ -244,6 +257,7 @@ export class ScenePropController {
   }
 
   attach(stage: Stage) {
+    this.endTurn();
     this.cancelFiling();
     this.cancelArrival?.();
     this.cancelArrival=undefined;
@@ -350,6 +364,27 @@ export class ScenePropController {
     this.activeRead = undefined;
   }
 
+  private endTurn(){
+    this.pageTurn?.sequence.finish?.();
+    this.pageTurn=undefined;
+  }
+
+  private turnPage(action:SceneAction,book:NonNullable<ActiveRead['book']>){
+    const name=action.paper?.name??action.target!;
+    const page=action.bookPage!;
+    if(book.name===name)return;
+    const sequence=book.turn(name,page<book.page);
+    book.name=name;
+    book.page=page;
+    if(!sequence)return;
+    this.pageTurn={sequence};
+    this.animate(sequence.duration,sequence.step,()=>{
+      const close=this.pageTurn?.closeAfter;
+      this.endTurn();
+      close?.();
+    });
+  }
+
   private present(key: string, index = 0, orientation = angle('x', 0), auto = false, body?:string): SceneActionResult {
     const stage = this.stage;
     const book=body!==undefined?stage?.notebook:undefined;
@@ -381,14 +416,20 @@ export class ScenePropController {
     if(!active.returning){
       active.returning=true;
       active.returnAt=Infinity;
+      if(this.pageTurn){
+        this.pageTurn.closeAfter=()=>{active.returning=false;this.closeRead()};
+        return {reply:'[ok] 已退出阅读'};
+      }
       const from=active.progress;
-      this.animation={start:now,duration:Math.max(1,active.duration*from),
-        step:t=>active.motion(from*(1-t)),done:()=>{
-          active.onDock?.();
+      const to=Math.min(from,active.rest??0);
+      const close=from===1?active.book?.close?.():undefined;
+      this.animation={start:now,duration:close?.duration??Math.max(1,active.duration*(from-to)),
+        step:close?.step??(t=>active.motion(T.MathUtils.lerp(from,to,t))),done:()=>{
           this.finishRead();
+          active.onDock?.();
         }};
     }
-    return {reply:'[ok] 已退出阅读',description:'道具正在沿原路径返回原位。'};
+    return {reply:'[ok] 已退出阅读',description:active.book?'':'道具正在沿原路径返回原位。'};
   }
 
   private selectDrawer(node?:T.Object3D){
@@ -433,6 +474,11 @@ export class ScenePropController {
   private studioAction(action:SceneAction,studio:NonNullable<Stage['studio']>):SceneActionResult|undefined{
     const {kind,target='',args=[],paper,cwd}=action;
     if(kind==='change-directory'){
+      if(this.activeRead?.book){
+        this.activeRead.onDock=()=>this.studioAction(action,studio);
+        this.closeRead();
+        return;
+      }
       const sequence=studio.directory(cwd);
       if(sequence)this.sequence(sequence);
     }else if(kind==='move'&&paper){
@@ -441,6 +487,13 @@ export class ScenePropController {
       if(args.length)this.sequence(studio.paint());
     }else if(kind==='read'){
       if(target==='easel'&&args.length)return args[0]==='close'?this.closeRead():undefined;
+      if(action.bookPage!==undefined){
+        const key=cwd===diaryPath?'diary':'sketchbook';
+        const seq=studio.readBook(key,target);
+        const result=this.sequence(seq,key);
+        this.activeRead!.book={dir:cwd,page:action.bookPage,name:target,turn:seq.turnTo,close:seq.close};
+        return result;
+      }
       if(target!=='easel'&&paper?.from===folioPath)
         return this.sequence(studio.readBook('sketchbook',paper.name),'sketchbook');
       if(target==='easel'||paper)return this.sequence(studio.readPaper(paper),target);
@@ -502,6 +555,10 @@ export class ScenePropController {
   handleAction(action: SceneAction): SceneActionResult | void {
     const stage = this.stage;
     if (!stage) return;
+    const book=this.activeRead?.book;
+    if(action.kind==='read'&&book&&book.dir===action.cwd&&action.bookPage!==undefined){
+      return this.turnPage(action,book);
+    }
     if (action.kind === 'quit') {
       if (action.target === 'phone') {
         this.hang();
@@ -518,7 +575,7 @@ export class ScenePropController {
     if (action.kind === 'read') {
       const target = (action.target ?? '').toLowerCase();
       if(action.scene==='Room'&&action.paper&&stage.album){
-        this.liftAlbum(stage.album,action.paper.name);
+        this.liftAlbum(stage.album,action.paper.name,action.bookPage);
         return;
       }
       if(stage.notebook&&shelfNotes.includes(target)){

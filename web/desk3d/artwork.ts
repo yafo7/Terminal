@@ -8,6 +8,7 @@ export type PictureKind='studio'|'atelier'|'tracing';
 const selected:Partial<Record<PictureKind,HTMLCanvasElement>>={};
 const versions={studio:0,tracing:0,atelier:0};
 export const sizes={studio:[2048,1152],atelier:[1280,1920],tracing:[1446,1928]} as const;
+export const paperColor='#ede6d7';
 
 export function fitPicture(w:number,h:number,W:number,H:number){
   const scale=Math.min(W/w,H/h);
@@ -21,7 +22,7 @@ async function decode(url:string,kind:PictureKind){
   const board=document.createElement('canvas');
   [board.width,board.height]=sizes[kind];
   const ctx=board.getContext('2d',{alpha:false})!;
-  ctx.fillStyle='#ede6d7';
+  ctx.fillStyle=paperColor;
   ctx.fillRect(0,0,board.width,board.height);
   ctx.imageSmoothingQuality='high';
   ctx.drawImage(img,...fitPicture(img.naturalWidth,img.naturalHeight,board.width,board.height));
@@ -41,15 +42,23 @@ export async function studioTexture(dir:string){
 // Keep only CPU images between scenes, never textures from a disposed stage.
 const drawings=new Map<string,HTMLCanvasElement>();
 const prints=new Map<string,HTMLCanvasElement>();
-let loading:Promise<void>|undefined;
+const loading=new Map<string,Promise<void>>();
+function loadPrint(name:string,path:string){
+  let task=loading.get(name);
+  if(!task){
+    task=decode(assetRoot+path,'atelier').then(canvas=>{prints.set(name,canvas)})
+      .catch(error=>{loading.delete(name);throw error});
+    loading.set(name,task);
+  }
+  return task;
+}
+// Cabinet, studio and light table reuse the same decoded paintings, even
+// when the player visits the archive before the other two rooms.
+export function loadPortfolio(names:readonly string[]=puzzle.portfolio){
+  return Promise.all(names.map(name=>loadPrint(name,'Studio/sketchbook/'+encodeURIComponent(name))));
+}
 export function loadPuzzleArt(){
-  const slots=[
-    [puzzle.dreamPaintingFile,puzzle.dreamNormalTexture.slice(1)],
-    ...puzzle.portfolio.map(name=>[name,'Studio/sketchbook/'+name]),
-  ];
-  return loading??=Promise.all(slots.map(async ([name,path])=>{
-    prints.set(name,await decode(assetRoot+path,'atelier'));
-  })).then(()=>{}).catch(err=>{loading=undefined;throw err});
+  return Promise.all([loadPrint(puzzle.dreamPaintingFile,puzzle.dreamNormalTexture.slice(1)),loadPortfolio()]);
 }
 export function rememberDrawing(name:string,image:HTMLCanvasElement){
   drawings.set(name,image);

@@ -14,7 +14,7 @@ const browser=process.env.CHROME_PATH||[
 ].find(existsSync);
 if(!browser)throw Error('Set CHROME_PATH to a Chromium browser.');
 const mode=process.argv[2]||'story';
-if(!['story','timeout','cycles','motion','linear','lifecycle','proof','controls'].includes(mode))throw Error('Unknown scenario');
+if(!['story','timeout','cycles','motion','linear','lifecycle','proof','controls','album'].includes(mode))throw Error('Unknown scenario');
 const width=Number(process.argv[3]||1280);
 const count=Number(process.argv[4]||3);
 if(!Number.isInteger(width)||width<640||width>4096||!Number.isInteger(count)||count<1||count>100)throw Error('Invalid size/count');
@@ -61,7 +61,8 @@ const server=await createServer({
 });
 await server.listen();
 const dir=mkdtempSync(join(tmpdir(),'terminal-ok-qa-'));
-const url=server.resolvedUrls.local[0]+key+'?mode='+mode+'&width='+width+'&count='+count+(mode==='cycles'?'&preview=1#03':'');
+const view=mode==='cycles'?'&preview=1#03':mode==='album'?'&preview=1#01':'';
+const url=server.resolvedUrls.local[0]+key+'?mode='+mode+'&width='+width+'&count='+count+view;
 const child=spawn(browser,['--headless=new','--user-data-dir='+dir,'--no-default-browser-check','--no-first-run',
   '--disable-background-networking','--disable-extensions','--mute-audio','--autoplay-policy=no-user-gesture-required',
   '--force-device-scale-factor=1','--window-size='+(width+30)+','+Math.round(width*.62),url],{windowsHide:true,stdio:'ignore'});

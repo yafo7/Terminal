@@ -2,6 +2,7 @@ import * as T from 'three';
 import { motorLight } from './motor-controller.ts';
 import { mix } from './sound-mix.ts';
 import { selectPicture } from './artwork.ts';
+import { framePrint,printMap } from './studio-paper.ts';
 import { notePaper } from './lab-note.ts';
 import { remainingCD,vfd } from './lab-audio.ts';
 
@@ -68,7 +69,9 @@ export class PropEffects{
     const tracing=this.face('tracing');
     const image=await selectPicture(file,tracing?'tracing':'atelier',false);
     if(image&&rev===this.revision){
-      this.setMap(tracing||this.face('painting')||this.face('folio_paper'),texture(image));
+      const face=tracing||this.face('painting')||this.face('folio_paper');
+      this.setMap(face,texture(image));
+      if(!tracing)framePrint(face.material);
       this.refresh();
       return true;
     }
@@ -81,7 +84,7 @@ export class PropEffects{
     m.onBeforeCompile=shader=>{
       shader.uniforms.pigment=progress;
       shader.fragmentShader='uniform float pigment;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
-        #include <map_fragment>
+        ${printMap}
         vec2 p=vMapUv;
         float stroke=.054*sin(29.*p.x+4.*p.y)+.016*sin(86.*p.x+13.*p.y)+.006*sin(p.x*733.);
         float d=p.y+.12*p.x+stroke;

@@ -152,6 +152,90 @@ test('cd centres each closed book, cat opens it, quit closes in place and cd .. 
   }
 });
 
+test('browsing all diary pages keeps the cover open and exits via the closed directory pose',t=>{
+  let now=0;
+  t.mock.method(performance,'now',()=>now);
+  const {desk,scene,camera,diary}=fixture();
+  const home=diary.matrix.clone(),controller=new ScenePropController();
+  controller.attach({scene,camera,studio:desk,interactive:new Map(),setInteractiveLive(){}} as unknown as Stage);
+  const bus=new SceneCommandBus({
+    ids:{room:0,cabinet:1,lab:2,workbench:3,bookshelf:4,studio:5},
+    getScene:()=> 'Studio',select:()=>{},present:()=>{},
+    action:a=>controller.handleAction(a),viewing:()=>controller.viewing,openBook:()=>controller.openBook
+  });
+  t.after(()=>bus.dispose());
+  desk.sync(bus.studioFiles);
+  const cues:StudioCue[]=[];
+  desk.onCue=c=>cues.push(c);
+  const send=(cmd:string)=>{
+    bus.handle(cmd);
+    for(let i=0;controller.executing&&i<350;i++)controller.update(now+=20);
+    assert.ok(!controller.executing,cmd);
+    scene.updateMatrixWorld();
+  };
+  send('cd diary');
+  const held=diary.matrix.clone();
+  const leaves=diary.children.filter(o=>o.userData.part==='diary_page');
+  const cover=diary.children.find(o=>o.userData.book_part==='cover')!;
+  assert.ok(leaves.length>=bus.studioFiles.diary.length);
+  for(const i of [0,4,1,1,3,2]){
+    const entry=bus.studioFiles.diary[i];
+    const start=cues.length;
+    send('cat '+entry.date);
+    assert.equal(controller.openBook,diaryPath);
+    assert.equal(cover.rotation.z,Math.PI);
+    for(const page of leaves)assert.equal(page.rotation.z,page.userData.slot<i?Math.PI:0);
+    if(i!==0)assert.ok(cues.slice(start).every(c=>c==='page'));
+  }
+  send('cat missing');
+  send('ls');
+  assert.equal(cover.rotation.z,Math.PI);
+  send('q');
+  match(diary.matrix,held);
+  assert.equal(cover.rotation.z,0);
+  assert.equal(bus.cwd,diaryPath);
+  assert.ok(!controller.viewing&&desk.holding);
+  send('cat '+bus.studioFiles.diary[1].date);
+  send('cd ..');
+  assert.ok(!desk.holding&&!controller.viewing);
+  assert.equal(cover.rotation.z,0);
+  assert.deepEqual(cues.slice(-3),['page','cover','settle']);
+  match(diary.matrix,home);
+});
+
+test('both directions of a studio print turn stay in frame, keep the binding open and release the leaf',t=>{
+  const {desk,scene,camera,book,insert}=fixture();
+  const cover=book.getObjectByProperty('name','Cover_hinge')!;
+  const names=puzzle.portfolio;
+  for(const name of names)rememberDrawing(name,{} as HTMLCanvasElement);
+  t.after(clearDrawings);
+  desk.directory(folioPath)!.step(1);
+  const read=desk.readBook('sketchbook',names[0]);
+  read.step(1);
+  scene.updateMatrixWorld();
+  const opened=book.matrix.clone();
+  for(const index of [2,0]){
+    const page=read.turnTo(names[index],index===0)!;
+    const temp=insert.getObjectByName('Turning portfolio print') as T.Mesh;
+    const position=temp.geometry.getAttribute('position');
+    const vertex=new T.Vector3();
+    for(let i=0;i<=60;i++){
+      page.step(i/60);
+      scene.updateMatrixWorld();
+      assert.equal(cover.rotation.z,Math.PI);
+      for(let k=0;k<position.count;k++){
+        vertex.fromBufferAttribute(position,k).applyMatrix4(temp.matrixWorld).project(camera);
+        assert.ok(Math.max(Math.abs(vertex.x),Math.abs(vertex.y))<.99,'cut edge '+vertex.toArray());
+      }
+    }
+    page.finish?.();
+    assert.equal(temp.parent,null);
+    assert.equal((insert.children[0] as T.Mesh<T.BufferGeometry,T.MeshBasicMaterial>).material.map?.image,drawing(names[index]));
+    match(book.matrix,opened);
+  }
+  read.step(0);read.finish?.();
+});
+
 function archiveFixture(){
   const data=readFileSync(new URL('../desk3d/public/library/M-096.glb',import.meta.url));
   const tree:Node[]=JSON.parse(data.toString('utf8',20,20+data.readUInt32LE(12))).nodes;
@@ -181,7 +265,7 @@ function archiveFixture(){
   const cwd='Room:/fileroom/cb4-1/sketchbook';
   const cmd=(kind:SceneAction['kind'],path=cwd)=>controller.handleAction({
     kind,scene:'Room',cwd:path,target:kind==='quit'?undefined:kind==='read'?'dream.png':'cb4-1',
-    paper:kind==='read'?{name:'dream.png',from:cwd}:undefined
+    bookPage:kind==='read'?3:undefined,paper:kind==='read'?{name:'dream.png',from:cwd}:undefined
   });
   const move=(path=cwd)=>controller.handleAction({
     kind:'move',scene:'Room',cwd:path,target:'dream.png',args:['cb2-2'],
@@ -225,7 +309,7 @@ test('after yes the lens approaches a stationary print, then the archive holds t
   }
 });
 
-test('archive cd waits for the drawer, lifts the closed binding, cat opens and q closes before docking',t=>{
+test('archive cd waits for the drawer, cat opens, q closes in hand and cd .. docks',t=>{
   let now=0;
   t.mock.method(performance,'now',()=>now);
   const {album,scene,controller,holder,home,cmd,cover,tie,guard,cues}=archiveFixture();
@@ -247,9 +331,10 @@ test('archive cd waits for the drawer, lifts the closed binding, cat opens and q
   assert.ok(controller.viewing&&!tie.visible&&cover.rotation.z>3&&guard.rotation.z>3);
   cmd('quit');
   step(1730);
-  assert.ok(controller.returning&&tie.visible&&!cover.rotation.z&&!guard.rotation.z);
+  assert.ok(!controller.returning&&!controller.viewing&&tie.visible&&!cover.rotation.z&&!guard.rotation.z);
+  assert.equal(album.progress,album.raised);
   match(holder.matrix,held);
-  step(1700);
+  cmd('change-directory','Room:/fileroom/cb4-1');step(1700);
   assert.ok(!controller.viewing&&!album.holding);
   match(holder.matrix,home);
   assert.deepEqual(cues,['lift','tie','hinge','page','page','cover','settle']);
@@ -305,7 +390,7 @@ test('filing a drawing clears the cover and CRT, seats the print before closing 
   assert.ok(!album.holding);
 });
 
-test('filing after quit borrows the stowed book, then returns it and releases the drawer rails',t=>{
+test('filing from the drawer borrows the stowed book, returns it and releases the drawer rails',t=>{
   let now=0;
   t.mock.method(performance,'now',()=>now);
   const {controller,album,drawer,link,cues,cmd,move}=archiveFixture();
@@ -368,7 +453,54 @@ test('reset mid-flight restores both metal drawers and the actual portfolio shee
   assert.deepEqual(cues,before);
 });
 
-test('archive arrival holds open until quit, lands once and cancels cleanly on reset',t=>{
+test('a page turn can close in hand, leave while open, or be reset without a stray mesh',t=>{
+  let now=0;
+  t.mock.method(performance,'now',()=>now);
+  const {album,controller,book,insert,cmd,cover,cues,holder,home,scene}=archiveFixture();
+  const path='Room:/fileroom/cb4-1/sketchbook';
+  for(const name of puzzle.portfolio)rememberDrawing(name,{} as HTMLCanvasElement);
+  t.after(clearDrawings);
+  const advance=(ms:number)=>{
+    for(let i=0;i<ms;i+=10)controller.update(now+=10);
+    scene.updateMatrixWorld();
+  };
+  const read=(i:number)=>controller.handleAction({kind:'read',scene:'Room',cwd:path,bookPage:i,
+    target:puzzle.portfolio[i],paper:{name:puzzle.portfolio[i],from:path}});
+  const leaf=()=>book.getObjectByName('Turning portfolio print');
+  cmd('change-directory');advance(2400);
+  const held=holder.matrix.clone();
+  read(0);advance(1800);
+  const opening=cues.length;
+  read(2);advance(300);
+  assert.ok(leaf()&&cover.rotation.z>3&&controller.executing);
+  const side=insert.children[0] as T.Mesh<T.BufferGeometry,T.MeshBasicMaterial>;
+  assert.equal(side.material.map?.image,drawing(puzzle.portfolio[2]));
+  advance(410);read(2);
+  assert.ok(!controller.executing&&!leaf());
+  assert.deepEqual(cues.slice(opening),['page']);
+  read(0);advance(180);
+  cmd('quit');advance(2500);
+  assert.ok(!leaf()&&!controller.viewing&&!controller.executing&&album.holding);
+  match(holder.matrix,held);
+  assert.equal(cover.rotation.z,0);
+  read(1);advance(1800);
+  cmd('change-directory','Room:/fileroom/cb4-1');
+  advance(1750);
+  assert.equal(cover.rotation.z,0);
+  assert.ok(album.holding);
+  advance(1700);
+  match(holder.matrix,home);
+  cmd('change-directory');advance(1800);
+  read(1);advance(1800);
+  read(0);advance(250);
+  assert.ok(leaf());
+  controller.resetFiles();
+  advance(3000);
+  assert.ok(!leaf()&&!controller.viewing&&!controller.executing&&!album.holding);
+  assert.equal(cover.rotation.z,0);
+});
+
+test('archive arrival holds open until quit, closes in hand and cancels cleanly on reset',t=>{
   let now=0;
   t.mock.method(performance,'now',()=>now);
   const {album,controller,cues,cmd,cover,drawer}=archiveFixture();
@@ -384,8 +516,12 @@ test('archive arrival holds open until quit, lands once and cancels cleanly on r
   assert.equal(cues.length,0);
   cmd('quit');
   for(let i=0;i<180;i++)controller.update(now+=20);
-  assert.deepEqual(cues,['page','cover','settle']);
-  assert.ok(!controller.viewing&&!album.holding);
+  assert.deepEqual(cues,['page','cover']);
+  assert.ok(!controller.viewing&&album.holding);
+  assert.equal(album.progress,album.raised);
+  cmd('change-directory','Room:/fileroom/cb4-1');
+  for(let i=0;i<90;i++)controller.update(now+=20);
+  assert.ok(!album.holding);
   start();
   controller.update(now+=550);
   controller.resetFiles();

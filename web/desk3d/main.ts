@@ -4,7 +4,8 @@ import { menuOpen, reduced, showPause, titleLoaded } from './game-menu.ts';
 import * as T from 'three';
 import { DvdScreen } from './dvd-screen';
 import { loadStage, number, atelierId, studioId, type Stage } from './stage';
-import { clearDrawings, selectPicture, rememberDrawing } from './artwork';
+import { clearDrawings, loadPortfolio, selectPicture, rememberDrawing } from './artwork';
+import { folioPath, isPicture } from './studio-files';
 import { finish } from './optics';
 import { route, startWalk } from './walk';
 import { TerminalScreen } from './terminal-screen';
@@ -443,6 +444,12 @@ async function change(){
     while(current!==requested){
       const id=requested;
       if(renderer){
+        // The archive can reuse the desk's stage without calling loadStage.
+        // Use the packaged originals, never the player's mutable inventory.
+        if(id===cabinetId||id===atelierId){
+          await loadPortfolio(Object.keys(rooms.files[folioPath]).filter(isPicture));
+          if(requested!==id)continue;
+        }
         const sameRoom=stage&&(inRoom(stage.id)&&inRoom(id)||labTable(stage.id)&&labTable(id));
         const passage=!reduced.matches?route(current,id):undefined;
         const nextTerminal=labDesk(id)?labTerminal:id===atelierId?atelierTerminal:deskTerminal;
@@ -544,7 +551,9 @@ async function change(){
         if(departingArt&&id===cabinetId){
           label(id);
           stage.frame(0,0,1,0,0,heading);
-          sceneProps.arriveWithPainting(departingArt,value=>optics?.crossfade(value));
+          const name=sceneBus?.studioFiles.preview?.name??'';
+          const page=sceneBus?.entries().indexOf(name)??-1;
+          sceneProps.arriveWithPainting(departingArt,value=>optics?.crossfade(value),page,page<0?'':name);
           // The Room input has just been re-mounted. Lock it synchronously:
           // a quit between the swap and the first RAF would precede activeRead.
           syncCommandLock();
@@ -903,6 +912,7 @@ function draw(time:number){
   const film=terminal===labTerminal&&!stage.shelf&&!sceneBus?.awaitingAnswer?movie:undefined;
   const screenChanged=activeScreen&&terminal.paint(time,reduced.matches,cat.getTopBarText(),film);
   if(screenChanged){
+    if(stage.studio&&terminal.readingLongText)stage.studio.scrollDiary(terminal.readingExcerpt);
     stage.invalidateScreen();
     dirty=true;
   }
@@ -991,6 +1001,7 @@ sceneBus=new SceneCommandBus({
   onSleep:pauseGame,
   recordPlaying:()=>transport.running,
   viewing:()=>sceneProps.viewing,
+  openBook:()=>sceneProps.openBook,
   onLocked:()=>effect('lock',.25,.14,0,.83),
   onCommandSuccess:(cmd,target,emptyDirectory)=>cat.onCommandSuccess(cmd,target,{
     emptyDirectory,lightOff:stage?.deskLamp?.off

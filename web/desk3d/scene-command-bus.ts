@@ -7,7 +7,7 @@ import { caseIndex, mediaDevice, type MediaMove, type Slot } from './media-slot.
 import { directoryCols, directoryRows, pagingHelp } from './directory-index.ts';
 import { sudoReply } from '../src/tok/sudo.ts';
 import { noteText } from './lab-note.ts';
-import { studioFiles, easelPath, folioPath, isPicture, type Paper } from './studio-files.ts';
+import { studioFiles, diaryPath, easelPath, folioPath, isPicture, type Paper } from './studio-files.ts';
 import type { Reception } from './radio-signal.ts';
 import { isBroadcast, tuneChannel } from './mainline.ts';
 import { PUZZLE_CONFIG as puzzle } from './puzzleConfig.ts';
@@ -29,6 +29,7 @@ export interface SceneAction {
   kind: SceneActionKind;
   media?: MediaMove;
   paper?:Paper;
+  bookPage?:number;
   placingDrawing?:boolean;
   target?: string;
   args?: string[];
@@ -71,6 +72,7 @@ export interface SceneCommandBusOptions {
   onCommandError?:()=>void;
   recordPlaying?: () => boolean;
   viewing?: () => boolean;
+  openBook?: () => string|undefined;
   present: (frame: TerminalFrame) => void;
   storage?: RoomStorage;
   onFilesReset?:()=>void;
@@ -148,7 +150,6 @@ export class SceneCommandBus {
   private current?:TerminalFrame;
   private readingFile?:{dir:string,name:string};
   private easelItem='';
-  private readingArchive=false;
   private get album(){return this.files.mirror(folioPath)??archive+'/sketchbook'}
   private ejected=new Set<Slot>();
 
@@ -188,7 +189,6 @@ export class SceneCommandBus {
       this.ejected.clear();
       this.unlockedCb32=this.radioTuned=false;
       this.boardUntil=0;
-      this.readingArchive=false;
       this.boardItem=this.easelItem=this.tunedFrequency='';
       this.options.onFilesReset?.();
       this.present();
@@ -262,7 +262,6 @@ export class SceneCommandBus {
 
   /** Reset transient input state after a user changes the catalogue camera. */
   visit(id: number) {
-    this.readingArchive=false;
     this.boardUntil=0;
     this.resetAt=Infinity;
     this.pending = undefined;
@@ -321,14 +320,13 @@ export class SceneCommandBus {
       this.options.onCommandSuccess?.('quit','');
       return this.quit(line);
     }
-    if (this.options.viewing?.()) {
-      return this.emit(line, '[busy]', '输入 q、quit 或按 Esc 放回。');
-    }
-
     const tokens = line.split(/\s+/).filter(Boolean);
     const raw = tokens[0] ?? '';
     const cmd = raw.toLowerCase();
     const args = tokens.slice(1);
+    if(this.options.viewing?.()&&!this.browsing(cmd,args)){
+      return this.emit(line, '[busy]', '输入 q、quit 或按 Esc 放回。');
+    }
 
     const handled=this.execute(line,cmd,raw,args);
     if(this.lastResult.typo)this.options.onCommandError?.();
@@ -337,6 +335,17 @@ export class SceneCommandBus {
       this.options.onCommandSuccess?.(cmd,commandName(basename(clean(args[0]??''))).replace(/^keyboar$/,'keyboard'),empty);
     }
     return handled;
+  }
+
+  // Only an open directory book can accept another page. Ordinary floating
+  // objects, including a loose print from the easel, keep their inspection lock.
+  private browsing(cmd:string,args:string[]){
+    if(this.options.openBook?.()!==this.cwd)return false;
+    if(cmd!=='cat')return ['cd','ls','pwd','help'].includes(cmd);
+    const text=clean(args.join(' '));
+    const hit=this.files.lookup(this.cwd,text);
+    if(!hit)return !this.files.lookup(SCENE_ROOT[this.scene()],text)&&!['diary','sketchbook','cup'].includes(text.toLowerCase());
+    return hit.dir===this.cwd&&(hit.dir===diaryPath?/\.txt$/i.test(hit.name):isPicture(hit.name));
   }
 
   private execute(line:string,cmd:string,raw:string,args:string[]){
@@ -427,7 +436,6 @@ export class SceneCommandBus {
       path.startsWith(bench)?ids.workbench:onBookshelf(path)?ids.bookshelf:
       path.startsWith('Lab:/')?ids.lab:path.startsWith('Studio:/')?ids.studio:ids.room;
     if(old===board||camera(next)!==camera(old))this.boardUntil=0;
-    this.readingArchive=false;
     this.paths[this.scene()]=next;
     if(camera(next)!==camera(old))this.options.select(camera(next));
     const leaf=basename(next).toLowerCase()||'/';
@@ -496,9 +504,12 @@ export class SceneCommandBus {
     const action=this.action('read',name,[],hit.text);
     this.readingFile=hit;
     action.cwd=hit.dir;
+    if(hit.dir===this.cwd&&(hit.dir===diaryPath&&/\.txt$/i.test(hit.name)||
+        (hit.dir===folioPath||hit.dir===this.album)&&isPicture(hit.name))){
+      action.bookPage=this.entries(hit.dir).indexOf(hit.name);
+    }
     if(scene==='Room'&&hit.dir===this.album&&isPicture(hit.name)){
       action.paper={name:hit.name,from:hit.dir};
-      this.readingArchive=this.cwd===this.album;
     }
     if(scene==='Studio'&&isPicture(hit.name)&&(hit.dir===folioPath||hit.dir===easelPath)){
       action.paper={name:hit.name,from:hit.dir};
@@ -507,8 +518,6 @@ export class SceneCommandBus {
   }
 
   private quit(line: string): boolean {
-    if(this.readingArchive&&this.cwd===this.album)this.paths.Room=archive;
-    this.readingArchive=false;
     this.boardUntil=0;
     this.pending = undefined;
     return this.emit(line, '[ok] 已退出阅读', '', this.action('quit'));
@@ -851,8 +860,7 @@ export class SceneCommandBus {
       }
       if (yes) {
         // Looking at an unfiled work must not copy it to the mirrored inventory.
-        this.readingArchive=false;
-        this.paths.Room=archive;
+        this.paths.Room=this.album;
         this.options.select(this.options.ids.cabinet,'painting');
       }
       const body=yes?'这是刚才的画，但是好像已经过去，很多年了':'道具已回到原位。';
