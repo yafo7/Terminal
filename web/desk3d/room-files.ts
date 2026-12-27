@@ -15,7 +15,7 @@ export const cabinetAt=(path:string)=>path.match(/^Room:\/fileroom\/(cb[1-4]-[1-
 export const bench='Lab:/workbench';
 export const board=bench+'/drafting-board';
 const byName=(value:string)=>value.toLowerCase();
-const short=(value:string)=>value.replace(/\.(txt|device|obj|png)$/i,'').toLowerCase();
+const short=(value:string)=>value.replace(/\.(txt|device|obj|png|mp3|mp4)$/i,'').toLowerCase();
 export function parent(path:string){
   const top=path.indexOf(':/')+2;
   return path.slice(0,Math.max(top,path.lastIndexOf('/')));
@@ -60,12 +60,22 @@ export class RoomFiles{
       Object.hasOwn(this.data.files[path],disc.name));
     return {name:disc.name,path:dir?roomPath(dir,disc.name).replace(':/','/'):undefined};
   }
-  media(name:string){
+  media(name:string,device?:keyof typeof slots){
+    const stem=byName(name);
+    const matches=[];
     for(const [dir,entries] of Object.entries(this.tree)){
       if(!dir.startsWith(roots.Lab))continue;
-      const match=Object.keys(entries).find(key=>byName(key)===byName(name));
-      if(match)return {dir,name:match,text:entries[match]};
+      for(const key of Object.keys(entries)){
+        if(!/\.mp[34]$/i.test(key))continue;
+        const file={dir,name:key,text:entries[key]};
+        if(byName(key)===stem)return file;
+        if(short(key)===stem)matches.push(file);
+      }
     }
+    if(matches.length===1)return matches[0];
+    // Only use the device to disambiguate two recordings with the same stem.
+    const compatible=matches.filter(({name})=>device==='dvd'?/\.mp4$/i.test(name):/\.mp3$/i.test(name));
+    if(device&&compatible.length===1)return compatible[0];
   }
   describe(path:string){return this.data.descriptions[path]??''}
   transfer(path:string){return this.data.rules[path]?.transfer??path}
@@ -107,7 +117,7 @@ export class RoomFiles{
     }
     return path;
   }
-  lookup(cwd:string,address:string){
+  lookup(cwd:string,address:string,slot?:keyof typeof slots){
     const value=address.replace(/\\/g,'/');
     const slash=value.lastIndexOf('/');
     const dir=slash<0?cwd:this.directory(cwd,value.slice(0,slash+1));
@@ -116,7 +126,11 @@ export class RoomFiles{
     const list=this.tree[dir];
     if(!list)return;
     const names=Object.keys(list).filter(n=>!n.endsWith('/'));
-    const hit=names.find(n=>byName(n)===name)??names.find(n=>short(n)===name);
+    // Keep old tutorial inputs working, but store, move and list the real PNG.
+    const alias=dir===roots.Room?name.replace(/^(photo[12])\.txt$/,'$1.png'):name;
+    const preferred=slot&&name+(slot==='dvd'?'.mp4':'.mp3');
+    const hit=names.find(n=>byName(n)===name)??(preferred&&names.find(n=>byName(n)===preferred))??
+      names.find(n=>short(n)===name||byName(n)===alias);
     if(hit)return {name:hit,text:list[hit],dir};
   }
   names(path:string){
@@ -126,9 +140,12 @@ export class RoomFiles{
       const rank=(name:string)=>order.includes(name)?order.indexOf(name):order.length;
       entries.sort((a,b)=>rank(a)-rank(b));
     }
-    const visible=entries.map(n=>(path===bookshelf?shelfNote(n):undefined)??n.replace(/\.device$/i,''));
-    if(path===bookshelf)visible.sort((a,b)=>shelfNotes.indexOf(a)-shelfNotes.indexOf(b));
-    const rank=(name:string)=>name.endsWith('/')?1:/\./.test(name)?2:0;
+    const visible=entries.map(n=>n.replace(/\.device$/i,''));
+    const rank=(name:string)=>{
+      const note=path===bookshelf&&shelfNote(name);
+      if(note)return 1+shelfNotes.indexOf(note);
+      return name.endsWith('/')?shelfNotes.length+1:/\./.test(name)?shelfNotes.length+2:0;
+    };
     return visible.sort((a,b)=>rank(a)-rank(b));
   }
 }

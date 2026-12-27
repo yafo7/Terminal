@@ -59,7 +59,7 @@ test('practice drives the real shell and returns from the archive before reading
   assert.equal(h.actions.length,0);
   assert.equal(h.timer.running,false);
   h.intro.handle('LS');
-  assert.ok(h.bus.entries().includes('photo1.txt'));
+  assert.ok(h.bus.entries().includes('photo1.png'));
   h.intro.handle('cd fileroom/');
   assert.equal(h.bus.cwd,'Room:/fileroom');
   h.intro.handle('cd ..');

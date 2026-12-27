@@ -207,7 +207,9 @@ test('Lab note accepts literal text and preserves leading zeroes, without claimi
   assert.equal(noteText('echo "12 34">note'),'12 34');
   assert.equal(noteText("echo '编号 04' > note"),'编号 04');
   assert.equal(noteText('echo > note'),'');
-  for(const line of ['echo 12 >> note','echo 12 > other','echo 42 > note; ls','echo > note.txt','echo 12 | cat > note','echo 12\n34 > note','cat note','echo123 > note'])
+  assert.equal(noteText('echo > note.txt'),'');
+  assert.equal(noteText('echo 00713 > NOTE.TXT'),'00713');
+  for(const line of ['echo 12 >> note','echo 12 > other','echo 42 > note; ls','echo > note.txt.txt','echo 12 | cat > note','echo 12\n34 > note','cat note','echo123 > note'])
     assert.equal(noteText(line),undefined,line);
 });
 

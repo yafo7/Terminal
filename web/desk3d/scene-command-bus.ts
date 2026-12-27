@@ -4,7 +4,7 @@ export type { SceneKey } from './room-files.ts';
 import { binderPath, bookshelf, onBookshelf, shelfHint, shelfNote } from './shelf-path.ts';
 import { loadedName, slots, validName, type RoomStorage, type RoomChange } from './room-storage.ts';
 import { caseIndex, mediaDevice, type MediaMove, type Slot } from './media-slot.ts';
-import { directoryCols, directoryRows, pagingHelp } from './directory-index.ts';
+import { directoryCols, directoryRows, pagingHelp, type CompletionMode } from './directory-index.ts';
 import { sudoReply } from '../src/tok/sudo.ts';
 import { noteText } from './lab-note.ts';
 import { studioFiles, diaryPath, easelPath, folioPath, isPicture, type Paper } from './studio-files.ts';
@@ -66,6 +66,7 @@ export interface SceneCommandBusOptions {
   getScene: () => SceneKey;
   select: (id: number, transition?: SceneTransition) => void;
   onSleep?:()=>void;
+  onReset?:()=>void;
   action?: (action: SceneAction) => void | SceneActionResult;
   onLocked?: () => void;
   onCommandSuccess?:(cmd:string,target:string,emptyDirectory?:string)=>void;
@@ -275,7 +276,7 @@ export class SceneCommandBus {
   }
 
   suggestions(): string[] {
-    const names=['ls', 'pwd', 'cd', 'cat', 'quit', 'run', 'mv', 'echo', deleteParts[0], 'help', 'sleep'];
+    const names=['ls', 'pwd', 'cd', 'cat', 'quit', 'run', 'mv', 'echo', deleteParts[0], 'help', 'sleep', 'reset'];
     if(onBookshelf(this.cwd))names.push('mount','umount','unmount');
     return names;
   }
@@ -292,6 +293,13 @@ export class SceneCommandBus {
     // Pausing must not consume an answer, replace a page or cancel its timer.
     if (line.toLowerCase()==='sleep') {
       this.options.onSleep?.();
+      return true;
+    }
+    // Unlike expiry or returning to the title, this explicit command also
+    // forgets progress. It must not become a phone number or a mic answer.
+    if (line.toLowerCase()==='reset') {
+      this.resetFiles();
+      this.options.onReset?.();
       return true;
     }
 
@@ -449,9 +457,27 @@ export class SceneCommandBus {
     return this.emit(line,'[ok] '+(leaf==='/'?next:leaf),'',action);
   }
 
-  completionEntries(scope:string){
-    const path=this.files.directory(this.cwd,scope,false);
-    return path?this.entries(path):[];
+  completionEntries(scope:string,mode:CompletionMode='local'){
+    if(this.pending){
+      if(this.pending.kind==='easel-choice'&&(!scope||scope.toLowerCase()==='diary/'))
+        return this.entries(diaryPath).filter(name=>/\.txt$/i.test(name));
+      if(this.pending.kind==='board-choice'&&!scope)return this.entries(board).filter(name=>name!=='board');
+      return [];
+    }
+    if(scope){
+      const path=this.files.directory(this.cwd,scope,false);
+      return path?this.entries(path):[];
+    }
+    const names=this.entries();
+    // The command parser accepts short drive and disc names at the bench.
+    // Explicit paths above always stay inside the named directory.
+    if(this.cwd===bench&&mode==='move-source'){
+      return [...new Set([...names,...this.entries(rack),...this.entries(slots.player),...this.entries(slots.dvd)])];
+    }
+    if(this.cwd.startsWith(bench+'/')&&mode==='move-target'){
+      return [...new Set([...names,...this.entries(bench).filter(name=>/^(player|dvd|cd-rack)\/$/i.test(name))])];
+    }
+    return names;
   }
 
   entries(path=this.cwd){
@@ -628,14 +654,21 @@ export class SceneCommandBus {
     const slot = mediaDevice(leaf);
     const parts=source.toLowerCase().split(/[\\/]/).filter(Boolean);
     const bareDevice=mediaDevice(parts.at(-1)??'');
-    const file=basename(bareDevice?source.replace(/[\\/]+$/,''):source);
+    const operand=basename(bareDevice?source.replace(/[\\/]+$/,''):source);
+    const scoped=/[\\/]/.test(source)&&!bareDevice;
+    // Resolve the actual name before type checks, case selection and ejection.
+    // A relative path never falls back to a different copy elsewhere in Lab.
+    const named=bareDevice?undefined:this.files.lookup(this.cwd,source,slot);
+    const disc=this.scene()==='Lab'&&!bareDevice
+      ?named??(!scoped?this.files.media(operand,slot):undefined):undefined;
+    const file=disc?.name??operand;
     const from=bareDevice??mediaDevice(parts.at(-2)??'');
     const rackTarget=leaf==='cd-rack'||leaf==='cdrack';
     const origin=from??(['player','dvd'] as const).find(s=>this.files.loaded(s)?.name.toLowerCase()===file.toLowerCase());
-    if (slot === 'player' && !/\.mp3$/i.test(source)) {
+    if (slot === 'player' && !/\.mp3$/i.test(file)) {
       return this.emit(line, '[error] 格式不支持', 'player 只接受 .mp3 音频文件。');
     }
-    if (slot === 'dvd' && !/\.mp4$/i.test(source)) {
+    if (slot === 'dvd' && !/\.mp4$/i.test(file)) {
       return this.emit(line, '[error] 格式不支持', 'DVD 只接受 .mp4 视频文件。');
     }
     if (slot && this.files.loaded(slot)) {
@@ -651,14 +684,13 @@ export class SceneCommandBus {
       const loaded=this.files.loaded(device);
       // Short names may address the rack from the workbench. An explicit
       // path must identify that exact file, including during an eject.
-      const scoped=/[\\/]/.test(source)&&!bareDevice;
-      const named=scoped?this.files.lookup(this.cwd,source):undefined;
-      const item=slot||caseOnly?(named??this.files.media(file)):loaded;
-      if(device==='dvd'&&(!item||item.dir===location||
-          (scoped&&named?.dir!==item.dir)||
-          (bareDevice&&this.files.directory(this.cwd,source)!==slots.dvd))){
+      const item=slot||caseOnly?disc:loaded;
+      if((scoped&&(!named||named.dir!==item?.dir))||
+          (bareDevice&&this.files.directory(this.cwd,source)!==slots[device])||
+          (device==='dvd'&&(!item||item.dir===location))){
         return this.typo(line,'mv: No such file or directory',source);
       }
+      if(item&&!bareDevice)action.target=source.slice(0,source.length-operand.length)+item.name;
       const loose=item&&item.dir!==rack;
       const known=caseIndex(device,item?.name??file);
       if(!item&&known!==undefined&&!bareDevice)return this.typo(line,'mv: No such file or directory',source);
@@ -686,7 +718,7 @@ export class SceneCommandBus {
     const key=commandName(file)==='key';
     const fallback=key&&scene==='Lab'?binderPath:scene==='Studio'?'Studio:/easel':
       scene==='Room'?archive+'/sketchbook':undefined;
-    const sourceFile=this.files.lookup(this.cwd,source)??
+    const sourceFile=named??
       (fallback&&file===source?this.files.lookup(fallback,file):undefined);
     if(sourceFile&&this.locked(sourceFile.dir))return this.denied(line);
     if(!sourceFile||/\.device$/i.test(sourceFile.name))return this.typo(line,'mv: No such file or directory','文件不存在：'+source);

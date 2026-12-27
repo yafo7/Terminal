@@ -19,6 +19,7 @@ export const PUZZLE_CONFIG = {
   portfolio: ['forest.png','street.png','tree.png'],
   durationSeconds: 7 * 60,
   clearedKey: 'terminal_ok_cleared',
+  openingCallKey: 'terminal_ok_opening_calls',
   openingCalls: [
     'The world will end in seven minutes. All we can do is stay at home. I hope you can save the world in the time we have left.',
     '快去拯救这个世界吧，还有7min就要毁灭！',

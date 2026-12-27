@@ -2,6 +2,7 @@ export const roots={Room:'Room:/',Lab:'Lab:/',Studio:'Studio:/'};
 export type SceneKey=keyof typeof roots;
 export type Rules={
   container?:boolean;
+  captions?:Record<string,string>;
   run?:string[];
   lock?:string;
   transfer?:string;
@@ -45,6 +46,7 @@ export async function loadRooms(read:(file:string)=>Promise<string>):Promise<Roo
         ...names.map(async name=>{
           checkName(name.replace(/\/$/,''));
           if(name.endsWith('/'))return;
+          if(/\.png$/i.test(name))entries[name]=rule.captions?.[name]??'';
           if(/\.txt$/i.test(name))entries[name]=(await read(folder+name)).replace(/\r\n?/g,'\n').trim();
           if(/\.device$/i.test(name)){
             const device=JSON.parse(await read(folder+name));

@@ -32,7 +32,7 @@ test('shelf index includes every physical bay and the read-only hint, with compl
   send('echo 82460 > note');
   const frame=send('cd Bookshelf');
   assert.equal(frame.cwd,bookshelf);
-  const names=['note67','note68','note69'];
+  const names=['note67.txt','note68.txt','note69.txt'];
   assert.deepEqual(frame.entries.slice(0,4),['computer',...names]);
   assert.equal(frame.entries.length,60);
   for(let c=1;c<=7;++c)for(let r=1;r<=8;++r)assert.ok(frame.entries.includes(bayName(c,r)+'/'));
@@ -44,9 +44,9 @@ test('shelf index includes every physical bay and the read-only hint, with compl
     value=complete(value)!;
     assert.equal(value,'cat '+name);
   }
-  assert.equal(complete(value),'cat note67');
+  assert.equal(complete(value),'cat note67.txt');
   assert.equal(complete('cat note7'),undefined);
-  assert.equal(complete('cat note69'),'cat note69');
+  assert.equal(complete('cat note69'),'cat note69.txt');
   assert.equal(complete('cd note7'),undefined);
   assert.equal(complete('run n'),undefined);
   assert.equal(complete('mount c'),'mount computer');
@@ -66,7 +66,7 @@ test('shelf index includes every physical bay and the read-only hint, with compl
 
 test('the two editable files resolve by name and extension even when empty',()=>{
   const {send,log,storage,complete}=lab();
-  assert.equal(complete('cat bookshelf/note69'),'cat bookshelf/note69');
+  assert.equal(complete('cat bookshelf/note69'),'cat bookshelf/note69.txt');
   send('cd bookshelf');
   for(let i=68;i<=69;i++){
     const name='note'+i,path=bookshelf+'/'+name+'.txt';

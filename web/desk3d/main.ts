@@ -7,8 +7,10 @@ import { loadStage, number, atelierId, studioId, type Stage } from './stage';
 import { clearDrawings, loadPortfolio, selectPicture, rememberDrawing } from './artwork';
 import { diaryEntries, folioPath, isPicture } from './studio-files';
 import { finish } from './optics';
+import { SceneSignal } from './scene-signal';
 import { route, startWalk } from './walk';
 import { TerminalScreen } from './terminal-screen';
+import type { DirectoryLookup } from './directory-index';
 import { TopBarCatState } from './topbar-cat';
 import { topBarGlyphs } from './phosphor';
 import { cabinetId, inRoom, labDesk, labTable, playableShot, root, setNumber, shotIndex, shots } from './shots';
@@ -24,7 +26,7 @@ import { labAudio } from './lab-audio';
 import { cardEditor } from './card-editor';
 import { Opening } from './opening';
 import { PUZZLE_CONFIG as puzzle } from './puzzleConfig';
-import { isPreview, recordFinish } from './postgame';
+import { endingCommand, isPreview, recordFinish, restartClean } from './postgame';
 import { Countdown, parseTimecode, timecode } from './countdown';
 import { SceneCommandBus, type SceneAction, type SceneActionResult, type SceneKey, type SceneTransition } from './scene-command-bus';
 import { ScenePropController } from './scene-props';
@@ -40,7 +42,6 @@ else document.querySelector('nav')!.hidden=true;
 const canvas=document.querySelector('canvas')!;
 const wrapper=document.querySelector('main')!;
 const still=document.querySelector<HTMLImageElement>('#still')!;
-const progress=document.querySelector('progress')!;
 const status=document.querySelector('output')!;
 const button=(name:string)=>document.querySelector<HTMLButtonElement>('#'+name)!;
 const gallery=document.querySelector<HTMLElement>('#gallery')!;
@@ -71,12 +72,13 @@ let opening:Opening|undefined;
 // Wait for the original transform and its baked material before starting it.
 let afterReturn:string|undefined;
 function syncCommandLock(){
-  terminal.setExecuting(ending||!!afterReturn||stage?.id!==requested||!!walk||!!stage?.shelf?.moving||
+  terminal.setExecuting(ending||!!afterReturn||stage?.id!==requested||!!walk||!!signal?.active||!!stage?.shelf?.moving||
     (!sceneBus?.awaitingAnswer&&sceneProps.executing));
 }
+const sessionCommand=(line:string)=>/^(sleep|reset)$/i.test(line.trim());
 function submitScene(line:string){
   if(ending||menuOpen()||countdown?.checkElapsed())return true;
-  if(line.toLowerCase()==='sleep')return sceneBus!.handle(line);
+  if(sessionCommand(line))return sceneBus!.handle(line);
   const cmd=line.trim().split(/\s+/,1)[0].toLowerCase();
   if(cmd==='q'||cmd==='quit')afterReturn=undefined;
   else if(sceneProps.autoReturning&&!waitingForProps&&sceneBus?.suggestions().includes(cmd)){
@@ -92,9 +94,10 @@ function submitScene(line:string){
   return accepted;
 }
 const cat=new TopBarCatState(topBarGlyphs());
+const completeAt:DirectoryLookup=(scope,mode)=>sceneBus?.completionEntries(scope,mode)??[];
 const deskTerminal=new TerminalScreen(line=>
-  (line.toLowerCase()!=='sleep'&&opening?.handle(line))||submitScene(line),'Room');
-const atelierTerminal=new TerminalScreen(submitScene,'Studio');
+  (!sessionCommand(line)&&opening?.handle(line))||submitScene(line),'Room',completeAt);
+const atelierTerminal=new TerminalScreen(submitScene,'Studio',completeAt);
 const note=labNote(initialNote,preview);
 const transport=labAudio(message=>{status.value=message},active=>sound.externalMedia(active));
 mix.media(transport.audio);
@@ -117,7 +120,7 @@ sceneProps.dvd.onCue=cue=>{
     sound.externalMedia(!transport.audio.paused);
   }
 };
-const labTerminal=new TerminalScreen(submitScene,'Lab');
+const labTerminal=new TerminalScreen(submitScene,'Lab',completeAt);
 const terminals={Room:deskTerminal,Lab:labTerminal,Studio:atelierTerminal};
 let terminal=deskTerminal;
 let tracing:HTMLCanvasElement|undefined;
@@ -127,6 +130,7 @@ const renderer=canvas.getContext('webgl2',{powerPreference:'high-performance',an
   ?new T.WebGLRenderer({canvas,antialias:false,powerPreference:'high-performance'}):null;
 renderer?.setClearColor(0x000000,0);
 const optics=renderer?finish(renderer,clock):undefined;
+const signal=renderer?new SceneSignal(renderer):undefined;
 let stage:Stage|undefined;
 let requested=-1, current=-1, busy=false, dirty=true;
 let aspect=2560/1140;
@@ -318,6 +322,8 @@ function stopWalk(){
 }
 function selectView(i:number,transition?:SceneTransition){
   stopWalk();
+  if(signal?.active)dirty=true;
+  signal?.cancel();
   optics?.release();
   afterReturn=undefined;
   requested=i;
@@ -436,15 +442,15 @@ async function change(){
   if(requested===current)return;
   busy=true;
   status.value='';
-  const delay=window.setTimeout(()=>{
-    if(departingArt||connectedCall||route(current,requested))return;
-    wrapper.classList.add('loading');
-    progress.hidden=false;
-  },250);
+  wrapper.setAttribute('aria-busy','true');
   try {
     while(current!==requested){
       const id=requested;
       if(renderer){
+        // Same-room walks and the ageing canvas already have their own cut.
+        // Keep the sender on screen for the whole line before losing signal.
+        const cut=stage&&!reduced.matches&&!departingArt&&!route(current,id)?signal:undefined;
+        let covered=broadcasting?undefined:cut?.begin();
         // The archive can reuse the desk's stage without calling loadStage.
         // Use the packaged originals, never the player's mutable inventory.
         if(id===cabinetId||id===atelierId){
@@ -474,12 +480,12 @@ async function change(){
         // Hold the Lab frame until the first part ends. Load Studio before
         // starting speech, so GPU/GLB decoding can't interrupt the line.
         if(id===requested&&broadcasting){
-          clearTimeout(delay);
-          wrapper.classList.remove('loading');
-          progress.hidden=true;
           await sound.send();
+          if(id===requested)covered=cut?.begin();
         }
+        if(id===requested&&covered)await covered;
         if(requested!==id){if(!sameRoom)next.dispose();continue}
+        cut?.arrive();
         if(broadcasting){
           broadcasting=false;
           sound.enter(id);
@@ -593,6 +599,8 @@ async function change(){
       }
     }
   } catch(e){
+    signal?.cancel();
+    dirty=true;
     console.error(e);
     titleLoaded();
     broadcasting=false;
@@ -600,9 +608,7 @@ async function change(){
     if(current>=0)label(current);
   } finally {
     busy=false;
-    clearTimeout(delay);
-    progress.hidden=true;
-    wrapper.classList.remove('loading');
+    wrapper.setAttribute('aria-busy','false');
     wake();
   }
 }
@@ -780,13 +786,18 @@ canvas.addEventListener('webglcontextlost',e=>{
 });
 canvas.addEventListener('webglcontextrestored',()=>location.reload());
 let entryKey='';
+const endingInput=endingCommand(()=>sceneBus?.handle('reset'));
 window.onkeyup=e=>{if((e.code||e.key)===entryKey)entryKey=''};
 window.onkeydown=e=>{
   if(menuOpen())return;
   if(e.repeat&&entryKey&&(e.code||e.key)===entryKey){e.preventDefault();return}
   lastInputAt=playNow();
   cat.onUserKeyActivity();
-  if(ending){e.preventDefault();return}
+  if(ending){
+    e.preventDefault();
+    if(ended)endingInput(e);
+    return;
+  }
   sound.unlock();
   if(editor.visible()||clockPanel.matches(':popover-open')||soundPanel.matches(':popover-open'))return;
   if(gallery.hidden&&stage?.shelf?.wide){
@@ -815,7 +826,7 @@ window.onkeydown=e=>{
     }
     if(!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.isComposing&&!e.repeat&&
        (e.key.length===1||e.key==='Backspace'||e.key==='Enter'))typing(e.key==='Enter',stage?.id===atelierId ? .32 : stage?.id===0 ? .15 : 0);
-    terminal.key(e,scope=>sceneBus?.completionEntries(scope)??[]);
+    terminal.key(e);
     if(e.key==='Escape'&&!terminal.capturing)leaveScreen();
     return;
   }
@@ -855,6 +866,14 @@ function draw(time:number){
   countdown?.checkElapsed();
   if(ended)return;
   if(!stage||!optics||document.hidden)return;
+  if(signal?.cached){
+    signal.draw(time);
+    if(!signal.active){
+      dirty=true;
+      syncCommandLock();
+    }
+    return;
+  }
   const propMoving=sceneProps.update(time);
   sceneBus?.update(time);
   if(stage.syncPrint?.(sceneBus?.boardDrawing,!!sceneBus?.revealingCode,tracing))dirty=true;
@@ -939,7 +958,7 @@ function draw(time:number){
   // Both receivers come within a few pixels of the upper bezel at full lift.
   if(sceneProps.receiverOut&&target.pitch>.13)target.pitch=.13;
   const moving=propMoving||keys.some(k=>view[k]!==target[k]);
-  if(!moving&&!dirty&&(reduced.matches||time-last<1000/24))return;
+  if(!moving&&!dirty&&!signal?.active&&(reduced.matches||time-last<1000/24))return;
   const rate=inspection() ? .018 : .009;
   const a=reduced.matches?1:1-Math.exp(-rate*T.MathUtils.clamp(time-last,0,75));
   last=time;
@@ -965,6 +984,7 @@ function draw(time:number){
     lastTube=time;
   }
   optics.render(stage,redraw);
+  signal?.draw(time);
   dirty=false;
   if(readyToLeave){
     if(departingArt)optics.capture();
@@ -1003,6 +1023,15 @@ sceneBus=new SceneCommandBus({
   getScene:()=>sceneKey(requested),
   select:selectView,
   onSleep:pauseGame,
+  onReset:()=>{
+    ending=true;
+    ended=false;
+    countdown?.pause();
+    movie.stop();
+    mix.pause(true);
+    terminal.release();
+    void restartClean(mirror);
+  },
   recordPlaying:()=>transport.running,
   viewing:()=>sceneProps.viewing,
   openBook:()=>sceneProps.openBook,
@@ -1037,6 +1066,7 @@ sceneBus=new SceneCommandBus({
     connectedCall=undefined;
     broadcasting=false;
     departingArt=undefined;
+    signal?.cancel();
     optics?.release();
     clearDrawings();
     micSwitch.holdThrough(undefined);
@@ -1056,6 +1086,7 @@ sceneBus=new SceneCommandBus({
 function finishRound(address?:string){
   if(ending)return;
   ending=true;
+  signal?.cancel();
   countdown?.pause();
   afterReturn=undefined;
   broadcasting=false;

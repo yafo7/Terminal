@@ -61,7 +61,8 @@ export class TerminalScreen {
   private readonly commandInk:string;
   private readonly inputBand:CanvasGradient;
 
-  constructor(private readonly submit:(line:string)=>boolean,private readonly display:'Room'|'Lab'|'Studio'){
+  constructor(private readonly submit:(line:string)=>boolean,private readonly display:'Room'|'Lab'|'Studio',
+    private readonly lookup?:DirectoryLookup){
     const lcd=display==='Studio';
     const size=panelSize(display);
     this.cols=size.cols;
@@ -97,7 +98,7 @@ export class TerminalScreen {
     this.root.append(this.body,this.listing,this.prompt,this.input);
     host.append(this.root);
     this.input.addEventListener('input',()=>this.directory.cancelCompletion());
-    this.input.addEventListener('compositionstart',()=>{this.composing=true});
+    this.input.addEventListener('compositionstart',()=>{this.composing=true;this.changed()});
     this.input.addEventListener('compositionend',()=>{this.composing=false;this.changed()});
     for(const event of ['input','select','keyup','selectionchange','focus','blur']){
       this.input.addEventListener(event,()=>this.changed());
@@ -199,10 +200,10 @@ export class TerminalScreen {
     this.directory.cancelCompletion();
     this.refreshIndex();
   }
-  private complete(lookup?:DirectoryLookup){
+  private complete(){
     const start=this.input.selectionStart;
     if(start===null||start!==this.input.selectionEnd)return;
-    const result=this.directory.complete(this.input.value,start,lookup);
+    const result=this.directory.complete(this.input.value,start,this.lookup);
     if(!result)return;
     this.input.value=result.value;
     this.input.setSelectionRange(result.caret,result.caret);
@@ -211,7 +212,7 @@ export class TerminalScreen {
     this.offset=Math.max(0,Math.min(this.maxOffset,this.offset-lines));
     this.pending=true;
   }
-  key(e:KeyboardEvent,lookup?:DirectoryLookup){
+  key(e:KeyboardEvent){
     const composing=e.isComposing||this.composing||e.keyCode===229;
     const step=pageStep(e.key,e.ctrlKey);
     if(step){
@@ -241,7 +242,7 @@ export class TerminalScreen {
       if(line)this.submit(line);
     }else if(e.key==='Tab'&&!e.shiftKey){
       e.preventDefault();
-      this.complete(lookup);
+      this.complete();
     }else if(e.key==='ArrowUp'||e.key==='ArrowDown'){
       e.preventDefault();
       if(this.historyIndex===this.history.length)this.draft=this.input.value;
@@ -266,13 +267,17 @@ export class TerminalScreen {
     const ctx=this.ctx;
     const waiting=this.input.readOnly;
     const raw=waiting?'<< WAIT >>':this.input.value;
-    const prompt=commandPrefix(this.prompt.textContent??'',raw,this.cols);
     const a=waiting?raw.length:this.input.selectionStart??raw.length,b=waiting?a:this.input.selectionEnd??a;
+    // The ghost lives on the glass only. Enter, clipboard, history, IME and
+    // selection all continue to see exactly what was typed until Tab.
+    const ghost=this.active&&!waiting&&!this.composing&&a===b?this.directory.preview(raw,a,this.lookup):'';
+    const prompt=commandPrefix(this.prompt.textContent??'',raw+ghost,this.cols);
     const lines=wrap([
       {text:prompt,ink:this.inputInk},
       {text:raw.slice(0,a),ink:this.commandInk},
       {text:raw.slice(a,b),ink:this.commandInk,selected:true},
-      {text:raw.slice(b),ink:this.commandInk}
+      {text:raw.slice(b),ink:this.commandInk},
+      {text:ghost,ink:this.commandInk+'88'}
     ],undefined,this.cols);
     const {row,col}=caretAt(lines,prompt.length+a,this.cols);
     const count=Math.min(3,Math.max(row+1,lines.length));
@@ -289,7 +294,7 @@ export class TerminalScreen {
     this.anchor.x=cx/this.width;this.anchor.y=(cy+pitch)/this.height;
     if(this.blink&&a===b&&!waiting){
       ctx.fillStyle=ctx.strokeStyle=this.inputInk;
-      if(this.active)ctx.fillRect(cx,cy+5,raw.length===a?cell-2:4,pitch-9);
+      if(this.active)ctx.fillRect(cx,cy+5,raw.length===a&&!ghost?cell-2:4,pitch-9);
       else ctx.strokeRect(cx,cy+5,cell-2,pitch-9);
     }
     return baseline;

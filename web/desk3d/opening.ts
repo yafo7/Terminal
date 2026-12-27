@@ -8,7 +8,7 @@ export const lessons = [
   { command: 'cd ..', title: '返回上一级' },
   { command: 'run light', title: '关闭台灯', info: 'run <设备>      操作房间里的道具\ncat <文件>      阅读\nquit            放回' },
   { command: 'run light', title: '点亮台灯', info: 'mv <文件> <目录>    移动\necho <内容> > note  写便签\ndel <目标>          删除' },
-  { command: 'cat photo1', title: '查看合照', info: 'photo1.txt  =  photo1\n\nquit   放回' },
+  { command: 'cat photo1', title: '查看合照', info: 'photo1.png  =  photo1\n\nquit   放回' },
   { command: 'quit', title: '放回合照' },
 ] as const;
 
@@ -34,7 +34,7 @@ function normalized(line:string){
   return line.trim().toLowerCase().replace(/\s+/g,' ')
     .replace(/^q$/,'quit')
     .replace(/^(run (?:phone|light))\.device$/,'$1')
-    .replace(/^cat photo1\.txt$/,'cat photo1')
+    .replace(/^cat photo1\.(?:txt|png)$/,'cat photo1')
     .replace(/^cd \/?room\/?$/,'cd ..')
     .replace(/^cd fileroom\/$/,'cd fileroom');
 }

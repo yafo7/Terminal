@@ -69,7 +69,9 @@ async function run(){
   const button=id=>document.getElementById(id);
   const page=name=>button('game-menu').open&&button('game-menu').dataset.page===name;
   await import('/entry.ts');
-  if(mode==='cycles'||mode==='album')check(!button('game-menu').open,'Preview blocked by title');
+  const terminalCheck=mode==='terminal'?await import('/__terminal.js'):undefined;
+  if(terminalCheck&&await terminalCheck.atEntry({p,check,key,page,report}))return {reset:true};
+  if(['cycles','album','signal'].includes(mode))check(!button('game-menu').open,'Preview blocked by title');
   else{
     check(page('title')&&!button('command-Room'),'Title did not precede the game');
     check(getComputedStyle(document.querySelector('nav')).display==='none','Hidden game tools still visible');
@@ -139,7 +141,7 @@ async function run(){
       pending:s.sceneBus.awaitingAnswer,phase:s.opening?.phase,focus:s.terminal.capturing,locked:s.terminal.waiting,
       progress:document.querySelector('#status').textContent}));
   };
-  const settled=s=>s.stage&&s.current===s.requested&&!s.busy&&!s.waitingForProps&&!s.walk&&!s.stage.shelf?.moving;
+  const settled=s=>s.stage&&s.current===s.requested&&!s.busy&&!s.waitingForProps&&!s.walk&&!s.signal?.active&&!s.stage.shelf?.moving;
   const idle=s=>settled(s)&&!s.terminal.waiting;
   const mouse=(el,kind,x,y,button=0,buttons=0)=>{
     const EventClass=kind.startsWith('pointer')?PointerEvent:MouseEvent;
@@ -224,6 +226,8 @@ async function run(){
   };
   const original=inventory();
   await sampleInfo('start');
+  if(mode==='signal')return (await import('/__signal.js')).testCuts({get,canvas,p,check,send,report,until,idle,tick});
+  if(terminalCheck)await terminalCheck.beforeOpening({get,check,key,report,original,tick});
   if(mode==='album'){
     const {drawing}=await import('/artwork.ts');
     const archive='Room:/fileroom/cb4-1',album=archive+'/sketchbook';
@@ -424,6 +428,7 @@ async function run(){
   const began=performance.now();
   check(get().countdown.running&&get().countdown.remaining===p.durationSeconds,'Expected full countdown');
   await sampleInfo('playing');
+  if(terminalCheck)return terminalCheck.play({get,send,check,key,report,tick,until,idle,p});
   if(mode==='controls'){
     await send('cd fileroom/cb2-2','cd /room','cat card');
     await sleepCheck(1500);

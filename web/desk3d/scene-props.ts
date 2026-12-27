@@ -628,8 +628,8 @@ export class ScenePropController {
       if(stage.notebook&&shelfNotes.includes(target)){
         return this.present(target,0,angle('x',0),false,action.description??'');
       }
-      if (target === 'photo1' || target === 'photo1.txt') return this.present('photo1');
-      if (target === 'photo2' || target === 'photo2.txt') return this.present('photo2');
+      if (/^photo1(?:\.(?:png|txt))?$/i.test(target)) return this.present('photo1');
+      if (/^photo2(?:\.(?:png|txt))?$/i.test(target)) return this.present('photo2');
       if (target === 'card' || target === 'card.txt') return this.present('card', 0, angle('x', Math.PI/2));
       if(target==='cup')return this.present('cup');
       if (target === 'easel' && action.args?.[0]==='close') return this.closeRead();

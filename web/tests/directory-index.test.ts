@@ -142,7 +142,7 @@ test('Tab cycles across invisible matches without turning the page and preserves
   assert.equal(index.complete('cat never sh',12)?.value,'cat never shown.txt');
   assert.equal(index.complete('cd cb1',6),undefined);
   index.set(roots.Room,files.names(roots.Room));
-  assert.equal(index.complete('cat ph',6)?.value,'cat photo1.txt');
+  assert.equal(index.complete('cat ph',6)?.value,'cat photo1.png');
   assert.equal(index.complete('run ph',6)?.value,'run phone');
   assert.equal(index.complete('run mi',6),undefined);
 });

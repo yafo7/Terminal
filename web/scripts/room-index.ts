@@ -37,9 +37,14 @@ export function readRooms(){
         entries[name+'/']='';
         read(file,path+(path.endsWith('/')?'':'/')+name);
       }else if(item.isFile()&&/\.(txt|device|obj|png|mp3|mp4)$/i.test(name)){
+        // The author's adjacent TXT is the caption of a framed PNG. Keep
+        // the editable copy in docs, with just the photo in the inventory.
+        if(path==='Room:/'&&/^photo[12]\.txt$/i.test(name)&&existsSync(file.slice(0,-4)+'.png'))continue;
         const key=name.replace(/\.png\.txt$/i,'.png').replace(/^keyboar\.device$/i,'keyboard.device');
         if(/默认歌曲.*还没有设置/.test(key)&&!statSync(file).size)continue;
-        entries[key]=/\.txt$/i.test(key)?paper(readFileSync(file,'utf8')):'';
+        const caption=path==='Room:/'&&/^photo[12]\.png$/i.test(key)?file.slice(0,-4)+'.txt':undefined;
+        entries[key]=caption&&existsSync(caption)?paper(readFileSync(caption,'utf8')):
+          /\.txt$/i.test(key)?paper(readFileSync(file,'utf8')):'';
       }
     }
   }
@@ -83,6 +88,9 @@ export function roomPackage(){
   for(const room of rooms){
     const prefix=room+':/';
     const rules:RoomRules=JSON.parse(readFileSync(join(examples,room,'_rules.json'),'utf8'));
+    for(const [name,text] of Object.entries(tree[prefix])){
+      if(text&&/\.png$/i.test(name))((rules['/']??={}).captions??={})[name]=text;
+    }
     for(const [path,rule] of Object.entries(rules)){
       if(path!=='/'&&path.split('/').some(p=>!p||p==='.'||p==='..'||/[\\:]/.test(p)))throw new Error(path);
       const key=prefix+(path==='/'?'':path);

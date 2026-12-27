@@ -12,7 +12,6 @@ else {
   showTitle(()=>{
     void import('./main.ts').catch(error=>{
       titleLoaded();
-      document.querySelector('progress')!.hidden=true;
       document.querySelector('output')!.value=String(error);
       console.error(error);
     });

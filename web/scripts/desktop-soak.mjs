@@ -168,7 +168,7 @@ async function play(commands,p,story){
   };
   async function send(line,delay=160){
     if(!current())window.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
-    await until(()=>current()&&!current().readOnly&&document.querySelector('progress').hidden);
+    await until(()=>current()&&!current().readOnly&&document.querySelector('#stage').getAttribute('aria-busy')!=='true');
     const input=current();
     console.log(Math.round(performance.now()),input.id,line);
     input.value=line;

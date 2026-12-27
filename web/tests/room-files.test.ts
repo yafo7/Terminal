@@ -68,7 +68,7 @@ test('index stays in sync with the path, locks, cap-free device names and the au
   const {send}=terminal();
   const room=send('run cup');
   assert.equal(room.body,'杯壁还留着一点余温，水却早已凉透。\n\n现在时间比你更渴了。');
-  assert.deepEqual(room.entries,['clock','computer','keyboard','light','phone','fileroom/','card.txt','photo1.txt','photo2.txt']);
+  assert.deepEqual(room.entries,['clock','computer','keyboard','light','phone','fileroom/','card.txt','photo1.png','photo2.png']);
   assert.equal(directoryRows(room.entries).length,2);
   assert.equal(send('cd fileroom/cb3-2/diary').reply,'permission denied');
   assert.equal(send('cd fileroom').entries.length,20);

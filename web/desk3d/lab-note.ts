@@ -1,7 +1,7 @@
 // This is a paper surface in the Lab, never a path on the host computer.
 export function noteText(line:string):string|undefined {
   if(/[\r\n]/.test(line))return;
-  const match=/^\s*echo(?=\s|>)([^>]*)>\s*note\s*$/iu.exec(line);
+  const match=/^\s*echo(?=\s|>)([^>]*)>\s*note(?:\.txt)?\s*$/iu.exec(line);
   if(!match)return;
   const value=match[1].trim();
   const literal=/^(?:"([^"]*)"|'([^']*)')$/u.exec(value);

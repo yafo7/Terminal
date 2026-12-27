@@ -1,6 +1,6 @@
 import { cellWidth, COLS } from './phosphor.ts';
 import type { SceneKey } from './room-package.ts';
-import { onBookshelf, shelfNotes } from './shelf-path.ts';
+import { onBookshelf } from './shelf-path.ts';
 
 const itemRows=2;
 const preferredGap=4, minGap=2;
@@ -59,7 +59,8 @@ export function pageStep(key:string,ctrl:boolean){
   return 0;
 }
 
-export type DirectoryLookup=(scope:string)=>readonly string[];
+export type CompletionMode='local'|'move-source'|'move-target';
+export type DirectoryLookup=(scope:string,mode:CompletionMode)=>readonly string[];
 type Completion={before:string;after:string;options:string[];index:number};
 
 export class DirectoryIndex {
@@ -91,34 +92,53 @@ export class DirectoryIndex {
   }
   cancelCompletion(){this.cycle=undefined}
 
+  // Drawing a hint must never advance Tab's cycle, even on a cursor blink.
+  // Only the end of the input can accept a non-destructive inline suffix.
+  preview(value:string,caret:number,lookup?:DirectoryLookup){
+    if(!value||caret!==value.length)return '';
+    const match=this.resolve(value,caret,lookup);
+    if(!match||!match.value.toLowerCase().startsWith(value.toLowerCase()))return '';
+    return match.value.slice(caret);
+  }
+  complete(value:string,caret:number,lookup?:DirectoryLookup){
+    const match=this.resolve(value,caret,lookup);
+    this.cycle=match?.cycle;
+    if(match)return {value:match.value,caret:match.caret};
+  }
+
   // Do not use the visible slice for completion. The optional scope lookup
   // resolves an explicitly typed path without changing directory or camera.
-  complete(value:string,caret:number,lookup?:DirectoryLookup){
+  private resolve(value:string,caret:number,lookup?:DirectoryLookup){
     let cycle=this.cycle;
     if(cycle&&cycle.options.length>1&&value===cycle.before+cycle.options[cycle.index]+cycle.after&&
        caret===cycle.before.length+cycle.options[cycle.index].length){
-      cycle.index=(cycle.index+1)%cycle.options.length;
+      cycle={...cycle,index:(cycle.index+1)%cycle.options.length};
     }else{
-      this.cancelCompletion();
       const typed=value.slice(0,caret);
       if(!typed.trim())return;
       // cd/cat take the full name, even when it contains spaces. For mv
       // complete just the argument at the cursor and preserve the other one.
-      const head=typed.match(/^\s*(?:cat|cd)\s+["']?/i);
+      const cmd=typed.trimStart().split(/\s+/,1)[0]?.toLowerCase();
+      const head=cmd==='echo'?typed.match(/^\s*echo\b[^>]*>\s*/i):typed.match(/^\s*(?:cat|cd)\s+["']?/i);
+      if(cmd==='echo'&&!head)return;
       const start=head?.[0].length??typed.search(/[^\s"']*$/);
       const word=typed.slice(start);
       const slash=Math.max(word.lastIndexOf('/'),word.lastIndexOf('\\'))+1;
       const scope=word.slice(0,slash),prefix=word.slice(slash).toLowerCase();
-      const cmd=typed.trimStart().split(/\s+/,1)[0]?.toLowerCase();
       const mount=/^(mount|umount|unmount)$/.test(cmd);
-      const names=mount?(onBookshelf(this.path)&&!scope?['computer']:[]):scope?lookup?.(scope)??[]:this.entries;
+      const mode=cmd!=='mv'?'local':/^\s*mv\s+["']?$/i.test(typed.slice(0,start))?'move-source':'move-target';
+      const names=mount?(onBookshelf(this.path)&&!scope?['computer']:[]):
+        lookup?.(scope,mode)??(scope?[]:this.entries);
       const options:string[]=[];
       for(const name of names){
         if(!name.toLowerCase().startsWith(prefix))continue;
         const folder=name.endsWith('/');
+        if(mode==='move-source'&&!folder&&!name.includes('.')&&name!=='drafting1')continue;
+        if(mode==='move-target'&&!folder)continue;
+        if(cmd==='echo'&&(scope||name!=='note.txt'))continue;
         if(cmd==='cd'&&!folder&&name!=='easel')continue;
-        if(cmd==='run'&&(shelfNotes.includes(name)||name.includes('.')||(folder&&!/^(player|dvd)\/$/i.test(name))))continue;
-        if(cmd==='cat'&&!folder&&!name.includes('.')&&!shelfNotes.includes(name)&&!['easel','drafting1'].includes(name))continue;
+        if(cmd==='run'&&((name.includes('.')&&name!=='key.obj')||(folder&&!/^(player|dvd)\/$/i.test(name))))continue;
+        if(cmd==='cat'&&!folder&&!name.includes('.')&&!['easel','drafting1'].includes(name))continue;
         const object=cmd==='run'||(cmd==='cat'&&['diary/','sketchbook/','box/'].includes(name));
         options.push(object&&folder?name.slice(0,-1):name);
       }
@@ -127,10 +147,9 @@ export class DirectoryIndex {
       const after=value.slice(caret).replace(/^[^\s"'\\/]*/,'');
       cycle={before,after,options,index:0};
     }
-    this.cycle=cycle;
     const {before,after,options,index}=cycle;
     const option=options[index];
     const filled=before+(option.endsWith('/')&&/^[/\\]/.test(after)?option.slice(0,-1):option);
-    return {value:filled+after,caret:filled.length};
+    return {value:filled+after,caret:filled.length,cycle};
   }
 }

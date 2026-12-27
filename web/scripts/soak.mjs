@@ -2,7 +2,7 @@
 // Neither the authoring server nor the acceptance snapshot receives test input.
 import {createServer} from 'vite';
 import {spawn} from 'node:child_process';
-import {existsSync,readFileSync,mkdirSync,mkdtempSync,rmSync,appendFileSync} from 'node:fs';
+import {existsSync,readFileSync,mkdirSync,mkdtempSync,rmSync,appendFileSync,writeFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import {join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
@@ -14,7 +14,7 @@ const browser=process.env.CHROME_PATH||[
 ].find(existsSync);
 if(!browser)throw Error('Set CHROME_PATH to a Chromium browser.');
 const mode=process.argv[2]||'story';
-if(!['story','timeout','cycles','motion','linear','lifecycle','proof','controls','album'].includes(mode))throw Error('Unknown scenario');
+if(!['story','timeout','cycles','motion','linear','lifecycle','proof','controls','album','terminal','signal'].includes(mode))throw Error('Unknown scenario');
 const width=Number(process.argv[3]||1280);
 const count=Number(process.argv[4]||3);
 if(!Number.isInteger(width)||width<640||width>4096||!Number.isInteger(count)||count<1||count>100)throw Error('Invalid size/count');
@@ -45,6 +45,12 @@ const server=await createServer({
         const parts=[];
         for await(const part of req)parts.push(part);
         const msg=JSON.parse(Buffer.concat(parts));
+        if(mode==='signal'&&msg.event==='frames'){
+          const sheet=file.replace('.jsonl','.jpg');
+          writeFileSync(sheet,Buffer.from(msg.data,'base64'));
+          delete msg.data;
+          msg.sheet=sheet;
+        }
         appendFileSync(file,JSON.stringify(msg)+'\n');
         if(msg.event!=='command')console.log(JSON.stringify(msg));
         res.end('ok');
@@ -53,15 +59,19 @@ const server=await createServer({
     },
     transform(code,id){
       if(id.endsWith('/desk3d/main.ts'))return code+
-        '\nexport const inspectTest=()=>({stage,walk,sceneBus,busy,current,requested,waitingForProps,terminal,sceneProps,opening,renderer,countdown,ending,ended,storage,view,target,playClock,mix,transport,movie,connectedCall});';
+        '\nexport const inspectTest=()=>({stage,walk,sceneBus,busy,current,requested,waitingForProps,terminal,sceneProps,opening,renderer,countdown,ending,ended,storage,view,target,playClock,mix,transport,movie,connectedCall,signal,select});';
     },
-    resolveId(id){if(id==='/__soak.js')return id},
-    load(id){if(id==='/__soak.js')return readFileSync('scripts/soak-client.js','utf8')}
+    resolveId(id){if(id==='/__soak.js'||id==='/__terminal.js'||id==='/__signal.js')return id},
+    load(id){
+      if(id==='/__soak.js')return readFileSync('scripts/soak-client.js','utf8');
+      if(id==='/__terminal.js')return readFileSync('scripts/soak-terminal.js','utf8');
+      if(id==='/__signal.js')return readFileSync('scripts/soak-signal.js','utf8');
+    }
   }]
 });
 await server.listen();
 const dir=mkdtempSync(join(tmpdir(),'terminal-ok-qa-'));
-const view=mode==='cycles'?'&preview=1#03':mode==='album'?'&preview=1#01':'';
+const view=mode==='cycles'?'&preview=1#03':['album','signal'].includes(mode)?'&preview=1#01':'';
 const url=server.resolvedUrls.local[0]+key+'?mode='+mode+'&width='+width+'&count='+count+view;
 const child=spawn(browser,['--headless=new','--user-data-dir='+dir,'--no-default-browser-check','--no-first-run',
   '--disable-background-networking','--disable-extensions','--mute-audio','--autoplay-policy=no-user-gesture-required',
