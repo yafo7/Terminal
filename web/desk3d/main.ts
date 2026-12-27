@@ -5,7 +5,7 @@ import * as T from 'three';
 import { DvdScreen } from './dvd-screen';
 import { loadStage, number, atelierId, studioId, type Stage } from './stage';
 import { clearDrawings, loadPortfolio, selectPicture, rememberDrawing } from './artwork';
-import { folioPath, isPicture } from './studio-files';
+import { diaryEntries, folioPath, isPicture } from './studio-files';
 import { finish } from './optics';
 import { route, startWalk } from './walk';
 import { TerminalScreen } from './terminal-screen';
@@ -13,7 +13,7 @@ import { TopBarCatState } from './topbar-cat';
 import { topBarGlyphs } from './phosphor';
 import { cabinetId, inRoom, labDesk, labTable, playableShot, root, setNumber, shotIndex, shots } from './shots';
 import { labNote } from './lab-note';
-import { archive, cabinetAt, initialNote,linkRoom } from './room-files';
+import { archiveBook, archiveDiaryPath, cabinetAt, initialNote, linkRoom, parent as parentDirectory } from './room-files';
 import { binderPath, bookshelf } from './shelf-path';
 import { MemoryRoomStorage } from './room-storage';
 import { attachDesktop } from './desktop-storage';
@@ -364,6 +364,7 @@ function sceneAction(action:SceneAction):SceneActionResult|void{
   // A direct Room cd can also start a camera turn. Apply its destination
   // once to the arriving view, never to the departing camera.
   const deferred=action.scene==='Room'&&action.kind==='change-directory'&&current!==requested;
+  if(!deferred&&action.kind==='change-directory'&&action.cwd===archiveDiaryPath)syncShelfFiles();
   const animated=deferred?undefined:sceneProps.handleAction(action);
   if(animated)dirty=true;
   if(animated?.handled!==false){
@@ -490,6 +491,7 @@ async function change(){
         stage.id=id;
         sceneProps.attach(stage);
         if(stage.album)stage.album.onCue=sound.studioCue;
+        if(stage.journal)stage.journal.onCue=sound.studioCue;
         if(stage.studio){
           stage.studio.onCue=sound.studioCue;
           syncStudio();
@@ -509,7 +511,7 @@ async function change(){
         // cabinet after attach() clears the old selection, even for direct cd.
         const drawer=sceneBus&&cabinetAt(sceneBus.cwd);
         if(id===cabinetId&&drawer&&sceneBus&&!departingArt){
-          const cwd=passage&&sceneBus.cwd===archive+'/sketchbook'?archive:sceneBus.cwd;
+          const cwd=passage&&archiveBook(sceneBus.cwd)?parentDirectory(sceneBus.cwd):sceneBus.cwd;
           sceneProps.handleAction({kind:'change-directory',scene:'Room',cwd,target:drawer});
         }
         if(!labDesk(id)){
@@ -699,7 +701,7 @@ function approachComputer(){
 function glanceAllowed(){
   return !reduced.matches&&inputAvailable()&&stage?.id===requested&&!walk&&!waitingForProps&&
     !stage.shelf?.wide&&!stage.shelf?.moving&&!stage.shelf?.mounted&&!stage.shelf?.boxOpen&&
-    !stage.studio?.holding&&!stage.album?.holding&&!sceneProps.viewing&&!departingArt;
+    !stage.studio?.holding&&!stage.album?.holding&&!stage.journal?.holding&&!sceneProps.viewing&&!departingArt;
 }
 function centerGlance(){
   if(!inspection())target.yaw=target.pitch=0;
@@ -912,7 +914,7 @@ function draw(time:number){
   const film=terminal===labTerminal&&!stage.shelf&&!sceneBus?.awaitingAnswer?movie:undefined;
   const screenChanged=activeScreen&&terminal.paint(time,reduced.matches,cat.getTopBarText(),film);
   if(screenChanged){
-    if(stage.studio&&terminal.readingLongText)stage.studio.scrollDiary(terminal.readingExcerpt);
+    if(terminal.readingLongText)(stage.studio??stage.journal)?.scrollDiary(terminal.readingExcerpt);
     stage.invalidateScreen();
     dirty=true;
   }
@@ -930,7 +932,7 @@ function draw(time:number){
       stage.shelf.focus(sceneBus.cwd,time);
       button('keyboard').hidden=stage.shelf.wide;
     }
-    if(stage.id===cabinetId&&sceneBus?.cwd===archive+'/sketchbook')
+    if(stage.id===cabinetId&&sceneBus&&archiveBook(sceneBus.cwd))
       sceneProps.handleAction({kind:'change-directory',scene:'Room',cwd:sceneBus.cwd,target:cabinetAt(sceneBus.cwd)});
   }
   if((target.yaw||target.pitch)&&!inspection()&&!glanceAllowed())centerGlance();
@@ -982,6 +984,8 @@ function syncShelfFiles(){
   if(!stage||(!stage.shelf&&!stage.album))return;
   const key=stage.interactive.get('key')?.[0];
   stage.notebook?.sync(storage.snapshot.files[bookshelf]??{});
+  if(stage.journal&&sceneBus?.cwd===archiveDiaryPath)
+    stage.journal.sync(diaryEntries(storage.snapshot.files[archiveDiaryPath]));
   if(key)key.visible=Object.keys(storage.snapshot.files[stage.shelf?binderPath:linkRoom]??{}).some(name=>name.toLowerCase()==='key.obj');
   dirty=true;
 }

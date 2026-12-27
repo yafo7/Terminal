@@ -7,6 +7,8 @@ export { roots, type SceneKey };
 
 export const fileRoom='Room:/fileroom';
 export const archive=fileRoom+'/cb4-1';
+export const archiveDiaryPath=fileRoom+'/cb3-2/diary';
+export const archiveBook=(path:string)=>path===archiveDiaryPath||path===archive+'/sketchbook';
 export const linkRoom=fileRoom+'/cb2-2';
 export {shelfDrawer as linkLab} from './shelf-path.ts';
 export const cabinetAt=(path:string)=>path.match(/^Room:\/fileroom\/(cb[1-4]-[1-5])(?:\/|$)/)?.[1];

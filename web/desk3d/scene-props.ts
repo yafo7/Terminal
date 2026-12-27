@@ -8,10 +8,11 @@ import { Turntable } from './turntable.ts';
 import { shelfDrawer, shelfNotes } from './shelf-path.ts';
 import { drink } from './desk-motion.ts';
 import { DISSOLVE_MS,SETTLE_MS,type CarriedPainting } from './archive-painting.ts';
-import { archive,linkRoom,cabinetAt } from './room-files.ts';
+import { archive,archiveDiaryPath,linkRoom,cabinetAt } from './room-files.ts';
 import { fileDrawing } from './archive-transfer.ts';
 import { drawing } from './artwork.ts';
 import type { StudioSequence,TurnPage } from './studio-motion.ts';
+import type { BookReading } from './book-binding.ts';
 import { diaryPath,folioPath } from './studio-files.ts';
 import type { Stage } from './stage';
 import type { SceneAction, SceneActionResult } from './scene-command-bus';
@@ -121,10 +122,14 @@ export class ScenePropController {
       auto:false,duration,returnAt:Infinity,finish:()=>album.holding?album.display():album.reset()};
   }
 
-  private liftAlbum(album:NonNullable<Stage['album']>,picture?:string,page?:number){
-    this.selectDrawer(album.drawer);
+  private drawerWait(drawer:T.Object3D){
+    this.selectDrawer(drawer);
     // Do not lift through the cabinet roof on a nested cd or a quick cat.
-    const wait=(1-this.drawers.get(album.drawer)!.amount)*650;
+    return (1-this.drawers.get(drawer)!.amount)*650;
+  }
+
+  private liftAlbum(album:NonNullable<Stage['album']>,picture?:string,page?:number){
+    const wait=this.drawerWait(album.drawer);
     const from=album.progress,to=picture?1:album.raised;
     if(to===from)return;
     const read=this.albumRead(album,page,picture);
@@ -148,6 +153,37 @@ export class ScenePropController {
     read.rest=0;
     read.onDock=onDock;
     this.closeRead();
+  }
+
+  private stowDiary(onDock?:()=>void){
+    const diary=this.stage?.journal;
+    if(!diary?.holding)return;
+    // Shut the current spread first. A directory exit then reverses the
+    // pickup, even when the caller is already waiting for a camera change.
+    if(this.activeRead){
+      this.activeRead.onDock=()=>this.stowDiary(onDock);
+    }else{
+      const {step,duration}=diary.route();
+      this.activeRead={key:'diary',motion:step,progress:diary.progress,returning:false,
+        auto:false,duration,returnAt:Infinity,onDock};
+    }
+    this.closeRead();
+  }
+
+  private cabinetDirectory(stage:Stage,action:SceneAction):SceneActionResult|undefined{
+    const album=stage.album,diary=stage.journal;
+    const toAlbum=action.cwd===archive+'/sketchbook';
+    if(album?.holding&&!toAlbum){
+      this.stowAlbum(()=>this.cabinetDirectory(stage,action));
+    }else if(diary?.holding&&action.cwd!==archiveDiaryPath){
+      this.stowDiary(()=>this.cabinetDirectory(stage,action));
+    }else if(album&&toAlbum){
+      this.liftAlbum(album);
+    }else if(diary&&action.cwd===archiveDiaryPath){
+      const wait=this.drawerWait(diary.drawer);
+      const {step,duration}=diary.route();
+      this.animate(wait+duration,t=>step(T.MathUtils.clamp((t*(wait+duration)-wait)/duration,0,1)));
+    }else return this.moveDrawer(action.target);
   }
 
   arriveWithPainting(art:CarriedPainting,blend:(amount:number)=>void,page=-1,name=''){
@@ -212,6 +248,7 @@ export class ScenePropController {
   returnToRest(keepReceiver=false){
     if(this.filing){this.filing.leaving=true;return}
     if(!this.cancelArrival)this.stowAlbum();
+    this.stowDiary();
     if(this.activeRead&&!this.activeRead.returning)this.closeRead();
     if(!keepReceiver&&this.receiverTarget)this.hang();
   }
@@ -238,6 +275,7 @@ export class ScenePropController {
       }else this.animation.step(0);
     }
     this.stage?.album?.reset();
+    this.stage?.journal?.reset();
     this.stage?.studio?.reset();
     this.stage?.portableRadio?.reset();
     this.activeRead=this.animation=undefined;
@@ -269,6 +307,7 @@ export class ScenePropController {
     if(this.refreshStart!==undefined)this.stage?.refreshScreen(1);
     this.refreshStart=undefined;
     this.stage?.album?.reset();
+    this.stage?.journal?.reset();
     // The Room keeps its meshes when the camera turns back to the desk.
     this.selectDrawer();
     if(stage!==this.stage){
@@ -319,6 +358,8 @@ export class ScenePropController {
       drawer.time=Math.max(drawer.time,now);
       drawer.amount=target?Math.min(1,drawer.amount+step):Math.max(0,drawer.amount-step);
       drawer.motion(ramp(drawer.amount));
+      const diary=this.stage?.journal;
+      if(diary?.drawer===node)diary.reveal(drawer.amount>0);
       sliding=true;
       if(drawer.amount===0&&!target)this.drawers.delete(node);
     }
@@ -471,6 +512,12 @@ export class ScenePropController {
     return {reply:'[ok] 对象已移至镜头前'};
   }
 
+  private openPage(action:SceneAction,key:string,seq:BookReading){
+    const result=this.sequence(seq,key);
+    this.activeRead!.book={dir:action.cwd,page:action.bookPage!,name:action.target!,turn:seq.turnTo,close:seq.close};
+    return result;
+  }
+
   private studioAction(action:SceneAction,studio:NonNullable<Stage['studio']>):SceneActionResult|undefined{
     const {kind,target='',args=[],paper,cwd}=action;
     if(kind==='change-directory'){
@@ -489,10 +536,7 @@ export class ScenePropController {
       if(target==='easel'&&args.length)return args[0]==='close'?this.closeRead():undefined;
       if(action.bookPage!==undefined){
         const key=cwd===diaryPath?'diary':'sketchbook';
-        const seq=studio.readBook(key,target);
-        const result=this.sequence(seq,key);
-        this.activeRead!.book={dir:cwd,page:action.bookPage,name:target,turn:seq.turnTo,close:seq.close};
-        return result;
+        return this.openPage(action,key,studio.readBook(key,target));
       }
       if(target!=='easel'&&paper?.from===folioPath)
         return this.sequence(studio.readBook('sketchbook',paper.name),'sketchbook');
@@ -574,6 +618,9 @@ export class ScenePropController {
     }
     if (action.kind === 'read') {
       const target = (action.target ?? '').toLowerCase();
+      if(action.cwd===archiveDiaryPath&&action.bookPage!==undefined&&stage.journal){
+        return this.openPage(action,'diary',stage.journal.read(action.target!));
+      }
       if(action.scene==='Room'&&action.paper&&stage.album){
         this.liftAlbum(stage.album,action.paper.name,action.bookPage);
         return;
@@ -605,17 +652,7 @@ export class ScenePropController {
           description: 'DVD 托盘目录已打开，可使用 mv <文件>.mp4 dvd。',
         };
       }
-      if(action.scene==='Room'){
-        if(stage.album&&action.cwd===archive+'/sketchbook'){
-          this.liftAlbum(stage.album);
-          return;
-        }
-        if(stage.album?.holding){
-          this.stowAlbum(()=>this.moveDrawer(action.target));
-          return;
-        }
-        return this.moveDrawer(action.target);
-      }
+      if(action.scene==='Room')return this.cabinetDirectory(stage,action);
       if(action.cwd===shelfDrawer)return {
         reply:'[ok] 抽屉已打开',description:'cb2-2 单层金属抽屉沿滑轨拉出。',
       };

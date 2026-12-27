@@ -232,7 +232,8 @@ async function play(commands,p,story){
     await wall();
     await run('cd x02-y02','cd box','mv key ../cb2-2');
     await call(p.roomPhone);
-    await run('cd fileroom/cb2-2','run key','cd /fileroom/cb3-2/diary','cat 1225','q');
+    await run('cd fileroom/cb2-2','run key','cd /fileroom/cb3-2/diary','cat 1225','cat 1220','q');
+    if(!current()?.previousElementSibling.textContent.includes('/diary'))throw Error('q left locked diary');
     await call(p.labPhone);
     await run('run radio',p.targetRadioChannel,'run mic',p.targetMicPhrase);
     await until(()=>current()?.id==='command-Studio');
@@ -256,6 +257,27 @@ async function play(commands,p,story){
     await until(()=>localStorage.getItem(p.clearedKey)==='true');
     return {ok:true,ms:Math.round(performance.now()-start)};
   }
+  // The first print was moved on disk above. Browse the remaining two,
+  // close in hand and reopen the same volume before the real timeout.
+  await send('q');
+  await send('run phone');
+  await send(p.roomPhone,3500);
+  await until(()=>current()?.id==='command-Room');
+  await send('cd /fileroom/cb4-1/sketchbook');
+  const inAlbum=()=>current()?.previousElementSibling.textContent.includes('/sketchbook');
+  await until(()=>inAlbum()&&!current().readOnly);
+  const sheet=async name=>{
+    await send('cat '+name);
+    if(!current()?.readOnly)throw Error('No page animation for '+name);
+    await until(()=>!current()?.readOnly);
+  };
+  await sheet(p.portfolio[1]);
+  await sheet(p.portfolio[2]);
+  await send('q');
+  await until(()=>!current()?.readOnly);
+  if(!inAlbum())throw Error('q removed the held album');
+  await sheet(p.portfolio[1]);
+  console.log('DISK-READ-REOPEN-OK');
   // Cross the original deadline with the pause menu open. A stale timeout
   // must not restore GameFiles while the clock is stopped.
   const deadline=start+p.durationSeconds*1000;
@@ -268,6 +290,7 @@ async function play(commands,p,story){
   console.log('PAUSED-PAST-DEADLINE');
   const resumed=performance.now();
   document.getElementById('resume-game').click();
+  await until(()=>inAlbum()&&!current().readOnly,4000);
   await until(()=>document.querySelector('.terminal-ending'),20000);
   if(performance.now()-resumed<5000)throw Error('Countdown included menu time');
   await wait(800);

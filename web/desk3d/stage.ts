@@ -14,7 +14,7 @@ import { shelfNotebook } from './shelf-notebook';
 import { flatPanel, tube } from './crt';
 import { studioTexture, portfolioPicture, loadPuzzleArt } from './artwork';
 import { studioDesk } from './studio-desk';
-import { archiveAlbum } from './archive-painting';
+import { archiveAlbum,archiveDiary } from './archive-painting';
 import { assetRoot } from './asset-root';
 import { studioRadio } from './studio-radio';
 import { rainSheet, seaSurface } from './atelier-weather';
@@ -432,9 +432,10 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
     if(!res.ok)throw Error('灯光文件读取失败');
     return res.json() as Promise<Rig>;
   };
-  const [model,albumModel,keyModel,rig,painting,bay,rightRig,corner,rest,night,coast,deskClear,benchRig,benchMaps,reverse,...maps]=await Promise.all([
+  const [model,albumModel,diaryModel,keyModel,rig,painting,bay,rightRig,corner,rest,night,coast,deskClear,benchRig,benchMaps,reverse,...maps]=await Promise.all([
     new GLTFLoader().loadAsync(stageURL(id)),
     room?new GLTFLoader().loadAsync(assetRoot+'library/M-096.glb'):undefined,
+    room?new GLTFLoader().loadAsync(assetRoot+'library/M-102.glb'):undefined,
     room?new GLTFLoader().loadAsync(assetRoot+'library/M-078.glb'):undefined,
     getRig(dir),
     id===studioId?studioTexture(dir):undefined,
@@ -981,6 +982,7 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
     }
   }
   const album=albumModel?archiveAlbum(camera,interactive.get('drawer:cb4-1')![0],albumModel.scene.children[0],textures):undefined;
+  const journal=diaryModel?archiveDiary(camera,interactive.get('drawer:cb3-2')![0],diaryModel.scene.children[0],textures):undefined;
   if(keyModel){
     const key=keyModel.scene;
     key.name='Archive key';
@@ -1256,6 +1258,7 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
     else camera.updateMatrixWorld();
     studio?.frame();
     if(album?.holding)album.frame();
+    if(journal?.holding)journal.frame();
   }
   // Prepare the variants against the same offscreen colour space as optics.
   // Restoring the renderer before awaiting compilation lets the old stage
@@ -1363,7 +1366,7 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
     movingSleeve=moving;
   }
   const setReceiverMotion=(amount:number)=>setReceiver?.(amount);
-  return {get id(){return id},set id(value:number){id=value},scene,camera,frame,useBench,shelf,notebook,studio,album,portableRadio,enabled,wire,flare,dispose,refreshScreen,screenPoint,caretPoint,invalidateScreen,painting,reprint,radio,scope,turnDial:dial?.turn,pressMic:mic?.set,
+  return {get id(){return id},set id(value:number){id=value},scene,camera,frame,useBench,shelf,notebook,studio,album,journal,portableRadio,enabled,wire,flare,dispose,refreshScreen,screenPoint,caretPoint,invalidateScreen,painting,reprint,radio,scope,turnDial:dial?.turn,pressMic:mic?.set,
     invalidateNote,replaceSheet,syncPrint,backlight,rack,exposeRack,setReceiver,setReceiverMotion,setInteractiveLive,interactive,deskLamp};
 }
 export type Stage=Awaited<ReturnType<typeof loadStage>>;

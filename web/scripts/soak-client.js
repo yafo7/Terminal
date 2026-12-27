@@ -195,6 +195,26 @@ async function run(){
   }
   async function send(...commands){for(const line of commands)await command(line)}
   const cwd=path=>check(get().sceneBus.cwd===path,'Expected '+path+', saw '+get().sceneBus.cwd);
+  // Check the real geometry, including the trailing cord and the tips of
+  // the turning covers. A test of the book's centre alone misses clipping.
+  const pageSettled=async (root,minX=-1)=>{
+    const matrix=new T.Matrix4(),vp=new T.Matrix4(),v=new T.Vector3();
+    await until(s=>{
+      const camera=s.stage.camera;
+      vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+      root.updateWorldMatrix(true,true);
+      root.traverseVisible(o=>{
+        if(!o.isMesh)return;
+        const pos=o.geometry.getAttribute('position');
+        matrix.multiplyMatrices(vp,o.matrixWorld);
+        for(let i=0;i<pos.count;i++){
+          v.fromBufferAttribute(pos,i).applyMatrix4(matrix);
+          if(v.x<minX||v.x>1||Math.abs(v.y)>1)throw Error(o.name+' outside book area '+v.toArray());
+        }
+      });
+      return idle(s);
+    });
+  };
   await until(idle);
   // The three roots arrive over independent fetches. Compare every file and
   // its contents, retaining the authored order inside each directory.
@@ -214,7 +234,7 @@ async function run(){
       check(names.length===p.portfolio.length&&p.portfolio.every(n=>names.includes(n)),'Archive missing originals');
       check(book().holding&&book().progress===(closed?book().raised:1),'Wrong binding pose before '+name);
       await command('cat '+name);
-      await until(idle);
+      await pageSettled(book().insert.parent.parent,.14);
       const image=book().insert.children[0].material.map.image;
       check(book().progress===1&&image&&image===drawing(name),'Incorrect or empty print '+name);
       check(get().sceneProps.openBook===album,'Missing archive session');
@@ -250,7 +270,7 @@ async function run(){
     check(leaves.length>=dates.length&&desk().holding,'Insufficient diary leaves');
     for(const index of [0,dates.length-1,1,1,2]){
       await command('cat '+dates[index]);
-      await until(idle);
+      await pageSettled(get().stage.interactive.get('diary')[0]);
       check(get().sceneProps.openBook==='Studio:/diary','Diary closed when turning a page');
       check(leaves.every(o=>Math.abs(o.rotation.z-(o.userData.slot<index?Math.PI:0))<.001),'Wrong diary page '+index);
       await report('diary',{index});
@@ -483,8 +503,21 @@ async function run(){
     check(performance.now()-began>=p.durationSeconds*1000+4000,'Paused time was charged against this round');
     return {elapsed:Math.round(performance.now()-began),revision:get().storage.snapshot.revision};
   }
-  await send('cd /','run phone',p.roomPhone,'cd fileroom/cb2-2','run key','cd /fileroom/cb3-2/diary','cat 1225','q');
+  await send('cd /','run phone',p.roomPhone,'cd fileroom/cb2-2','run key','cd /fileroom/cb3-2/diary');
+  await until(idle);
+  const journal=get().stage.journal,holder=journal.drawer.getObjectByName('Archive diary');
+  check(holder.visible&&journal.holding&&!get().sceneProps.viewing,'Missing closed diary');
+  const held=holder.matrix.clone();
+  for(const file of ['1225','1220','1225']){
+    await command('cat '+file);
+    await pageSettled(holder,.14);
+    check(get().sceneProps.openBook===get().sceneBus.cwd,'Lost locked diary');
+  }
+  await command('q');
+  await until(idle);
   cwd('Room:/fileroom/cb3-2/diary');
+  check(holder.matrix.equals(held)&&journal.holding&&!get().sceneProps.viewing,'q did not restore held diary');
+  await report('held-diary');
   await send('cat /fileroom/cb4-2/20c_broadcast','q','cd /','run phone',p.labPhone);
   await send('run radio',p.targetRadioChannel,'run mic',p.targetMicPhrase);
   await until(idle);cwd('Studio:/');await sampleInfo('studio');

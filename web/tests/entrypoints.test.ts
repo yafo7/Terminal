@@ -37,7 +37,7 @@ test('playable cameras resolve their GLBs in the stripped player without gallery
   for(const id of shots.keys()){
     if(playableShot(id))assert.ok(included.has(stageURL(id).replace(/^\.\//,'')),shots[id]);
   }
-  assert.ok(included.has('library/M-078.glb')&&included.has('library/M-096.glb'));
+  for(const model of ['M-078','M-096','M-102'])assert.ok(included.has('library/'+model+'.glb'));
   assert.ok(!playerFiles.some(n=>n.endsWith('thumb.webp')||n.endsWith('index.json')));
 });
 

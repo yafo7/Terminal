@@ -1,5 +1,5 @@
 import { playNow } from './play-clock.ts';
-import { RoomFiles, archive, bench, board, fileRoom, cabinetAt, linkRoom, rack, roots as SCENE_ROOT, type SceneKey } from './room-files.ts';
+import { RoomFiles, archive, archiveDiaryPath, bench, board, fileRoom, cabinetAt, linkRoom, rack, roots as SCENE_ROOT, type SceneKey } from './room-files.ts';
 export type { SceneKey } from './room-files.ts';
 import { binderPath, bookshelf, onBookshelf, shelfHint, shelfNote } from './shelf-path.ts';
 import { loadedName, slots, validName, type RoomStorage, type RoomChange } from './room-storage.ts';
@@ -337,6 +337,11 @@ export class SceneCommandBus {
     return handled;
   }
 
+  private isBookPage(dir:string,name:string){
+    return dir===diaryPath||dir===archiveDiaryPath?/\.txt$/i.test(name):
+      (dir===folioPath||dir===this.album)&&isPicture(name);
+  }
+
   // Only an open directory book can accept another page. Ordinary floating
   // objects, including a loose print from the easel, keep their inspection lock.
   private browsing(cmd:string,args:string[]){
@@ -345,7 +350,7 @@ export class SceneCommandBus {
     const text=clean(args.join(' '));
     const hit=this.files.lookup(this.cwd,text);
     if(!hit)return !this.files.lookup(SCENE_ROOT[this.scene()],text)&&!['diary','sketchbook','cup'].includes(text.toLowerCase());
-    return hit.dir===this.cwd&&(hit.dir===diaryPath?/\.txt$/i.test(hit.name):isPicture(hit.name));
+    return hit.dir===this.cwd&&this.isBookPage(hit.dir,hit.name);
   }
 
   private execute(line:string,cmd:string,raw:string,args:string[]){
@@ -504,8 +509,7 @@ export class SceneCommandBus {
     const action=this.action('read',name,[],hit.text);
     this.readingFile=hit;
     action.cwd=hit.dir;
-    if(hit.dir===this.cwd&&(hit.dir===diaryPath&&/\.txt$/i.test(hit.name)||
-        (hit.dir===folioPath||hit.dir===this.album)&&isPicture(hit.name))){
+    if(hit.dir===this.cwd&&this.isBookPage(hit.dir,hit.name)){
       action.bookPage=this.entries(hit.dir).indexOf(hit.name);
     }
     if(scene==='Room'&&hit.dir===this.album&&isPicture(hit.name)){

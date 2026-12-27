@@ -10,8 +10,8 @@ export const fullOut=fileURLToPath(new URL('../desk3d/dist/',import.meta.url));
 export const playableSets=shots.flatMap((_,id)=>playableShot(id)?[setNumber(id)]:[]);
 
 // Camera 12 shares desk.glb with 01 and 14 shares the Lab model with 13.
-// The archive loads the actual catalogue album and key as independent props.
-export const sharedModels={key:'M-078',album:'M-096'};
+// These archive props share the original catalogue GLBs.
+export const sharedModels={key:'M-078',album:'M-096',diary:'M-102'};
 export const playerFiles=[
   'AdwaitaMono-LICENSE.txt','desk.glb','library/diary.json',
   ...Object.values(sharedModels).map(id=>'library/'+id+'.glb'),

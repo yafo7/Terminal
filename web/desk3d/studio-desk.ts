@@ -1,84 +1,21 @@
 import * as T from 'three';
 import { clearDraft,drawing,rememberDrawing } from './artwork.ts';
 import { PUZZLE_CONFIG as puzzle } from './puzzleConfig.ts';
-import { angle,diaryLeaf,ramp,releaseBinding } from './prop-motion.ts';
-import { pageInk,type Entry } from './studio-prints.ts';
+import { angle,ramp } from './prop-motion.ts';
+import { binding,part } from './book-binding.ts';
 import { diaryPath,folioPath,type Paper,type StudioFiles } from './studio-files.ts';
-import { bookFlight,paperFlight,readingFrame,timed,portfolioGuard,coverMs,leafMs,type StudioCue,type StudioSequence,type TurnPage } from './studio-motion.ts';
+import { bookFlight,paperFlight,readingFrame,timed,type StudioCue,type StudioSequence } from './studio-motion.ts';
 import { studioPaper } from './studio-paper.ts';
 import { turnPrint } from './portfolio-turn.ts';
 
 type Book='diary'|'sketchbook';
 type Mesh=T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>;
 type CuePoints=Parameters<typeof timed<StudioCue>>[2];
-function part(obj:T.Object3D,role:string){
-  let found:T.Object3D|undefined;
-  obj.traverse(o=>{if(o.userData.part===role)found=o});
-  if(!found)throw Error('Missing Studio part '+role);
-  return found;
-}
-
-function binding(root:T.Object3D){
-  const nodes:T.Object3D[]=[];
-  root.traverse(o=>nodes.push(o));
-  const hinge=nodes.find(o=>o.userData.book_part==='cover')!;
-  const tie=nodes.find(o=>o.userData.book_part==='fastening')!;
-  const open=releaseBinding(hinge,tie);
-  const stock=nodes.filter(o=>o.userData.part==='diary_page')
-    .sort((a,b)=>a.userData.slot-b.userData.slot);
-  const bindLeaf=(leaf:T.Object3D)=>({leaf,page:part(leaf,'entry'),turn:diaryLeaf(leaf)});
-  const leaves=stock.map(bindLeaf);
-  const blank=stock.at(-1)?.clone();
-  function fitDiary(count:number){
-    if(!blank||count<=leaves.length)return;
-    // Keep the first two hand-modelled leaves. Subdivide the last leaf's
-    // thickness so extra entries fit between the same cover and signatures.
-    const start=stock.length-1,depth=count-start;
-    for(let i=start;i<count;i++){
-      const leaf=leaves[i]?.leaf??blank.clone();
-      if(!leaf.parent)stock[start].parent!.add(leaf);
-      leaf.userData.slot=i;
-      leaf.scale.y=blank.scale.y/depth;
-      leaf.position.y=blank.position.y+.00054*(count-1-i)/depth;
-      leaf.userData.turn_lift=blank.userData.turn_lift+.0018*(i-start)/depth;
-      leaves[i]=bindLeaf(leaf);
-    }
-  }
-  // Keep one program through the entire pickup. The vertex projection is
-  // anchored at the exported rest matrix, so neither a turning leaf nor a
-  // moving cover samples the wall that happens to be behind it.
-  const travel={value:0};
-  for(const node of nodes){
-    if(!(node instanceof T.Mesh)||node.userData.surface==='folio_paper')continue;
-    const material=node.material as T.MeshStandardMaterial;
-    if(node.name.startsWith('Deckled_edge'))material.side=T.DoubleSide;
-    const compile=material.onBeforeCompile;
-    const key=material.customProgramCacheKey();
-    material.customProgramCacheKey=()=>key+'-binding';
-    material.onBeforeCompile=(shader,renderer)=>{
-      compile.call(material,shader,renderer);
-      shader.uniforms.bookLift=travel;
-      shader.fragmentShader='uniform float bookLift;\n'+shader.fragmentShader
-        .replace('vec3 live=outgoingLight',`
-          vec3 stock=outgoingLight*.54+diffuseColor.rgb*.49;
-          stock=stock/(.94+.38*max(stock,vec3(0.)));
-          vec3 live=outgoingLight`)
-        .replace('#include <opaque_fragment>',`
-          outgoingLight=mix(outgoingLight,stock,bookLift);
-          #include <opaque_fragment>`);
-    };
-  }
-  function pose(t:number,lift:number){
-    travel.value=ramp(lift,0,.21);
-    open(t);
-  }
-  return {pose,leaves,fitDiary};
-}
 
 export function studioDesk(objects:Map<string,T.Object3D[]>,camera:T.PerspectiveCamera,
   textures:Set<T.Texture>,coast:HTMLCanvasElement,lamp?:Parameters<typeof studioPaper>[1]){
   const diary=objects.get('diary')![0],book=objects.get('sketchbook')![0];
-  const books={diary:binding(diary),sketchbook:binding(book)};
+  const books={diary:binding(diary,textures),sketchbook:binding(book,textures)};
   const print=part(objects.get('easel')![0],'easel_sheet');
   const insert=part(book,'folio_sheet');
   const face=print.children[0] as Mesh,leaf=insert.children[0] as Mesh;
@@ -132,15 +69,9 @@ export function studioDesk(objects:Map<string,T.Object3D[]>,camera:T.Perspective
     book.quaternion.slerpQuaternions(tilt,facing,ramp(t,.21,.53));
     books.sketchbook.pose(ramp(t,.32,1),t);
   }
-  const pages=new Map<T.Object3D,{entry:Entry;ink:ReturnType<typeof pageInk>}>();
+  const scrollDiary=books.diary.scrollDiary;
   let files:StudioFiles={diary:[],canvas:undefined,folio:undefined,preview:undefined};
   let opened:Book|undefined;
-  let diaryIndex:number|undefined;
-  function scrollDiary(excerpt?:string){
-    if(diaryIndex===undefined||excerpt===undefined)return;
-    const current=pages.get(books.diary.leaves[diaryIndex].page);
-    if(current)current.ink.write(excerpt);
-  }
   let moving=false;
   let manual=!!drawing('');
   function fileDraft(name:string){
@@ -154,26 +85,7 @@ export function studioDesk(objects:Map<string,T.Object3D[]>,camera:T.Perspective
       manual=false;
     }
     files=next;
-    books.diary.fitDiary(files.diary.length);
-    books.diary.leaves.forEach(({page},i)=>{
-      const old=pages.get(page),entry=files.diary[i];
-      if(old&&old.entry.date===entry?.date&&old.entry.text===entry.text)return;
-      if(old){
-        const {ink}=old;
-        ink.removeFromParent();
-        ink.geometry.dispose();
-        textures.delete(ink.material.map!);
-        ink.material.map!.dispose();
-        ink.material.dispose();
-        pages.delete(page);
-      }
-      if(entry&&typeof document!=='undefined'){
-        const ink=pageInk(entry,i);
-        textures.add(ink.material.map!);
-        pages.set(page,{entry,ink});
-        page.add(ink);
-      }
-    });
+    books.diary.sync(files.diary);
     if(moving)return;
     if(manual){easel.mat.map=picture('');easel.pigment.value=1}
     // Preview the chosen print on arrival. Only a completed diary drawing
@@ -205,75 +117,16 @@ export function studioDesk(objects:Map<string,T.Object3D[]>,camera:T.Perspective
   }
 
   function readBook(key:Book,name:string){
-    const {leaves}=books[key];
-    const pageIndex=(file:string)=>Math.max(0,files.diary.findIndex(e=>e.date===file.replace(/\.txt$/i,'')));
-    const turns=key==='diary'?pageIndex(name):0;
-    if(key==='diary')diaryIndex=turns;
-    let current=turns;
-    const already=opened===key;
-    const other=opened&&!already?opened:undefined;
-    const lift=already?0:other?2*flightTime:flightTime;
-    const guard=key==='sketchbook'?portfolioGuard(insert):undefined;
-    const hinge=coverMs,perPage=turns?Math.min(leafMs,1760/turns):leafMs;
-    const duration=lift+hinge+(guard?1:turns)*perPage;
-    const cues:CuePoints=[];
-    if(!already)cues.push([(lift-flightTime)/duration,'lift','settle']);
-    cues.push([lift/duration,'tie'],[(lift+hinge*.34)/duration,'hinge','cover']);
-    if(guard)cues.push([(lift+hinge+.08*perPage)/duration,'page','page']);
-    for(let i=0;i<turns;i++)cues.push([(lift+hinge+perPage*(i+.14))/duration,'page','page']);
+    const other=opened&&opened!==key?opened:undefined;
     if(key==='sketchbook'&&name!=='sketchbook')display(folio,name);
     moving=true;
-    const read=timed({duration,step(t){
-      const ms=t*duration;
-      if(other)stageBook(other,Math.max(0,1-ms/flightTime));
-      const travel=already?1:T.MathUtils.clamp(1+(ms-lift)/flightTime,0,1);
-      const framing=T.MathUtils.clamp(1-(duration-ms)/(guard||turns?910:hinge),0,1);
-      stageBook(key,travel,T.MathUtils.clamp((ms-lift)/hinge,0,1),framing);
-      guard?.turn(ramp(ms,lift+hinge-110,duration));
-      for(let i=0;i<leaves.length;i++)
-        leaves[i].turn(i<turns?T.MathUtils.clamp((ms-lift-hinge)/perPage-i,0,1):0);
-    },finish(){guard?.restore();diaryIndex=undefined;moving=false;sync(files)}},play,cues);
-    const flip:TurnPage=(file,backwards)=>{
-      if(key==='sketchbook')return turnPrint(insert,folio,picture(file),backwards,play);
-      const next=pageIndex(file),from=current;
-      const count=Math.abs(next-from);
-      if(!count)return;
-      const speed=Math.min(leafMs,1760/count);
-      diaryIndex=current=next;
-      const flips:CuePoints=[];
-      for(let i=0;i<count;i++)flips.push([(i+.14)/count,'page']);
-      return timed({duration:speed*count,step(t){
-        const at=T.MathUtils.lerp(from,next,t);
-        leaves.forEach(({turn},i)=>turn(T.MathUtils.clamp(at-i,0,1)));
-      }},play,flips);
-    };
-    const turnTo:TurnPage=(file,backwards)=>{
-      const page=flip(file,backwards);
-      if(!page)return;
-      // Ease the open binding away from the eye while a leaf is edge-on.
-      // A multi-leaf jump is one gesture, not one camera pulse per leaf.
-      const lean=Math.min(.4,230/page.duration);
-      return {...page,step(t){
-        const raised=ramp(t,0,lean)*(1-ramp(t,1-lean,1));
-        stageBook(key,1,1,1-.245*raised);
-        page.step(t);
-      }};
-    };
-    // After browsing, close from the current spread rather than replaying the
-    // route to the first page. The turned stack settles ahead of the cover.
-    function closeDiary(){
-      const duration=hinge+(current?leafMs:0);
-      const cues:CuePoints=[[(duration-hinge*.34)/duration,'cover']];
-      if(current)cues.unshift([.04,'page']);
-      return timed({duration,step(t){
-        const ms=duration*(1-t);
-        const framing=T.MathUtils.clamp(1-duration*t/(current?910:hinge),0,1);
-        stageBook('diary',1,Math.min(1,ms/hinge),framing);
-        const stack=ramp(ms,hinge-130,hinge+leafMs);
-        leaves.forEach(({turn},i)=>turn(i<current?T.MathUtils.clamp(stack*1.3-.3*i/current,0,1):0));
-      }},play,cues);
-    }
-    return {...read,turnTo,close:key==='diary'&&already?closeDiary:undefined};
+    return books[key].read(name,(lift,opening,framing)=>stageBook(key,lift,opening,framing),play,{
+      pickupMs:opened===key?0:flightTime,
+      lowerOther:other?lift=>stageBook(other,lift):undefined,
+      insert:key==='sketchbook'?insert:undefined,
+      turnPrint:key==='sketchbook'?(file,backwards)=>turnPrint(insert,folio,picture(file),backwards,play):undefined,
+      finish(){moving=false;sync(files)}
+    });
   }
 
   // Temporarily put down the closed directory book before a sheet has to
@@ -439,10 +292,10 @@ export function studioDesk(objects:Map<string,T.Object3D[]>,camera:T.Perspective
     cache.clear();
     focus=undefined;
     folio.age.value=easel.age.value=0;
-    moving=false;manual=false;opened=undefined;held=undefined;diaryIndex=undefined;
+    moving=false;manual=false;opened=undefined;held=undefined;
     spread(0);
     stageBook('diary',0);
-    for(const leaf of books.diary.leaves)leaf.turn(0);
+    books.diary.reset();
     print.visible=insert.visible=true;
     easel.lift.value=0;
     sync(files);

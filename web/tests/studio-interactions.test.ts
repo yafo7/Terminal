@@ -9,11 +9,12 @@ import { rememberDrawing,clearDrawings,drawing } from '../desk3d/artwork.ts';
 import { studioDesk } from '../desk3d/studio-desk.ts';
 import { studioRadio,tuningMark } from '../desk3d/studio-radio.ts';
 import { TURN_MS,LOCK_MS } from '../desk3d/radio-tuning.ts';
-import { diaryPath,easelPath,folioPath } from '../desk3d/studio-files.ts';
+import { diaryEntries,diaryPath,easelPath,folioPath } from '../desk3d/studio-files.ts';
+import { archiveDiaryPath } from '../desk3d/room-files.ts';
 import { ScenePropController } from '../desk3d/scene-props.ts';
 import type { Stage } from '../desk3d/stage.ts';
 import type { ArchiveCue } from '../desk3d/archive-transfer.ts';
-import { archiveAlbum,DISSOLVE_MS,SETTLE_MS } from '../desk3d/archive-painting.ts';
+import { archiveAlbum,archiveDiary,DISSOLVE_MS,SETTLE_MS } from '../desk3d/archive-painting.ts';
 import { timed,type StudioCue } from '../desk3d/studio-motion.ts';
 import { roomPackage } from '../scripts/room-index.ts';
 import { PUZZLE_CONFIG as puzzle } from '../desk3d/puzzleConfig.ts';
@@ -201,6 +202,90 @@ test('browsing all diary pages keeps the cover open and exits via the closed dir
   assert.equal(cover.rotation.z,0);
   assert.deepEqual(cues.slice(-3),['page','cover','settle']);
   match(diary.matrix,home);
+});
+
+test('locked diary uses its own entries, closes exactly in hand and docks before a camera change',t=>{
+  let now=0;
+  t.mock.method(performance,'now',()=>now);
+  const data=readFileSync(new URL('../desk3d/public/library/M-102.glb',import.meta.url));
+  const tree:Node[]=JSON.parse(data.toString('utf8',20,20+data.readUInt32LE(12))).nodes;
+  const book=make(tree.find(n=>n.extras?.library_id==='M-102')!,tree);
+  const scene=new T.Scene(),drawer=new T.Group(),camera=new T.PerspectiveCamera(24.72,2.245,.14,16);
+  drawer.userData.travel_local=.43;
+  drawer.position.set(1.03,.297,-5.516);
+  scene.add(drawer);
+  const journal=archiveDiary(camera,drawer,book,new Set()),holder=book.parent!;
+  const cues:StudioCue[]=[];
+  journal.onCue=c=>cues.push(c);
+  const controller=new ScenePropController();
+  controller.attach({scene,camera,journal,interactive:new Map([['drawer:cb3-2',[drawer]]]),
+    setInteractiveLive(){}} as unknown as Stage);
+  const bus=new SceneCommandBus({
+    ids:{room:0,cabinet:1,lab:2,workbench:3,bookshelf:4,studio:5},
+    getScene:()=> 'Room',select:()=>{},present:()=>{},
+    action:a=>controller.handleAction(a),viewing:()=>controller.viewing,openBook:()=>controller.openBook
+  });
+  t.after(()=>bus.dispose());
+  const step=(ms:number)=>{
+    for(let i=0;i<ms;i+=10)controller.update(now+=Math.min(10,ms-i));
+    scene.updateMatrixWorld();
+  };
+  const action=(line:string)=>{
+    bus.handle(line);
+    for(let i=0;controller.executing&&i<650;i++)step(10);
+    assert.ok(!controller.executing,line);
+  };
+  step(0);
+  const home=holder.matrix.clone(),enter='cd /fileroom/cb3-2/diary';
+  action(enter);
+  assert.equal(bus.cwd,'Room:/');
+  assert.ok(!journal.holding&&!holder.visible);
+  bus.unlockCb32();
+  journal.sync(diaryEntries({'1220.txt':'','1225.txt':''}));
+  bus.handle(enter);step(600);
+  assert.equal(journal.progress,0);
+  step(1700);
+  assert.ok(journal.holding&&holder.visible&&!controller.viewing);
+  const closed=holder.matrix.clone();
+  const cover=book.children.find(o=>o.userData.book_part==='cover')!;
+  const first=book.children.find(o=>o.userData.slot===0)!;
+  assert.equal(cover.rotation.z,0);
+  action('cat 1225');
+  assert.equal(controller.openBook,archiveDiaryPath);
+  assert.equal(first.rotation.z,0);
+  action('cat 1220.txt');
+  assert.equal(first.rotation.z,Math.PI);
+  assert.equal(cover.rotation.z,Math.PI);
+  action('cat 1225');
+  assert.equal(first.rotation.z,0);
+  assert.deepEqual(cues,['lift','tie','hinge','page','page']);
+  for(const quit of ['q','quit']){
+    action(quit);
+    match(holder.matrix,closed);
+    assert.equal(cover.rotation.z,0);
+    assert.ok(!controller.viewing&&journal.holding&&holder.visible);
+    assert.equal(bus.cwd,archiveDiaryPath);
+    action('cat 1220');
+  }
+  action('cd ..');
+  assert.equal(bus.cwd,'Room:/fileroom/cb3-2');
+  assert.ok(!controller.viewing&&!journal.holding);
+  assert.deepEqual(cues.slice(-3),['page','cover','settle']);
+  match(holder.matrix,home);
+  action('cd diary');action('cat 1225');
+  bus.handle('cat 1220');step(150);
+  controller.returnToRest();step(2300);
+  assert.ok(controller.returning&&journal.holding);
+  step(1800);
+  assert.ok(!controller.returning&&!journal.holding);
+  match(holder.matrix,home);
+  action('cd ..');action('cd diary');action('cat 1225');
+  bus.handle('cat 1220');step(200);
+  controller.resetFiles();step(3000);
+  assert.ok(!journal.holding&&!holder.visible&&!controller.executing);
+  assert.equal(cover.rotation.z,0);
+  assert.equal(first.rotation.z,0);
+  match(holder.matrix,home);
 });
 
 test('both directions of a studio print turn stay in frame, keep the binding open and release the leaf',t=>{

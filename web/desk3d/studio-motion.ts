@@ -42,6 +42,10 @@ export function readingFrame(camera:T.PerspectiveCamera,height:number,fromBook:b
 }
 
 
+// Let the leather binding rise with the cord as it slips off its lower edge.
+// The same smooth path plays backwards while the cover is tied shut.
+export const slipLift=(opening:number)=>ramp(opening,0,.24)*(1-ramp(opening,.26,.57));
+
 // The notebook rests flat, the portfolio stands on its lower edge. Keep the
 // spine fixed to the cover throughout the lift and recenter the *spread* as
 // the front cover swings open. All offsets are in the exported object's units.
@@ -61,12 +65,14 @@ export function bookFlight(obj:T.Object3D,camera:T.PerspectiveCamera,diary:boole
     const e=camera.projectionMatrix.elements;
     // Leave room for a leaf that faces edge-on, closest to the lens.
     // Enlarge the spread only as the last leaf settles on the left.
-    const extent=distance*2/e[5]*(.578+(diary?.116:.146)*ramp(framing,.56,1));
+    const slip=diary?slipLift(opening):0;
+    const swing=diary?ramp(opening,.36,.58)*(1-ramp(opening,.76,.98)):0;
+    const extent=distance*2/e[5]*(.578+(diary?.116:.146)*ramp(framing,.56,1)-.077*slip-.056*swing);
     const k=extent/(diary?.247:1.124);
     normal.copy(camera.quaternion).multiply(angle('z',-.023+.011*page))
       .multiply(angle('y',.105-.066*page)).multiply(angle('x',-.055)).multiply(pose);
     pivot.set(-(diary?.089:.385)*page,diary?.025:.562,0).multiplyScalar(k).applyQuaternion(normal);
-    dest.set(distance*e[8]/e[0],distance*e[9]/e[5],-distance)
+    dest.set(distance*e[8]/e[0],distance*(e[9]+.272*slip)/e[5],-distance)
       .applyQuaternion(camera.quaternion).add(camera.position).sub(pivot);
     local.compose(dest,normal,scale.setScalar(k)).premultiply(unparented).decompose(dest,q,scale);
     const clear=ramp(lift,0,.31),approach=ramp(lift,.11,1);

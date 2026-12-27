@@ -221,7 +221,7 @@ export class SceneSound {
   shelfDrawer=(open:boolean)=>{
     if(!this.ended)drawer(open,.26,true);
   };
-  action({kind,target='',args=[],scene,cwd,media,paper,placingDrawing}:SceneAction){
+  action({kind,target='',args=[],scene,cwd,media,paper,placingDrawing,bookPage}:SceneAction){
     if(this.ended)return;
     const key=target.toLowerCase().replace(/\.(txt|device|obj)$/,'');
     const arg=args[0];
@@ -270,7 +270,7 @@ export class SceneSound {
         this.offRadio();effect('switch',.22,-.2);return;
       }
       if(this.reading){
-        if(scene==='Studio'||key==='easel'||scene==='Room'&&this.reading==='folio')effect('air',.072,.08,0,1.12);
+        if(scene==='Studio'||key==='easel'||scene==='Room'&&(this.reading==='folio'||this.reading==='turn'))effect('air',.072,.08,0,1.12);
         else floating(this.reading,true);
       }
       this.reading=undefined;
@@ -283,7 +283,7 @@ export class SceneSound {
         key==='easel'||/sketchbook/i.test(cwd)?'folio':key==='diary'||/diary/i.test(cwd)?'turn':
         key==='box'?'case':key.startsWith('x07-y03')?'leather':'leaf';
       this.reading=cue;
-      if(scene!=='Studio'&&!(scene==='Room'&&paper))floating(cue,false,key==='photo1' ? .26 : key==='photo2' ? .38 : 0);
+      if(scene!=='Studio'&&!(scene==='Room'&&(paper||bookPage!==undefined)))floating(cue,false,key==='photo1' ? .26 : key==='photo2' ? .38 : 0);
       this.duck();
       return;
     }
