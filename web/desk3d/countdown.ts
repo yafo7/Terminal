@@ -3,6 +3,7 @@ export class Countdown {
   private readonly now:()=>number;
   private left=0;
   private deadline:number|null=null;
+  private frozen=false;
   readonly initial:number;
   private alarm?:ReturnType<typeof setTimeout>;
   onElapsed?:()=>void;
@@ -40,19 +41,32 @@ export class Countdown {
   get running(){return this.deadline!==null&&this.milliseconds()>0}
   start(){
     if(this.deadline===null&&this.left>0){
+      this.frozen=false;
       this.deadline=this.now()+this.left;
       this.schedule();
     }
   }
   pause(){
-    if(this.checkElapsed())return;
+    if(this.deadline===null)return;
+    const left=this.milliseconds();
+    if(!left){this.checkElapsed();return}
     this.cancelAlarm();
-    this.left=this.milliseconds();
+    this.left=left;
     this.deadline=null;
+  }
+  // Only the seven-minute radio clock stops. A menu pause, the pre-call
+  // clock and an elapsed round must never be started by this command.
+  toggleFreeze(){
+    if(this.frozen)this.start();
+    else if(this.deadline!==null){
+      this.pause();
+      this.frozen=this.left>0;
+    }
   }
   reset(seconds=this.initial){
     if(!Number.isInteger(seconds)||seconds<0||seconds>5999)throw new RangeError('MM:SS');
     this.cancelAlarm();
+    this.frozen=false;
     this.left=seconds*1000;
     this.deadline=null;
   }

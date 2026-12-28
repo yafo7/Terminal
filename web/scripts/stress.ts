@@ -2,18 +2,33 @@ import assert from 'node:assert/strict';
 import rooms from '#rooms';
 import {MemoryRoomStorage} from '../desk3d/room-storage.ts';
 import {SceneCommandBus,type SceneKey} from '../desk3d/scene-command-bus.ts';
-import {PUZZLE_CONFIG as p} from '../desk3d/puzzleConfig.ts';
-import {linkRoom,linkLab,lockDrawer} from '../desk3d/room-files.ts';
+import {PUZZLE_CONFIG as p,bookLocation} from '../desk3d/puzzleConfig.ts';
+import {archive,board,linkRoom,linkLab,lockDrawer} from '../desk3d/room-files.ts';
+import {playNow} from '../desk3d/play-clock.ts';
 
+const [shelf,book]=bookLocation(p.qrDecodeText).split('/');
+// Advance the same two timed events as the playable route, without typing
+// a confirmation that the game no longer asks for.
+function observePainting(bus:SceneCommandBus){
+  bus.update(playNow()+p.observePaintingMs+1);
+  assert.equal(bus.cwd,archive+'/sketchbook');
+}
+function waitForScanCall(bus:SceneCommandBus){
+  assert.ok(bus.revealingCode);
+  bus.update(playNow()+p.boardVoiceDelayMs+p.scanCallDelayMs+1);
+  assert.ok(bus.workshop.ringing);
+}
 const route=[
-  'cat card','q','run phone',p.labPhone,'echo 82460 > note','cd bookshelf','mount computer',
+  'cd fileroom/cb2-2','mount card.txt','cd /','umount card.txt','cat card','q',
+  'run phone',p.labPhone,'echo '+p.roomPhone+' > note','cd bookshelf','mount computer',
   'cd x02-y02','cd box','mv key ../cb2-2','cd /','run phone',p.roomPhone,'cd fileroom/cb2-2','run key',
-  'cd /fileroom/cb3-2/diary','cat 061231','q','cd /','run phone',p.labPhone,
-  'run radio',p.targetRadioChannel,'run mic',p.targetMicPhrase,'cd diary','run easel',p.dreamDiaryName,
-  'cd /easel','mv hometown /sketchbook','cd /sketchbook','cat hometown','q','cat easel','n','cat easel','y',
-  'q','mv hometown.png /fileroom/cb2-2','cd /','run phone',p.labPhone,
-  'cd /bookshelf/x02-y02/cb2-2','mv hometown.png /workbench/drafting-board','cd /workbench/drafting-board',
-  'run board','hometown.png','q','cd /bookshelf','mount computer','cd x07-y03','cat 4','q',
+  'cd diary','cat 061223','cat 061231','q','cd /','run phone',p.labPhone,
+  'run radio',p.targetRadioChannel,'run mic',p.targetMicPhrase,
+  'cd diary','cat '+p.dreamDiaryName,'q','run easel',p.dreamDiaryName,'cat easel',observePainting,
+  'q','mv '+p.dreamPaintingFile+' /fileroom/cb2-2','cd /','run phone',p.labPhone,
+  'cd /bookshelf/x02-y02/cb2-2','mount '+p.dreamPaintingFile,'cd workbench','umount '+p.dreamPaintingFile,
+  'run board',waitForScanCall,'run phone','q',
+  'cd /bookshelf','mount computer','cd '+shelf,'cat '+book,'q',
   'cd /','run phone',p.roomPhone,p.finalDeleteCommand+' '+p.finalDeleteAddress
 ];
 const interruption=['q','quit','ls','cat','run','cd .','cd ../../..','cd missing','mv / /','cd /','run phone','run mic',
@@ -27,15 +42,20 @@ const rounds=Number(process.argv[2]||1000);
 assert.ok(Number.isSafeInteger(rounds)&&rounds>=route.length);
 let state=13579,inputs=0,resets=0,endings=0;
 for(let round=0;round<rounds;round++){
-  let scene:SceneKey='Room',ended=false;
+  let scene:SceneKey='Room',ended=false,description='';
   const storage=new MemoryRoomStorage(rooms);
   const bus=new SceneCommandBus({storage,ids:{room:0,cabinet:1,lab:2,workbench:3,bookshelf:4,studio:5},
     getScene:()=>scene,select:id=>{scene=id<2?'Room':id<5?'Lab':'Studio'},
-    present:()=>{},onDelete:value=>{assert.equal(value,p.finalDeleteAddress);ended=true;endings++}
+    present:frame=>{description=frame.description},
+    onDelete:value=>{assert.equal(value,p.finalDeleteAddress);ended=true;endings++}
   });
-  const send=(command:string)=>{
-    bus.handle(command);inputs++;
-    if(bus.painting)bus.update(performance.now()+p.paintMs+1);
+  const send=(command:typeof route[number])=>{
+    if(typeof command==='function')command(bus);
+    else{
+      bus.handle(command);inputs++;
+      if(bus.painting)bus.update(playNow()+p.paintMs+1);
+      if(command==='cat '+book)assert.ok(description.includes(p.finalDeleteAddress),'Address not on screen');
+    }
     assert.equal(storage.snapshot.files[linkRoom],storage.snapshot.files[linkLab]);
     assert.ok(Object.hasOwn(storage.snapshot.files,bus.cwd),bus.cwd);
   };
@@ -43,18 +63,18 @@ for(let round=0;round<rounds;round++){
   const stop=complete?route.length:Math.floor(round*4/5)%route.length;
   for(const line of route.slice(0,stop))send(line);
   if(complete){
-    assert.equal(ended,true);
+    assert.equal(ended,true,'Route did not reach the ending. Last directory: '+bus.cwd);
     assert.equal(scene,'Room');
-    assert.ok(p.dreamPaintingFile in storage.snapshot.files['Lab:/workbench/drafting-board']);
+    assert.ok(p.dreamPaintingFile in storage.snapshot.files[board]);
     assert.ok(!('key.obj' in storage.snapshot.files[linkLab]));
     assert.ok('key.obj' in storage.snapshot.files[lockDrawer]);
     assert.ok('lock.obj' in storage.snapshot.files[lockDrawer]);
-    assert.deepEqual(Object.keys(storage.snapshot.files['Room:/fileroom/cb4-1/sketchbook']),p.portfolio);
+    assert.deepEqual(Object.keys(storage.snapshot.files[archive+'/sketchbook']),p.portfolio);
   }else{
     for(let i=0;i<32;i++){
       state=Math.imul(1664525,state)+1013904223>>>0;
       send(interruption[state%interruption.length]);
-      if(i%4===0)bus.update(performance.now()+60000);
+      if(i%4===0)bus.update(playNow()+60000);
     }
     assert.equal(ended,false);
   }

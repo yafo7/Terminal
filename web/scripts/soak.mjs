@@ -14,9 +14,9 @@ const browser=process.env.CHROME_PATH||[
 ].find(existsSync);
 if(!browser)throw Error('Set CHROME_PATH to a Chromium browser.');
 const mode=process.argv[2]||'story';
-if(!['story','timeout','expiry','cycles','motion','linear','lifecycle','proof','controls','album','terminal','signal','lock','radio','controller','print','dvd','gallery','pages','shelf','journals','profile','archive'].includes(mode))throw Error('Unknown scenario');
+if(!['story','tour','replay','workshop','timeout','expiry','cycles','motion','linear','lifecycle','proof','controls','album','terminal','signal','lock','radio','controller','print','dvd','gallery','pages','shelf','journals','profile','archive','cats'].includes(mode))throw Error('Unknown scenario');
 const testModules=new Map([['/__soak.js','scripts/soak-client.js'],
-  ...['terminal','signal','lock','radio','controller','expiry','menu','shelf'].map(name=>['/__'+name+'.js','scripts/soak-'+name+'.js'])]);
+  ...['terminal','signal','replay','lock','radio','controller','expiry','menu','shelf','cats'].map(name=>['/__'+name+'.js','scripts/soak-'+name+'.js'])]);
 const width=Number(process.argv[3]||1280);
 const count=Number(process.argv[4]||3);
 if(!Number.isInteger(width)||width<640||width>4096||!Number.isInteger(count)||count<1||count>100)throw Error('Invalid size/count');
@@ -75,7 +75,7 @@ const server=await createServer({
           delete msg.data;
           msg.thumb=thumb;
         }
-        if(['signal','lock','radio','controller','expiry','timeout','pages','shelf','journals','archive'].includes(mode)&&msg.event==='frames'){
+        if(['story','workshop','signal','lock','radio','controller','expiry','timeout','pages','shelf','journals','archive'].includes(mode)&&msg.event==='frames'){
           const sheet=file.replace('.jsonl',(Number.isInteger(msg.round)?'-'+msg.round:'')+'.jpg');
           writeFileSync(sheet,Buffer.from(msg.data,'base64'));
           delete msg.data;
@@ -89,7 +89,7 @@ const server=await createServer({
     },
     transform(code,id){
       if(id.endsWith('/desk3d/main.ts'))return code+
-        '\nexport const inspectTest=()=>({stage,walk,sceneBus,busy,current,requested,waitingForProps,terminal,sceneProps,opening,renderer,countdown,ending,ended,storage,view,target,playClock,mix,transport,movie,connectedCall,signal,select});';
+        '\nexport const inspectTest=()=>({stage,walk,sceneBus,busy,current,requested,waitingForProps,terminal,sceneProps,opening,renderer,countdown,ending,ended,storage,view,target,playClock,mix,transport,movie,hand,sound,connectedCall,signal,select});';
     },
     resolveId(id){if(testModules.has(id))return id},
     load(id){if(testModules.has(id))return readFileSync(testModules.get(id),'utf8')}
@@ -97,7 +97,7 @@ const server=await createServer({
 });
 await server.listen();
 const dir=mkdtempSync(join(tmpdir(),'terminal-ok-qa-'));
-const preview={profile:'01',archive:'02',journals:'02',shelf:'05',pages:'02',gallery:'01',dvd:'04',cycles:'03',radio:'03',controller:'04',lock:'02',album:'01',signal:'01'}[mode];
+const preview={workshop:'01',profile:'01',archive:'02',journals:'02',shelf:'05',pages:'02',gallery:'01',dvd:'04',cycles:'03',radio:'03',controller:'04',lock:'02',album:'01',signal:'01'}[mode];
 const view=preview?'&preview=1#'+preview:mode==='print'?'#verify':'';
 const url=server.resolvedUrls.local[0]+key+'?mode='+mode+'&width='+width+'&count='+count+view;
 const child=spawn(browser,['--headless=new','--user-data-dir='+dir,'--no-default-browser-check','--no-first-run',
@@ -105,7 +105,7 @@ const child=spawn(browser,['--headless=new','--user-data-dir='+dir,'--no-default
   '--force-device-scale-factor=1','--window-size='+(width+30)+','+Math.round(width*.62),url],{windowsHide:true,stdio:'ignore'});
 child.on('exit',code=>finish('Early exit '+code));
 child.on('error',e=>finish(e.message));
-const timer=setTimeout(()=>finish('Watchdog expired'),(mode==='proof'?30:mode==='cycles'?150+count*80:650)*1000);
+const timer=setTimeout(()=>finish('Watchdog expired'),(mode==='proof'?30:mode==='cycles'?150+count*80:mode==='replay'?1000:650)*1000);
 process.once('SIGINT',()=>finish('Interrupted'));
 const failure=await done;
 clearTimeout(timer);

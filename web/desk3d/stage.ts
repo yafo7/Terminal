@@ -5,7 +5,8 @@ import { warmWall } from './walk';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { TracingLight } from './tracing-light';
-import { tracingPrint,reverseInk } from './tracing-print';
+import { tracingPrint } from './tracing-print';
+import { barTexture,gamePrint,gameHeader,gameStrip } from './print-emulsion';
 import {paperAge} from './paper-age';
 import { PUZZLE_CONFIG as puzzle } from './puzzleConfig';
 import { BookshelfView } from './bookshelf-view';
@@ -163,7 +164,7 @@ const projectFunctions=`
 function projections(views:Cache[],bench?:Cache[],occupied?:Cache){
   const desk=occupied&&{
     deskLit:{value:occupied.map},deskZ:{value:occupied.depth},deskVisible:{value:true},
-    deskLift:{value:0},deskBounds:{value:new T.Vector4(2,2,3,3)}
+    cardHole:{value:new T.Vector4(2,2,3,3)},heldHole:{value:new T.Vector4(2,2,3,3)},deskLift:{value:0},deskBounds:{value:new T.Vector4(2,2,3,3)}
   };
   // The two Lab photographs share geometry, lens and all dynamic props.
   // Interpolate their lighting in a single rasterization during the step.
@@ -234,7 +235,7 @@ function project(mat:T.MeshStandardMaterial, projection:ReturnType<typeof projec
         uniform sampler2D deskLit,deskZ;
         uniform bool deskVisible;
         uniform float deskLift;
-        uniform vec4 deskBounds;
+        uniform vec4 deskBounds,cardHole,heldHole;
       `:''}
       vec3 projectedColour(vec3 live,vec4 primaryCoord,vec4 leftCoord,vec4 rightCoord,
         sampler2D mainMap,sampler2D negMap,sampler2D posMap,
@@ -280,6 +281,10 @@ function project(mat:T.MeshStandardMaterial, projection:ReturnType<typeof projec
           vec4 lit=sampleView(primaryCoord,deskLit,deskZ);
           vec2 gap=min(uvp-deskBounds.xy,deskBounds.zw-uvp);
           float reveal=deskLift*smoothstep(-.014,0.,min(gap.x,gap.y));
+          vec2 paper=min(uvp-cardHole.xy,cardHole.zw-uvp);
+          vec2 held=min(uvp-heldHole.xy,heldHole.zw-uvp);
+          reveal=max(reveal,smoothstep(-.009,0.,min(held.x,held.y)));
+          reveal=max(reveal,smoothstep(-.005,0.,min(paper.x,paper.y)));
           center.rgb=mix(center.rgb,lit.rgb,mix(1.,lit.a,moved)*(1.-reveal));
         }
       `:''}
@@ -358,7 +363,7 @@ function roomSurface(front:Cache,corner:Cache,right:Cache,lit?:T.Texture){
     side:T.DoubleSide,
     uniforms:{a:{value:front.vp},b:{value:corner.vp},c:{value:right.vp},
       front:{value:front.map},corner:{value:corner.map},right:{value:right.map},
-      liftMask:{value:0},night:{value:false},lit:{value:lit??front.map},cleared:{value:new T.Vector4(2,2,3,3)}},
+      cardHole:{value:new T.Vector4(2,2,3,3)},heldHole:{value:new T.Vector4(2,2,3,3)},liftMask:{value:0},night:{value:false},lit:{value:lit??front.map},cleared:{value:new T.Vector4(2,2,3,3)}},
     vertexShader:`
       uniform mat4 a,b,c;
       varying vec4 f,m,r;
@@ -372,7 +377,7 @@ function roomSurface(front:Cache,corner:Cache,right:Cache,lit?:T.Texture){
       uniform sampler2D front,corner,right,lit;
       uniform bool night;
       uniform float liftMask;
-      uniform vec4 cleared;
+      uniform vec4 cleared,cardHole,heldHole;
       varying vec4 f,m,r;
       vec2 projected(vec4 p){return p.xy/max(.00001,p.w)*.5+.5;}
       void main(){
@@ -380,6 +385,10 @@ function roomSurface(front:Cache,corner:Cache,right:Cache,lit?:T.Texture){
         vec3 color=texture2D(corner,projected(m)).rgb;
         vec2 gap=min(l-cleared.xy,cleared.zw-l);
         float reveal=liftMask*smoothstep(-.014,0.,min(gap.x,gap.y));
+        vec2 paper=min(l-cardHole.xy,cardHole.zw-l);
+        vec2 held=min(l-heldHole.xy,heldHole.zw-l);
+        reveal=max(reveal,smoothstep(-.009,0.,min(held.x,held.y)));
+        reveal=max(reveal,smoothstep(-.005,0.,min(paper.x,paper.y)));
         vec3 desk=mix(texture2D(lit,l).rgb,texture2D(front,l).rgb,reveal);
         // Keep the outer picture frame out of the neighbouring cabinet view.
         if(night)color*=vec3(.006,.013,.029);
@@ -419,8 +428,7 @@ function drapery(mesh:T.Mesh,layer:T.Texture,view:T.Matrix4,enabled:{value:numbe
   mesh.material=mat;
 }
 
-// The comparison page can supply a test emulsion. Production calls keep the
-// original ink program and never import the proof textures or barcode tools.
+// The comparison page supplies its own test plates. The game only needs bars.
 type PrintProof={header:string;fragment:string;uniforms:Record<string,T.IUniform>};
 // Return control to the active scene between synchronous setup passes.
 const nextTask=()=>new Promise<void>(resolve=>setTimeout(resolve,0));
@@ -488,7 +496,7 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
     atelier?loadPlate(dir+'desk-clear.webp'):undefined,
     table?getRig(benchDir):undefined,
     table?Promise.all(['main','left','right'].map(name=>loadPlate(benchDir+name+'.webp'))):undefined,
-    table?Promise.all([texture.loadAsync(assetRoot+puzzle.dreamQrLitTexture.slice(1)),loadPuzzleArt()]):undefined,
+    table?Promise.all([proof?texture.loadAsync(assetRoot+puzzle.dreamQrLitTexture.slice(1)):barTexture(),loadPuzzleArt()]):undefined,
     ...(setNumber(id)===15?[]:room?['desk-clear','desk-left','desk-right']:[id===studioId?'canvas-light':atelier?'room':'main','left','right']).map(name=>loadPlate(dir+name+'.webp')),
     ...(atelier?['velvet','voile','water'].map(name=>loadPlate(dir+name+'.webp')):[]),
     ...(room?['main','left','right'].map(name=>loadPlate(root(cabinetId)+name+'.webp')):[])
@@ -1064,21 +1072,25 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
       replacement.onBeforeCompile=shader=>{
         shader.uniforms.agedPrint=syncPrint!.aged;
         shader.uniforms.reverseLight=syncPrint!.exposure;
-        shader.uniforms.reverseMask={value:reverse![0]};
-        shader.uniforms.printWidth=syncPrint!.width;
-        shader.uniforms.printDensity=syncPrint!.density;
-        shader.uniforms.printSmallDensity=syncPrint!.smallDensity;
-        shader.uniforms.printRegistration=syncPrint!.registration;
         if(proof){
+          shader.uniforms.reverseMask={value:reverse![0]};
+          shader.uniforms.printWidth=syncPrint!.width;
+          shader.uniforms.printDensity=syncPrint!.density;
+          shader.uniforms.printSmallDensity=syncPrint!.smallDensity;
+          shader.uniforms.printRegistration=syncPrint!.registration;
           Object.assign(shader.uniforms,proof.uniforms);
-          shader.fragmentShader=proof.header+shader.fragmentShader;
+          shader.fragmentShader='uniform float printWidth, printDensity, printSmallDensity; uniform vec3 printRegistration; uniform sampler2D reverseMask;\n'+proof.header+shader.fragmentShader;
+        }else{
+          shader.uniforms.bars={value:reverse![0]};
+          shader.uniforms.proofStrip={value:gameStrip};
+          shader.fragmentShader=gameHeader+shader.fragmentShader;
         }
-        shader.fragmentShader='uniform float agedPrint, reverseLight, printWidth, printDensity, printSmallDensity; uniform vec3 printRegistration; uniform sampler2D reverseMask;\n'+paperAge+shader.fragmentShader;
+        shader.fragmentShader='uniform float agedPrint, reverseLight;\n'+paperAge+shader.fragmentShader;
         // A replacement inherits the opal panel falloff, but keeps its own inks.
         shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
           #include <map_fragment>
           vec2 span=abs(vMapUv-.5);
-          ${proof?.fragment??reverseInk}
+          ${proof?.fragment??gamePrint}
           float contact=1.-.34*smoothstep(.469,.5,max(span.x,span.y));
           float panel=1.-.69*smoothstep(.13,.72,distance(vMapUv,vec2(.49,.47)));
           vec3 transmitted=diffuseColor.rgb*(2.44*panel*contact);
@@ -1107,6 +1119,51 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
       restPositions.set(obj,obj.position.clone());
       reveals.set(obj,new T.Vector4(.5*min.x+.495,.5*min.y+.472,.5*max.x+.505,.5*max.y+.51));
     }
+  }
+  // The missing card and a lifted receiver can expose two footprints at
+  // once. Both property paths sample the clean day/night desk plates.
+  const deskCard=interactive.get('card')?.[0];
+  const drawer=interactive.get('drawer:cb2-2')?.[0];
+  const filedCard=drawer&&deskCard?.clone();
+  const inks:T.MeshBasicMaterial[]=[];
+  if(filedCard&&drawer){
+    filedCard.name='Card in linked drawer';
+    filedCard.position.set(.038,-.122,-.16);
+    filedCard.rotation.set(.38,-.18,.015);
+    filedCard.scale.setScalar(1.15);
+    filedCard.traverse(mesh=>{
+      if(!(mesh instanceof T.Mesh))return;
+      const src=mesh.material as T.MeshStandardMaterial;
+      const mat=new T.MeshBasicMaterial({map:src.map,color:src.color,side:T.DoubleSide,toneMapped:false});
+      if(src===card)inks.push(mat);
+      mat.color.multiplyScalar(.65);
+      mesh.material=mat;
+    });
+    interactive.set('filed-card',[filedCard]);
+    drawer.add(filedCard);
+  }
+  // Carried props persist after a turn. Do not let the day/night plate put
+  // them back, or let picking up the phone reveal a second copy.
+  function carriedDeskProp(name?:string){
+    if(!fixed)return;
+    const mask=fixed.uniforms.heldHole.value;
+    mask.set(2,2,3,3);
+    const key=name?.split('.')[0];
+    for(const type of ['cup','photo1','photo2']){
+      const object=interactive.get(type)?.[0];
+      if(!object)continue;
+      object.visible=type!==key;
+      const rect=reveals.get(object);
+      if(type===key&&rect)mask.copy(rect);
+    }
+  }
+  function locateCard(atDesk:boolean,inDrawer:boolean){
+    if(!fixed||!deskCard||!filedCard)return;
+    const mask=fixed.uniforms.cardHole.value;
+    if(atDesk)mask.set(2,2,3,3);
+    else mask.copy(reveals.get(deskCard)!);
+    deskCard.visible=atDesk;
+    filedCard.visible=inDrawer;
   }
   // Freeze the original projection in each mesh's local space. Fade out
   // that lighting over the first few centimetres of travel in either direction.
@@ -1280,6 +1337,8 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
       desk.deskLit.value=fixed.uniforms.lit.value;
       desk.deskLift.value=fixed.uniforms.liftMask.value;
       desk.deskBounds.value=fixed.uniforms.cleared.value;
+      desk.cardHole.value=fixed.uniforms.cardHole.value;
+      desk.heldHole.value=fixed.uniforms.heldHole.value;
       if(seated!==lastSeated){
         lastSeated=seated;
         for(const [mesh,mat] of batches)
@@ -1446,6 +1505,7 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
     if(card.map instanceof T.CanvasTexture){textures.delete(card.map);card.map.dispose()}
     textures.add(tex);
     card.map=tex;
+    for(const ink of inks)ink.map=tex;
   }
   function invalidateNote(){if(pencil)pencil.needsUpdate=true}
   // Only the rack footprint needs the clean depth pass during a swap.
@@ -1454,7 +1514,7 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
   }
   const setReceiverMotion=(amount:number)=>setReceiver?.(amount);
   return {get id(){return id},set id(value:number){id=value},scene,camera,frame,useBench,shelf,notebook,volumes,studio,album,journal,padlock,portableRadio,enabled,wire,flare,dispose,refreshScreen,screenPoint,caretPoint,invalidateScreen,painting,reprint,radio,scope,turnDial:dial?.turn,setBand:pilot?.set,pressMic:mic?.set,
-    invalidateNote,replaceSheet,syncPrint,backlight,rack,exposeRack,setReceiver,setReceiverMotion,setInteractiveLive,interactive,deskLamp};
+    carriedDeskProp,locateCard,invalidateNote,replaceSheet,syncPrint,backlight,rack,exposeRack,setReceiver,setReceiverMotion,setInteractiveLive,interactive,deskLamp};
 }
 export type Stage=Awaited<ReturnType<typeof loadStage>>;
 

@@ -12,11 +12,11 @@ const indexFor=(path:string)=>{
   index.set(path,files.names(path));
   return index;
 };
-test('two shortcuts per direction while Ctrl+A, U/D and history arrows stay native',()=>{
+test('only page keys and Ctrl+U/D turn pages, leaving arrows for navigation and editing',()=>{
   for(const ctrl of [true,false]){
     assert.equal(pageStep('PageUp',ctrl),-1);
     assert.equal(pageStep('PageDown',ctrl),1);
-    for(const key of ['a','A','ArrowDown','ArrowUp','Tab'])assert.equal(pageStep(key,ctrl),0);
+    for(const key of ['a','A','ArrowDown','ArrowUp','ArrowLeft','ArrowRight','Tab'])assert.equal(pageStep(key,ctrl),0);
   }
   for(const key of ['u','U','d','D']){
     assert.equal(pageStep(key,false),0);
@@ -182,14 +182,15 @@ test('scoped completion respects locks and cd restores the parent listing page',
     present:frame=>{body=frame.description;index.set(frame.cwd,frame.entries)}
   });
   bus.handle('cd fileroom');index.turn(1);
+  const original=body;
   bus.handle('help');
-  assert.equal(body.split('\n').at(-1),pagingHelp);
+  assert.equal(body,original);
   assert.equal(index.label,'2/2');
   bus.handle('ls');
   assert.equal(index.label,'2/2');
   const complete=(s:string)=>index.complete(s,s.length,path=>bus.completionEntries(path))?.value;
   assert.equal(complete('cat cb1-2/no'),'cat cb1-2/note020501.txt');
-  assert.equal(complete('cat ../ca'),'cat ../card.txt');
+  assert.equal(complete('cat cb2-2/ca'),'cat cb2-2/card.txt');
   assert.equal(complete('cat Lab:/no'),undefined);
   assert.equal(complete('cd cb3-2/di'),undefined);
   assert.equal(complete('cat card'),undefined);

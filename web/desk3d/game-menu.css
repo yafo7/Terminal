@@ -1,5 +1,7 @@
-/* The title lives inside the original desk CRT. Keep the screen, bezel and
-   lettering on one scale, even on ultrawide or very narrow windows. */
+@font-face {
+  font-family: "Cat Room Mono";
+  src: url("../src/assets/fonts/AdwaitaMono-Regular.ttf") format("truetype");
+}
 #game-menu {
   --amber: #ffda8e;
   --gold: #dda269;
@@ -10,14 +12,12 @@
   font: 500 18px/1.4 "Microsoft YaHei UI","PingFang SC",system-ui,sans-serif;
 }
 #game-menu[open] { display: grid; place-items: center }
-#game-menu::backdrop { background: #060507cd; backdrop-filter: blur(7px) }
-#game-menu[data-page="title"]::backdrop { background: #030303; backdrop-filter: none }
+#game-menu::backdrop { background: #000 }
 #game-menu :is(h1,fieldset) { margin: 0; padding: 0; border: 0 }
 #game-menu button { font: inherit; color: inherit; outline: none }
 #game-menu button:disabled { opacity: .54; cursor: default }
-#game-menu .menu-room { display: grid; place-items: center; position: relative }
 #game-menu[data-page="title"] .menu-room {
-  width: min(224.65dvh, 254vw);
+  position: relative; width: min(224.65dvh, 254vw);
   aspect-ratio: 2880/1282;
   container-type: inline-size;
   background-position: center; background-size: cover;
@@ -29,14 +29,10 @@
   background: radial-gradient(ellipse 68% 96% at 23% 55%, #170a000a 19%, #09081144 69%, #06050b86),
     linear-gradient(180deg,#050508b3,transparent 23%,transparent 73%,#020203b5);
 }
-#game-menu .menu-glass {
-  --tube: min(82vw, 63dvh, 520px);
-  width: var(--tube); height: calc(var(--tube)*.78);
-  position: relative; display: flex; flex-direction: column; align-items: center;
-  justify-content: center; gap: 12%; overflow: hidden;
-  container-type: inline-size;
-}
 #game-menu[data-page="title"] .menu-glass {
+  display: flex; flex-direction: column; align-items: center;
+  justify-content: center; overflow: hidden;
+  container-type: inline-size;
   position: absolute; left: 3.63%; top: 28.15%; width: 30.7%; height: 55.7%;
   border-radius: 7% 10% 8% 8% / 11% 10% 12% 13%;
   transform: perspective(143cqw) rotateY(11deg) rotate(-.18deg);
@@ -52,34 +48,78 @@
   animation: glass-roll 8s linear infinite;
 }
 @keyframes glass-roll { from { background-position: 0 0, 0 100%, 0 0 } to { background-position: 0 0, 0 0, 0 0 } }
-#game-menu .wordmark {
+#game-menu[data-page="title"] .wordmark {
   width: 74%; aspect-ratio: 94/34;
   background: url('./mark.svg') center / contain no-repeat;
   filter: drop-shadow(.19cqw 0 .17cqw #de623884) drop-shadow(0 0 1.38cqw #ffb5485c);
 }
-#game-menu .menu-options {
+#game-menu[data-page="title"] .menu-options {
   display: grid; place-items: stretch;
   gap: 1.05cqw; width: 66%; font-size: 5.15cqw; font-weight: 600;
   text-shadow: 0 0 1cqw #ffb0538f;
 }
-#game-menu .menu-options button {
+#game-menu[data-page="title"] .menu-options button {
   position: relative; line-height: 1.88; letter-spacing: .17em; padding-left: .17em;
   border-radius: .45cqw; text-shadow: inherit;
 }
-#game-menu .menu-options button:focus, #game-menu #settings-back:focus {
+#game-menu[data-page="title"] .menu-options button:focus {
   color: var(--black); background: var(--amber); text-shadow: none;
   box-shadow: 0 0 1.1cqw #ffb96750;
 }
-#game-menu .menu-options button:focus::before {
+#game-menu[data-page="title"] .menu-options button:focus::before {
   content: ""; position: absolute; top: 50%; transform: translateY(-50%); left: 8%;
   width: .42em; height: .65em; background: currentColor;
   clip-path: polygon(0 0,100% 50%,0 100%);
 }
-#game-menu[data-loading] { cursor: progress }
-#game-menu[data-loading] .menu-options { opacity: .45; pointer-events: none }
-#game-menu[data-loading]:not(.still) #start-game { animation: title-wait .8s ease-in-out infinite alternate }
-@keyframes title-wait { to { opacity: .42 } }
 #game-menu.still[data-page="title"] .menu-glass::after { animation: none }
+#game-menu[data-intro] { background: #000; cursor: none }
+#game-menu[data-intro]::backdrop { background: transparent }
+#game-menu[data-intro] .menu-room { pointer-events: none }
+#game-menu[data-intro] .intro-credit {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  pointer-events: none; opacity: 0; white-space: nowrap; color: #fff;
+  font: 400 clamp(16px,min(3.4dvh,6vw),62px)/1 "Cat Room Mono",Consolas,monospace;
+  letter-spacing: .055em; padding-left: .055em;
+}
+
+#game-menu .menu-room[data-scene] {
+  position: absolute; inset: 0; display: grid; place-items: center; touch-action: none;
+  background: #000; overflow: hidden;
+}
+#game-menu .menu-stage { position: absolute; inset: 0; width: 100%; height: 100%; cursor: inherit }
+#game-menu .menu-room[data-scene]:not([data-scene="live"]) .menu-stage { display: none }
+/* Preserve real buttons and keyboard focus, with the visible text rendered
+   once on the three CRTs. The centre of each control follows its computer. */
+#game-menu .menu-room[data-scene]:not([data-scene="fallback"]) .menu-glass {
+  position: absolute; inset: 0; z-index: 1; opacity: 0; pointer-events: none;
+}
+#game-menu .menu-room[data-scene]:not([data-scene="fallback"]) .menu-options button {
+  position: absolute; top: 0; left: 0; width: 44px; height: 44px;
+  margin: 0; padding: 0; font-size: 1px; cursor: inherit;
+}
+#game-menu .menu-room[data-scene="live"] .menu-options button { pointer-events: auto }
+#game-menu .menu-room[data-scene="pending"],
+#game-menu[data-loading] .menu-room[data-scene], #game-menu[data-loading] .menu-stage { cursor: progress !important }
+
+/* No WebGL or a lost context. These also work without the 3D assets. */
+#game-menu [data-scene="fallback"] .menu-glass {
+  width: min(82vw,63dvh,520px); display: grid; justify-items: center; gap: 4dvh;
+  container-type: inline-size;
+}
+#game-menu [data-scene="fallback"] .wordmark {
+  width: 74%; aspect-ratio: 94/34;
+  background: url('./mark.svg') center / contain no-repeat;
+}
+#game-menu [data-scene="fallback"] .menu-options {
+  display: grid; width: 72%; gap: 1.05cqw; font-size: clamp(16px,5.15cqw,26px);
+}
+#game-menu [data-scene="fallback"] .menu-options button {
+  line-height: 1.88; letter-spacing: .17em; transform: none !important;
+}
+#game-menu [data-scene="fallback"] .menu-options button:focus, #game-menu #settings-back:focus {
+  color: var(--black); background: var(--amber); text-shadow: none;
+  box-shadow: 0 0 1.1cqw #ffb96750;
+}
 #game-menu:is([data-page="pause"],[data-page="settings"]) h1 {
   font-size: min(6.1cqw,34px); font-weight: 600; letter-spacing: .25em; padding-left: .25em;
   display: flex; align-items: center; justify-content: center; gap: 1em; width: 100%;
@@ -124,6 +164,3 @@
   appearance: none; width: 9px; height: 16px; background: #ffe2ac; margin-top: -6px;
 }
 #game-menu #settings-back { place-self: center; justify-content: center; width: 48%; letter-spacing: .2em }
-@media (prefers-reduced-motion: reduce) {
-  #game-menu[data-page="title"] .menu-glass::after { animation: none }
-}

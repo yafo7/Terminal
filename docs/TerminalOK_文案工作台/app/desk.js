@@ -41,8 +41,8 @@ const fmt = n=>Number(n).toLocaleString('zh-CN');
 const size = bytes=>bytes>1048576?(bytes/1048576).toFixed(1)+' MB':Math.max(1,Math.round(bytes/1024))+' KB';
 const len = text=>Array.from(text.replace(/\s/g,'')).length;
 const tiers={P0:'主线解谜',P1:'引导与世界观',P2:'彩蛋与氛围',P3:'其他文案'};
-const kinds={all:'全部文案',intro:'开场教学',room:'Room 交互',lab:'Lab 交互',studio:'画室交互',captions:'中文字幕',global:'通用与待定',media:'音视频',fx:'音效索引',dir:'场景目录'};
-const scripts=['intro','room','lab','studio','captions'];
+const kinds={all:'全部文案',workshop:'1228 引导',intro:'开场教学',room:'Room 交互',lab:'Lab 交互',studio:'画室交互',captions:'中文字幕',global:'通用与待定',media:'音视频',fx:'音效索引',dir:'场景目录'};
+const scripts=['workshop','intro','room','lab','studio','captions'];
 const viewNames={scene:['image','场景'],list:['list','清单'],flow:['write','连写']};
 let db, map, copies, drafts, delivery, sceneIds, visible=[],current='', route='all', view='scene', pic='01', pin=-1;
 let query='',tier='',category='',state='',focus=false, libraryId='', libraryQuery='', timer, showOriginal=false, toastTimer;
@@ -151,7 +151,7 @@ function eligible(k,mode){
 function groupList(group){
   if(group==='intro')return db.tutorial.map(k=>map.get(k));
   if(group==='room')return db.room.map(k=>map.get(k));
-  if(['lab','studio','captions'].includes(group))return db[group].map(k=>map.get(k));
+  if(['workshop','lab','studio','captions'].includes(group))return db[group].map(k=>map.get(k));
   if(group==='global')return copies.filter(r=>!r.scenes.length);
   if(group==='dir')return db.directories.map(k=>map.get(k));
   if(group==='media'||group==='fx')return db.items.filter(r=>r.kind===group);
@@ -185,7 +185,7 @@ function navLine(id,icon,cap){
   return '<button data-group="'+id+'" class="navline '+(route===id&&!query?'chosen':'')+'" aria-label="'+esc(title)+'">'+(icon?ico(icon):'<img alt="" src="/asset/scene/'+id+'/thumb"><small>'+id+'</small>')+'<span>'+title+'</span><em>'+groupList(id).length+'</em></button>';
 }
 function nav(){
-  $('#routes').innerHTML='<section>'+navLine('all','grid')+navLine('intro','play')+navLine('room','command')+navLine('lab','command')+navLine('studio','command')+navLine('captions','play')+navLine('global','command')+'</section><section><h3>按场景</h3>'+
+  $('#routes').innerHTML='<section>'+navLine('all','grid')+navLine('workshop','play')+navLine('intro','play')+navLine('room','command')+navLine('lab','command')+navLine('studio','command')+navLine('captions','play')+navLine('global','command')+'</section><section><h3>按场景</h3>'+
     sceneIds.map(s=>navLine(s,null,db.scenes[s])).join('')+'</section><section><h3>文件与素材</h3>'+
     navLine('dir','folder')+navLine('media','music')+navLine('fx','wave')+
     '<button data-do="library" class="navline">'+ico('book')+'<span>选稿库</span><em>'+db.sources.length+'</em></button></section>';

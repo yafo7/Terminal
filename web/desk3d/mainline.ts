@@ -36,5 +36,6 @@ export type Transmission={text:string;matched:boolean};
 export function isBroadcast(input:string,expected:string=config.targetMicPhrase){
   const normalize=(s:string)=>s.trim().toLowerCase().replace(/\s+/g,' ');
   const actual=normalize(input);
-  return actual===normalize(expected)||(expected===config.targetMicPhrase&&actual===normalize(studio.echo));
+  return actual===normalize(expected)||(expected===config.targetMicPhrase&&
+    (actual===normalize(studio.echo)||/^dream (?:ur|your) dream$/.test(actual)));
 }

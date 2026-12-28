@@ -96,7 +96,7 @@ test('an earlier timer cannot clear a two-stage prompt or its answer',t=>{
   t.mock.method(performance,'now',()=>now);
   for(const [scene,device,answer] of [
     ['Room','phone','11098'],['Lab','radio','FM97.5'],['Lab','mic','draw ur dream'],
-    ['Lab','board','drafting1'],['Studio','easel','diary.txt'],['Studio','radio','FM97.5']
+    ['Studio','easel','diary.txt'],['Studio','radio','FM97.5']
   ] as const){
     const h=harness();
     h.setScene(scene);
@@ -108,13 +108,6 @@ test('an earlier timer cannot clear a two-stage prompt or its answer',t=>{
     h.bus.update(now+=60000);
     assert.equal(h.output.at(-1)?.command,answer);
     assert.doesNotMatch(h.output.at(-1)?.reply??'',/command not found/);
-    if(device==='board'){
-      // Even with only one drawing, wait for the player's selection.
-      h.bus.handle('run board');
-      h.bus.update(now+=3000);
-      assert.equal(h.output.at(-1)?.description,'请确认要放上去的文件');
-      assert.equal(h.bus.awaitingAnswer,true);
-    }
   }
 });
 
@@ -129,27 +122,19 @@ test('inspection accepts both exit spellings and blocks replacement until exit',
   }
 });
 
-test('the Lab note accepts decimal digits and hexadecimal addresses, remains write-only and never cleared by a blank command', () => {
+test('the Lab callback label cannot be overwritten by retired echo commands', () => {
   const ink: string[] = [];
   const h = harness({ initialNote: '0007', writeNote: value => ink.push(value) });
   h.bus.handle('cat note.txt');
   assert.equal(h.output.at(-1)?.description, 'cat: note.txt: Permission denied');
-  h.bus.handle('echo 82460 > note');
-  assert.equal(h.output.at(-1)?.reply, '[ok] note 已写入');
   h.bus.visit(4);
   h.bus.handle('cat note');
   assert.equal(h.output.at(-1)?.description, 'cat: note: Permission denied');
-  h.bus.handle('echo '+puzzle.finalDeleteAddress+' > note.txt');
-  assert.equal(h.output.at(-1)?.reply,'[ok] note 已写入');
-  h.bus.handle('echo 0XAbCd012345678 > note');
-  assert.equal(h.output.at(-1)?.reply,'[ok] note 已写入');
-  h.bus.handle('echo 0xABCDEF01234567 > note.txt');
-  assert.equal(h.output.at(-1)?.description,'note: 16/15');
-  for(const cmd of ['echo 0x > note','echo 0xG1 > note','echo 0xA B > note','echo FF > note','echo "00 12345678901234" > note','echo > note','echo "" > note','echo -32 > note']){
+  for(const cmd of ['echo 82460 > note','echo '+puzzle.finalDeleteAddress+' > note.txt','echo 0x > note','echo 0xG1 > note','echo 0xA B > note','echo FF > note','echo "00 12345678901234" > note','echo > note','echo "" > note','echo -32 > note']){
     h.bus.handle(cmd);
     assert.equal(h.output.at(-1)?.description,'bash: echo: command not found');
   }
-  assert.deepEqual(ink,['82460',puzzle.finalDeleteAddress,'0XAbCd012345678']);
+  assert.deepEqual(ink,[]);
   assert.deepEqual(h.actions, []);
   h.bus.handle('run radio');
   assert.equal(h.bus.reception, 'search');
@@ -296,7 +281,7 @@ test('mic accepts another phrase and preserves it for the painter after tuning',
   assert.deepEqual(h.bus.transmission,{text:'something_else.txt',matched:false});
 });
 
-test('board stays dark during selection and invalid input, then lights only a confirmed sheet',t=>{
+test('board lights the installed sheet without a selection and only a second run turns it off',t=>{
   let now=0;
   t.mock.method(performance,'now',()=>now);
   const {bus,output,actions}=harness();
@@ -304,25 +289,24 @@ test('board stays dark during selection and invalid input, then lights only a co
   assert.equal(bus.boardActive,false);
   bus.handle('run board');
   bus.update(now+=9000);
-  assert.ok(!bus.boardActive&&bus.awaitingAnswer);
+  assert.equal(bus.boardActive,true);
+  assert.equal(bus.awaitingAnswer,false);
+  assert.equal(actions.at(-1)?.args?.[0],'drafting1');
   bus.handle('missing-drawing');
-  assert.ok(!bus.boardActive&&bus.awaitingAnswer);
-  bus.handle('q');
-  assert.ok(!bus.boardActive&&!bus.awaitingAnswer);
-
-  bus.handle('run board');
-  bus.handle('drafting1');
+  assert.match(output.at(-1)?.description??'',/command not found/);
   bus.update(now+=10000);
   assert.ok(bus.boardActive&&!bus.awaitingAnswer);
   assert.equal(actions.at(-1)?.placingDrawing,true);
   assert.doesNotMatch(output.at(-1)?.description??'',/待机|二维码/);
   bus.handle('quit');
-  assert.equal(bus.boardActive,false);
+  assert.equal(bus.boardActive,true);
   bus.handle('run board');
-  assert.deepEqual(actions.at(-1)?.args,[]);
-  assert.ok(!actions.at(-1)?.placingDrawing);
+  assert.equal(bus.boardActive,false);
+  assert.deepEqual(actions.at(-1)?.args,['off']);
+  bus.handle('run board');
+  assert.deepEqual(actions.at(-1)?.args,['drafting1']);
+  assert.ok(actions.at(-1)?.placingDrawing);
   bus.update(now+=2000);
-  bus.handle('drafting1');
   bus.handle('ls');
   bus.update(now+=999);
   assert.ok(bus.boardActive&&!bus.awaitingAnswer);
@@ -330,39 +314,40 @@ test('board stays dark during selection and invalid input, then lights only a co
   assert.equal(bus.boardActive,true);
   assert.equal(output.at(-1)?.command,'ls');
   bus.handle('q');
-  assert.equal(bus.boardActive,false);
+  assert.equal(bus.boardActive,true);
 });
 
-test('leaving the board and resetting the loop clear active and pending light states',()=>{
+test('leaving the board preserves the lamp and a fresh loop starts with it off',()=>{
   const {bus}=harness();
   bus.handle('cd workbench/drafting-board');
   bus.handle('run board');
-  bus.handle('drafting1');
   assert.equal(bus.boardActive,true);
   bus.handle('cd ..');
+  assert.equal(bus.boardActive,true);
+  bus.handle('run board');
   assert.equal(bus.boardActive,false);
   bus.handle('run board');
-  assert.ok(!bus.boardActive&&bus.awaitingAnswer);
+  assert.ok(bus.boardActive&&!bus.awaitingAnswer);
   bus.resetFiles();
   assert.equal(bus.boardActive,false);
   bus.handle('run board');
-  assert.ok(!bus.boardActive&&bus.awaitingAnswer);
+  assert.ok(bus.boardActive&&!bus.awaitingAnswer);
   bus.resetFiles();
   assert.ok(!bus.boardActive&&!bus.awaitingAnswer);
 });
 
-test('board supports both mv placement and the run board follow-up prompt', () => {
+test('run board uses the latest manual placement instead of asking for a name', () => {
   const h = harness();
   h.bus.handle('run board');
-  assert.equal(h.output.at(-1)?.description,'请确认要放上去的文件');
-  h.bus.handle('drafting1');
+  assert.equal(h.output.at(-1)?.description,'将图纸放上去，并打开灯光');
   assert.equal(h.output.at(-1)?.reply, '[ok] 图纸已放置');
   assert.deepEqual(h.actions.at(-1)?.args, ['drafting1']);
 
   h.setScene('Studio');
-  for(const line of ['run easel','061231','mv hometown.png sketchbook','cat easel','yes','mv hometown.png cb2-2']){
+  for(const line of ['run easel','061231','mv hometown.png sketchbook','cat easel','mv hometown.png cb2-2']){
     h.bus.handle(line);
     if(h.bus.painting)h.bus.update(performance.now()+puzzle.paintMs+1);
+    if(line==='cat easel')h.bus.update(performance.now()+puzzle.observePaintingMs+1);
   }
   h.setScene('Lab');
   h.bus.handle('cd /bookshelf/x02-y02');
@@ -377,14 +362,16 @@ test('board supports both mv placement and the run board follow-up prompt', () =
   h.bus.handle('cat hometown.png');
   assert.equal(h.actions.at(-1)?.loosePrint,true);
   h.bus.handle('q');
-  assert.equal(h.bus.boardActive,false);
+  assert.equal(h.bus.boardActive,true);
+  assert.equal(h.bus.revealingCode,true);
   h.bus.handle('run board');
   assert.equal(h.bus.boardActive,false);
-  assert.equal(h.bus.viewingBoard,true);
-  assert.equal(h.output.at(-1)!.description,'请确认要放上去的文件');
-  assert.ok(h.bus.completionEntries('').includes('hometown.png'));
   assert.equal(h.bus.revealingCode,false);
-  h.bus.handle('hometown');
+  h.bus.handle('run board');
+  assert.equal(h.bus.boardActive,true);
+  assert.equal(h.bus.awaitingAnswer,false);
+  assert.equal(h.output.at(-1)!.description,'将图纸放上去，并打开灯光');
+  assert.ok(h.bus.completionEntries('').includes('hometown.png'));
   assert.equal(h.bus.revealingCode,true);
   assert.deepEqual(h.actions.at(-1)?.args, ['hometown.png']);
 });
@@ -453,9 +440,10 @@ test('cross-room moves are reflected by the destination directory listing', () =
   assert.match(h.output.at(-1)?.reply ?? '', /key\.obj/);
 
   h.setScene('Studio');
-  for(const line of ['run easel','061231.txt','mv hometown.png sketchbook','cat easel','y']){
+  for(const line of ['run easel','061231.txt','mv hometown.png sketchbook','cat easel']){
     h.bus.handle(line);
     if(h.bus.painting)h.bus.update(performance.now()+puzzle.paintMs+1);
+    if(line==='cat easel')h.bus.update(performance.now()+puzzle.observePaintingMs+1);
   }
   assert.equal(h.bus.cwd,'Room:/fileroom/cb4-1/sketchbook');
   assert.deepEqual(h.bus.entries(),[...puzzle.portfolio,'hometown.png']);
@@ -513,7 +501,7 @@ test('only the complete command checks the author-provided physical address', ()
   assert.equal(h.output.at(-1)?.reply, 'del: address mismatch');
   assert.equal(h.output.at(-1)?.description,'似乎什么也没有发生');
   h.bus.handle(puzzle.finalDeleteCommand+' PHYS-42');
-  assert.equal(h.output.at(-1)?.reply, '[ok] 404 Not Found');
+  assert.equal(h.output.at(-1)?.reply, '[ok]');
 });
 
 test('only sudo del all with one exact address can end the game, in Room, as one command',()=>{
@@ -545,7 +533,9 @@ test('only sudo del all with one exact address can end the game, in Room, as one
 test('unknown commands are rendered in the three-region terminal instead of falling through', () => {
   const h = harness();
   assert.equal(h.bus.handle('whoami'), true);
-  assert.equal(h.output.at(-1)?.reply, 'bash: whoami: command not found');
+  assert.equal(h.output.at(-1)?.reply,'研究员');
+  h.bus.handle('whom');
+  assert.equal(h.output.at(-1)?.reply, 'bash: whom: command not found');
 });
 
 test('the mic remains open until an answer, cancellation or a camera change',()=>{

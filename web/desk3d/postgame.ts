@@ -14,6 +14,7 @@ export function isPreview(url:URL,playerOnly=import.meta.env?.MODE==='player'){
 export function clearProgress(storage:Pick<Storage,'removeItem'>){
   storage.removeItem(puzzle.clearedKey);
   storage.removeItem(puzzle.openingCallKey);
+  storage.removeItem(puzzle.heardLinesKey);
 }
 
 // A normal new game keeps the opening call order. An explicit reset clears it.
@@ -27,7 +28,7 @@ export function startMode(url:URL,storage:Pick<Storage,'getItem'|'removeItem'>,p
     return 'game';
   }
   if(!playerOnly&&url.searchParams.get('preview')==='cats')return 'cats';
-  return storage.getItem(puzzle.clearedKey)==='true'?'cats':'game';
+  return storage.getItem(puzzle.clearedKey)==='true'?'cleared':'game';
 }
 export function recordFinish(storage:Pick<Storage,'setItem'>,address?:string){
   if(address===puzzle.finalDeleteAddress)storage.setItem(puzzle.clearedKey,'true');

@@ -2,7 +2,9 @@
 
 2026 年 12 月 28 日 · Windows x64 · 本机验收版 `v20261227-192414987`
 
-[下载 ZIP](../../dist/terminalOk1228.zip) · [启动已解压版](../../dist/terminalOk1228/terminalOk1228.exe) · [SHA-256](../../dist/terminalOk1228.zip.sha256) · [网页游戏](http://127.0.0.1:5208/) · [场景库](http://127.0.0.1:5208/library.html#scenes) · [文案工作台](http://127.0.0.1:5216/)
+> 2026-12-29 按作者要求恢复并保留[原版 ZIP](../../dist/terminalOk1228.zip)。SHA-256 与本页交付记录一致。新版本见 [terminal1229](terminal1229.md)。
+
+[场景库](http://127.0.0.1:5208/library.html#scenes) · [文案工作台](http://127.0.0.1:5216/)
 
 **首次运行**　把整个 ZIP 解压到可写目录，双击文件夹内的 `terminalOk1228.exe`。Windows 版可离线运行，首次启动时创建 `GameFiles`。旧版文件升级会把可识别的旧原稿移入 `GameFiles/.kept`。重置和倒计时到期会按游戏规则恢复文件。网页和桌面版分别记录开场与通关状态。
 

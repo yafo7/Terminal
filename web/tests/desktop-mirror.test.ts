@@ -15,6 +15,38 @@ import {SceneCommandBus,type TerminalFrame} from '../desk3d/scene-command-bus.ts
 import {lockDrawer} from '../desk3d/room-files.ts';
 
 const {Mirror}=createRequire(import.meta.url)('../desktop/mirror.cjs');
+test('workshop upgrade moves only the stock card, fills an unused sticky and respects later file edits',t=>{
+  const dir=mkdtempSync(join(tmpdir(),'terminal-workshop-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true,maxRetries:5}));
+  const name='card.txt',body=rooms.files[linkRoom][name];
+  const links={[linkRoom]:linkLab,[linkLab]:linkRoom};
+  const current={files:{'Room:/':{},'Lab:/':{'note.txt':puzzle.roomPhone},
+    [linkRoom]:{[name]:body},[linkLab]:{[name]:body}},links};
+  for(const custom of [false,true]){
+    const root=join(dir,custom?'custom':'stock');
+    const old={files:{'Room:/':{[name]:custom?'my card':body},'Lab:/':{'note.txt':custom?'2345':''},
+      [linkLab]:{},[linkRoom]:{}},links};
+    new Mirror(root,dir,old).close();
+    const desk=join(root,'Room',name),sticky=join(root,'Lab','note.txt');
+    new Mirror(root,dir,current).close();
+    assert.equal(readFileSync(sticky,'utf8'),custom?'2345':puzzle.roomPhone);
+    if(custom){
+      assert.equal(readFileSync(desk,'utf8'),'my card');
+      continue;
+    }
+    assert.equal(existsSync(desk),false);
+    for(const folder of ['Room/fileroom/cb2-2','Lab/bookshelf/x02-y02/cb2-2']){
+      const file=join(root,folder,name);
+      assert.equal(readFileSync(file,'utf8'),body);
+      renameSync(file,join(root,folder,'edited.txt'));
+    }
+    writeFileSync(desk,body);
+    new Mirror(root,dir,current).close();
+    assert.equal(readFileSync(desk,'utf8'),body);
+    assert.equal(existsSync(join(root,'Room/fileroom/cb2-2',name)),false);
+  }
+});
+
 test('the 1228 upgrade adds the archive once, retires only known stock and leaves the key and player edits alone',t=>{
   const dir=mkdtempSync(join(tmpdir(),'terminal-archive-')),root=join(dir,'GameFiles');
   t.after(()=>rmSync(dir,{recursive:true,force:true,maxRetries:5}));
@@ -187,7 +219,10 @@ test('using the key publishes the two objects in cb3-2, clears both aliases and 
   sync();
   assert.equal(bus.cabinetUnlocked,false);
   send('cd /fileroom/cb2-2');
-  assert.deepEqual(send('run key').entries,[]);
+  const opened=send('run key');
+  assert.equal(opened.cwd,lockDrawer);
+  assert.ok(['key.obj','lock.obj','diary/'].every(name=>opened.entries.includes(name)));
+  assert.deepEqual(bus.entries(linkRoom),['card.txt']);
   assert.deepEqual(sync(),[]);
   assert.equal(bus.cabinetUnlocked,true);
   for(const dir of [linkRoom,linkLab])assert.ok(!existsSync(file(dir+'/key.obj')));
@@ -246,7 +281,7 @@ test('portable files round trip across both cb2-2 names, note, external edit, ph
   assert.deepEqual(readdirSync(join(root,'.kept')).map(n=>readFileSync(join(root,'.kept',n),'utf8')).sort(),['extra','late']);
   assert.equal(readFileSync(file('Room:/personal.dat'),'utf8'),'preserved');
   assert.ok(existsSync(file(source))&&!existsSync(file('Room:/key.obj')));
-  assert.equal(readFileSync(file(note),'utf8'),'');
+  assert.equal(readFileSync(file(note),'utf8'),'82460');
 });
 test('drawing keeps its text in memory, while the real picture reaches the other album, drawer and board',t=>{
   const {store,dir,file,disk,sync,cleanup}=setup();

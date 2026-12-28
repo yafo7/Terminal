@@ -10,6 +10,8 @@ export function lockSound(cue:LockCue){
   switch(cue){
     case 'lift':effect('brass',.22,-.24,0,1.08);break;
     case 'travel':effect('air',.09,-.08,0,.96);break;
+    case 'closeDrawer':drawer(false,-.14,true);break;
+    case 'openDrawer':drawer(true,.14,true);break;
     case 'insert':effect('switch',.19,.17,0,1.26);break;
     case 'turn':effect('lock',.26,.18,0,.92);break;
     case 'release':effect('switch',.28,.18,0,.82);break;
@@ -22,9 +24,9 @@ const keys=['key1','key3','key2','key1','key2','key3'] as const;
 export function typing(enter:boolean,pan=0){
   effect(enter?'enter':keys[keyIndex++%keys.length],enter ? .18 : .095,pan+(enter ? .1 : Math.random()*.18-.09),0,.94+Math.random()*.13);
 }
-export function floating(material:Cue,back=false,pan=0){
+export function floating(material:Cue,back=false,pan=0,contact=.48){
   effect('air',.078,back?pan:pan*.35,0,back?1.13:.96);
-  effect(material,material==='ceramic' ? .16 : .24,pan,back ? .48 : .02,back ? .88 : 1);
+  effect(material,material==='ceramic' ? .16 : .24,pan,back ? contact : .02,back ? .88 : 1);
 }
 export function book(open:boolean){
   if(open){

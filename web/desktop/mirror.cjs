@@ -74,6 +74,7 @@ class Mirror {
     this.seedPadlock(fresh);
     this.seedBooks(fresh);
     this.seedArchive(fresh);
+    this.seedWorkshop(fresh);
     try{
       this.watcher=fs.watch(root,{recursive:true},(_,name)=>{
         this.dirty=true;
@@ -93,6 +94,29 @@ class Mirror {
     // A changed or replaced file will miss the cache on the next scan.
     this.textCache.set(path,{stat:s,text});
     return text;
+  }
+  // The same card used to live at the desk. Migrate only an unmodified
+  // copy, then let the ordinary mirror handle moves/removals on either side.
+  seedWorkshop(fresh){
+    const flag=join(this.root,'.terminal-seven-workshop-v1');
+    const card=this.original.get('Room:/fileroom/cb2-2/card.txt');
+    const sister=card&&this.sisters.get(card.dir);
+    const note=this.original.get('Lab:/note.txt');
+    if(!card||!sister||!note||!this.paths.has('Room:/')||stat(flag))return;
+    if(!fresh){
+      const old=join(this.directory('Room:/'),card.name);
+      const copy=stat(old);
+      if(copy&&copy.size<=maxText&&normalized(fs.readFileSync(old,'utf8')).trim()===card.text.trim()){
+        const destinations=[card.dir,sister].map(dir=>join(this.directory(dir),card.name));
+        for(const dest of destinations)if(!stat(dest))fs.writeFileSync(dest,card.text,{flag:'wx'});
+        this.preserve(old);
+      }
+      const sticky=join(this.directory(note.dir),note.name);
+      const original=stat(sticky);
+      if(!original)fs.writeFileSync(sticky,note.text,{flag:'wx'});
+      else if(!original.size)atomic(sticky,note.text);
+    }
+    fs.writeFileSync(flag,'Terminal Seven\n',{flag:'wx'});
   }
   // Upgrade pre-1228 installations once. Only retire stock copies, never
   // infer that a missing item (especially the key) ought to be restored.

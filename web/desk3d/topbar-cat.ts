@@ -111,7 +111,11 @@ export class TopBarCatState {
       return;
     }
     this.lampTimes=[];
-    if(cmd==='sudo')this.show('NICE TRY ^-^ '+happy);
+    if(cmd==='panic')this.show('(=O.O=)!');
+    else if(cmd==='cat'&&target==='photo2')this.show(happy);
+    else if(cmd==='reverse')this.show('(=?.?=) ♪');
+    else if(cmd==='meow'||cmd==='dog')this.show(cmd==='meow'?'meow?':'dog？');
+    else if(cmd==='sudo')this.show('NICE TRY ^-^ '+happy);
     else if(cmd==='run'&&target==='keyboard')this.show('LOOK DOWN '+sleeping);
     else if(cmd==='run'&&target==='clock')this.show('(=O.O=)!',2500);
     else if(context.emptyDirectory){

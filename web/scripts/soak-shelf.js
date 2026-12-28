@@ -94,7 +94,7 @@ export async function testJournals({get,canvas,check,send,report,until,idle,page
   check(storage.importExternal(storage.snapshot.revision,[
     {type:'move',path:box,to:'Room:/fileroom/cb2-2/key.obj'}
   ]),'Cannot set up the archive journal');
-  await send('cd cb2-2','run key','cd /fileroom/cb3-2/diary');
+  await send('cd cb2-2','run key','cd diary');
   const holder=get().stage.journal.drawer.getObjectByName('Archive diary');
   await frame(0);
   const damaged=Object.keys(storage.snapshot.files['Room:/fileroom/cb3-2/diary'])
@@ -237,7 +237,8 @@ export async function testShelf({get,canvas,p,check,send,report,until,idle,key,t
     if(i%48===47)await tick();
   }
   await report('poses',{poses});
-  await send('cd /','echo '+p.finalDeleteAddress+' > note.txt');
+  await send('cd /');
+  check(get().storage.snapshot.files['Lab:/']['note.txt']===p.roomPhone,'Callback number missing');
   await until(idle);
   await shot(6);
   select(5);

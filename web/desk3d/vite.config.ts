@@ -63,7 +63,7 @@ export default defineConfig(({mode})=>{
         {name:'three-core',test:/[/\\]three[/\\]build[/\\]three\.core\.js$/},
         {name:'three-renderer',test:/[/\\]three[/\\]build[/\\]three\.module\.js$/}
       ]}},
-      input: (player?['index.html']:['index.html','library.html','print-lab.html']).map(path=>fileURLToPath(new URL(path,import.meta.url)))
+      input: (player?['index.html']:['index.html','library.html','print-lab.html','title/index.html']).map(path=>fileURLToPath(new URL(path,import.meta.url)))
     }
   }
   };

@@ -27,7 +27,7 @@ class Workbench(unittest.TestCase):
             ("电03","欢迎回来，看看还剩多少时间"),("画04","刚才的画，但是好像已经过去，很多年了"),
             ("系05","run: <device>: No such device"),
             ("系26","mv: cannot move '<file>' to '<directory>': No such file or directory"),
-            ("系07","bash: echo: command not found"),("系08","no note here"),
+            ("贴03","{{roomPhone}}"),
             ("导06","<< WAIT >>"),("物07","sudo并非万能的，你才是呀^-^"),
             ("终03 终05","bash: del: command not found"),("错15","似乎什么也没有发生"),
         ]:
@@ -35,7 +35,7 @@ class Workbench(unittest.TestCase):
                 self.assertEqual(rows[k]["body"],text,k)
                 self.assertIn(rows[k]["state"],done,k)
         self.assertIn(rows["导01"]["state"],done)
-        self.assertIn("目录翻页",rows["导01"]["body"])
+        self.assertIn("输入help",rows["导01"]["body"])
         self.assertIn("sudo del all <世界的物理地址>",rows["终02"]["body"])
 
     def test_catalog(self):
@@ -43,7 +43,11 @@ class Workbench(unittest.TestCase):
         c=d.catalog
         self.assertEqual(len(c["directories"]),94)
         self.assertEqual(len([r for r in d.index.values() if r["kind"]=="fx"]),46)
-        self.assertEqual(len(d.targets),30)
+        self.assertEqual(len(d.targets),88)
+        self.assertEqual(d.index["途01"]["body"],"正在前往...")
+        self.assertEqual(d.index["猫08"]["body"],"welcome to cats world！")
+        self.assertEqual(d.index["画题01"]["body"],"《世界毁灭的纪念画》")
+        self.assertEqual(len(d.index["猫08"]["links"]),5)
         self.assertEqual(len(c["sources"]),74)
         self.assertTrue(all(s["body"] for s in c["sources"]))
         self.assertTrue(all(p.exists() for p in d.resources.values()))
@@ -52,15 +56,15 @@ class Workbench(unittest.TestCase):
                          set())
         archive=[r for r in d.index.values() if r["source"].startswith("docs/example/Room/fileroom/")
                  and r["source"].endswith(".txt") and not r["source"].endswith("_ls.txt")]
-        self.assertEqual(len({r["source"] for r in archive}),122)
-        self.assertEqual(len(archive),122)
+        self.assertEqual(len({r["source"] for r in archive}),123)
+        self.assertEqual(len(archive),123)
         self.assertTrue(all(r["body"] for r in archive))
         self.assertIn("Phrolova",d.index["引02"]["body"])
         self.assertIn("FM 97.5",d.index["引03"]["body"])
         self.assertIn("draw ur dream",d.index["线04"]["body"])
         self.assertIn("cb2-2",d.index["引10"]["body"])
         self.assertEqual(len(d.index["目录/Room:/fileroom/cb3-2/diary/"]["pages"]),6)
-        self.assertEqual(d.index["目录/Room:/fileroom/cb2-2/"]["pages"],[])
+        self.assertEqual(d.index["目录/Room:/fileroom/cb2-2/"]["pages"],["线01"])
         self.assertEqual(len(d.index["目录/Room:/fileroom/cb2-5/"]["pages"]),9)
         books=[r for r in d.index.values() if r["source"].startswith("docs/example/Lab/bookshelf/x")
                and r["source"].count("/")==5 and Path(r["source"]).stem.isdigit()]
@@ -89,14 +93,14 @@ class Workbench(unittest.TestCase):
         for group in ("studio","captions"):
             self.assertEqual(len(c[group]),len(set(c[group])))
             self.assertTrue(all(d.index[k]["body"] for k in c[group]))
-        self.assertEqual(len(c["captions"]),11)
-        self.assertEqual(d.index["话12"]["body"],"what fuck it is？")
-        self.assertEqual(d.index["话11"]["body"],"“ok，let me play it”")
-        self.assertEqual(d.index["字话11"]["body"],"好，让我来玩吧。")
+        self.assertEqual(len(c["captions"]),64)
+        self.assertEqual(d.index["话12"]["body"],"What fuck it is?")
+        self.assertEqual(d.index["话11"]["body"],"Time's running out. Let's go look.")
+        self.assertEqual(d.index["字话11"]["body"],"时间不多了，快去看看")
         self.assertIn("话11",d.index["字话11"]["links"])
-        self.assertNotIn("voice",d.index["话10"])
+        self.assertNotIn("话10",d.index)
         self.assertEqual(d.index["画12"]["directory"],"Studio:/easel/")
-        self.assertEqual(d.index["引07"]["body"],"静谧的画室，巨大的落地窗外是一色的海与天空\n在下雨")
+        self.assertEqual(d.index["引07"]["body"],"桌子上摆着一本精致的日记本，一本画册；\n在窗边有一个巨大的画架，run easel的时候仔细观摩好像能穿越时间。\n静谧的画室，巨大的落地窗外是一色的海与天空；\n在下雨。")
         self.assertEqual(d.index[c["tutorial"][0]]["detail"],"run computer")
         self.assertEqual(d.index["教03"]["body"],"回到桌子前吧")
         self.assertEqual(d.index["教07"]["body"],"放回合照\n和最爱之人的合影")
@@ -115,20 +119,44 @@ class Workbench(unittest.TestCase):
         self.assertEqual(d.index["照04"]["body"],"自拍ing")
         self.assertIn("photo4.png",d.index["引05"]["listing"])
         self.assertEqual(d.index["媒01"]["body"],"唱片功放\nplay：播放\nstop：停止\nreverse：倒放")
-        self.assertEqual(d.index["图01"]["body"],"请确认要放上去的文件")
+        self.assertEqual(d.index["图01"]["body"],"将图纸放上去，并打开灯光")
         self.assertIn("物16",c["lab"])
         self.assertEqual(d.index["物16"]["body"],"输入 q、quit 或按 Esc 放回。")
         self.assertEqual(d.index["物16"]["state"],"沿用现稿")
-        self.assertEqual(len(REUSED_1228),40)
+        self.assertEqual(len(REUSED_1228),38)
         self.assertEqual([key for key in REUSED_1228 if d.index[key]["state"]!="沿用现稿"],[])
         self.assertTrue(d.index["界01"]["source"].endswith("/sound-mix.ts"))
+        menus=json.loads((ROOT/"web/desk3d/menu-words.json").read_text("utf-8"))
+        for page,key in (("页01","title"),("页02","sleep")):
+            heading=[menus["pauseHeading"]] if key=="sleep" else []
+            self.assertEqual(d.index[page]["body"].splitlines(),heading+[menus[key][m] for m in ("room","lab","studio")])
+            self.assertEqual(d.index[page]["source"],"web/desk3d/menu-words.json")
         for key in ("话06","话07"):
             self.assertEqual(d.index[key]["state"],"待审听")
         changed=dict(d.index["界01"],body="not-a-shipped-label",state="待核定")
         sync_reviewed_copy([changed])
         self.assertEqual(changed["state"],"待核定")
         self.assertEqual(d.index["柜10"]["body"],d.index["柜02"]["body"])
-        self.assertEqual(d.index["话10"]["body"],"now its your turn")
+        self.assertEqual(len(set(c["workshop"])),90)
+        page=(HOME/"场景与文件夹写作清单.html").read_text("utf-8-sig")
+        payload=json.loads(page.split('<script type="application/json" id="inventory">',1)[1].split('</script>',1)[0])
+        dirs=payload["data"]
+        self.assertEqual(sum(len(r["files"]) for r in dirs if r["chapter"]=="02"),123)
+        self.assertEqual([f["full"] for r in dirs for f in r["files"] if f["key"]=="线01"],
+                         ["Room:/fileroom/cb2-2/card.txt"])
+        for key in ("引01","引04","引05","引06","引07","引08","架06"):
+            self.assertEqual(next(r for r in dirs if r["id"]==key)["listing"],d.index[key]["body"])
+        voice=json.loads((ROOT/"web/desk3d/workshop-script.json").read_text("utf-8"))
+        self.assertEqual(len(voice["lines"]),62)
+        for ident,data in voice["lines"].items():
+            media=next(r for r in d.index.values() if r.get("file")==ident+".mp3")
+            lid=media["related"]
+            self.assertEqual(d.index[lid]["body"],data["speech"])
+            self.assertEqual(d.index["字"+lid]["body"],data["zh"])
+            self.assertIn("字"+lid,c["workshop"])
+        self.assertFalse({"系07","系08","话10","错12","错13"}.intersection(d.index))
+        for text in voice["hints"].values():
+            self.assertIn(text,[d.index[key]["body"] for key in c["workshop"]])
         for key,sound in [("话09","声17"),("话08","声20"),("话12","声21"),("话11","声18")]:
             self.assertEqual(d.index[key]["voice"][0]["file"],d.index[sound]["listen"])
             self.assertIn(sound,d.index[key]["links"])
@@ -170,7 +198,7 @@ class Workbench(unittest.TestCase):
         self.assertEqual(sum(k.startswith("cb") for k in folders),21)
         self.assertEqual(sum(k.startswith("x") for k in folders),56)
         self.assertEqual(d.index["线01"]["body"].splitlines(),["这是谁的名片？研究员？","Sakura Selected Repetitive","{{labPhone}}"])
-        self.assertEqual(d.index["引04"]["body"],"面前有四个金属档案柜，金属抽屉上各自贴着编号标签。\n中间是控制终端")
+        self.assertEqual(d.index["引04"]["body"],"面前有四个金属档案柜，金属抽屉上各自贴着编号标签；\nreadme.txt放在cb1-1，cb2-2是特殊的抽屉；\n而cb3-2则挂着一把锁，看来必须找到钥匙\n中间是控制终端。")
         for key in ["线01","导05","导07","引04","柜02","柜04","柜07"]:
             self.assertIn(key,c["room"])
             self.assertIn(d.index[key]["state"],c["done"])
@@ -241,7 +269,7 @@ class Workbench(unittest.TestCase):
         with ZipFile(self.home/"交付包"/package["name"]) as z:
             self.assertIsNone(z.testzip())
             self.assertEqual(len(z.namelist()),len(set(z.namelist())))
-            self.assertIn(b"{{labPhone}}",z.read("已确认/正文/Room/card.txt"))
+            self.assertIn(b"{{labPhone}}",z.read("已确认/正文/Room/fileroom/cb2-2/card.txt"))
             self.assertEqual(z.read("已确认/正文/Room/photo1.txt"),b"")
             self.assertEqual(z.read("工作稿/条目/"+key+"_QA.txt"),b"A\nB\n")
             self.assertEqual(z.read("已确认/分段稿/盘08_seaside_1998.txt"),b"00:00")

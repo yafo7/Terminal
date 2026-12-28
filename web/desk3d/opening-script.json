@@ -11,8 +11,8 @@
   ],
   "phone": {"command":"run phone","title":"接听电话"},
   "calls": [
-    "Look at the digital clock,\nthe world will be destroyed in 7 minutes,\nhurry up and act",
-    "Hurry and save the world,\nthere are only 7 minutes left\nbefore it gets destroyed!",
-    "My phone bill... anyway,\nlet's save the world in 7 minutes"
+    "这个机会终于来了，这个世界将会在七分钟后毁灭，去档案室看看那个特殊的柜子吧，赶快去拯救这个世界！",
+    "赶紧去拯救世界吧，看看电子钟，就剩下七分钟了",
+    "我的话费啊...总之，快去七分钟内拯救世界！"
   ]
 }

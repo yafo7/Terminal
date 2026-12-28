@@ -3,24 +3,29 @@ import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
 import {angle, ramp} from './prop-motion.ts';
 import {timed, type StudioSequence} from './studio-motion.ts';
 
-export type LockCue='lift'|'travel'|'insert'|'turn'|'release'|'land'|'rest';
+export type LockCue='lift'|'travel'|'closeDrawer'|'insert'|'turn'|'release'|'openDrawer'|'land'|'rest';
 export type LockInventory={open:boolean, inLink:boolean, inDrawer:boolean, hasLock:boolean};
 type Finish=(material:T.MeshStandardMaterial)=>T.MeshStandardMaterial;
 const point=(x:number,y:number,z:number)=>new T.Vector3(x,y,z);
 // Drawer-local +Z points at the player. The M-104 heel and core carry the
 // seat measurements from Blender; the M-078 shaft points along local +X.
-const ledgeY=-.145,pegX=.193,pegY=.103,pegRadius=.00965;
-const stored=point(-.046,-.146,-.18),parked=point(.049,ledgeY+.01955,.067);
+const pegX=.193,pegY=.103,pegRadius=.00965;
+// M-072's drawer floor is at -.140. Leave the centre clear for M-102.
+const stored=point(-.046,-.146,-.18),parked=point(-.196,-.1398,-.151);
+const lockRest=point(.196,-.1219,-.095),lockFlat=angle('x',-Math.PI/2);
+const aboveLeft=point(-.196,.272,.185),aboveRight=point(.196,.256,.192);
 const keySize=2.78;
 const storePose=angle('y',.27);
-const restPose=angle('z',-.077).multiply(angle('x',-Math.PI/2));
+const restPose=angle('y',-1.4);
 const displayPose=angle('z',-.41).multiply(angle('x',Math.PI/2-.19));
 const insertion=angle('z',-Math.PI/2).multiply(angle('y',Math.PI/2));
 const tip=point(.01824,.001596,0).multiplyScalar(keySize);
 const turnAngle=-Math.PI*.485;
-const lockLength=4350;
+// Choreography uses a single clock, including rail travel and contact sounds.
+export const unlockPace=1.22;
+const lockLength=4980;
 const releaseAt=2210;
-const landAt=3400;
+const landAt=4590,restAt=4780;
 const pulse=(t:number,a:number,b:number)=>Math.sin(Math.PI*ramp(t,a,b));
 
 function mechanisms(model:T.Object3D){
@@ -33,17 +38,15 @@ function mechanisms(model:T.Object3D){
   const shackle=part('shackle'),core=part('core');
   const {rise_m,swing_rad,seat_m}=shackle.userData;
   const {mouth_m,seat_m:inserted}=core.userData;
-  const halfHeight=shackle.parent?.userData.half_height_m;
-  if(![rise_m,swing_rad,seat_m,mouth_m,inserted,halfHeight].every(Number.isFinite))
+  if(![rise_m,swing_rad,seat_m,mouth_m,inserted].every(Number.isFinite))
     throw Error('M-104 missing mechanical dimensions');
   const hanging=point(pegX,pegY+pegRadius-seat_m,.054);
-  const sill=point(.166,ledgeY+halfHeight,.055);
   function pose(turn:number,rise:number,swing:number){
     core.rotation.z=turnAngle*turn;
     shackle.position.y=rise_m*rise;
     shackle.rotation.y=swing_rad*swing;
   }
-  return {pose,shackle,core,hanging,sill,mouth:mouth_m,inserted};
+  return {pose,shackle,core,hanging,mouth:mouth_m,inserted};
 }
 
 // The preview reverses the same joint motion when the author closes the lock.
@@ -93,7 +96,7 @@ function cabinetFinish(mat:T.MeshStandardMaterial){
   return mat;
 }
 
-// The peg, lip and their contact shadows all share the drawer's runner.
+// The peg and its contact shadow stay on the drawer after the lock comes off.
 function hardware(drawer:T.Object3D,lock:T.Object3D,shackle:T.Object3D,finish:Finish){
   const rim=finish(new T.MeshStandardMaterial({color:0x647b8a,roughness:.41,metalness:.73}));
   const dark=finish(new T.MeshStandardMaterial({color:0x25343e,roughness:.58,metalness:.52}));
@@ -115,17 +118,13 @@ function hardware(drawer:T.Object3D,lock:T.Object3D,shackle:T.Object3D,finish:Fi
   pin(.010,.073,.003,dark);
   add(new T.TorusGeometry(.0115,.0015,8,32),rim,pegX,pegY,.073);
   add(new RoundedBoxGeometry(.012,.002,.002,1,.0006),rim,pegX,pegY,.074).rotation.z=.58;
-  const depth=.066,face=.020;
-  const ledge=add(new RoundedBoxGeometry(.244,.006,depth,2,.0015),dark,.115,ledgeY-.003,0);
-  ledge.name='Archive return ledge';
-  const extension={value:0};
   // The archive light is baked. Project the square foot and the open space
   // inside the bow separately, without writing to the lens mask in alpha.
   const shade=new T.ShaderMaterial({
     transparent:true,depthWrite:false,blending:T.CustomBlending,
     blendSrc:T.ZeroFactor,blendDst:T.OneMinusSrcAlphaFactor,
     blendSrcAlpha:T.ZeroFactor,blendDstAlpha:T.OneFactor,
-    uniforms:{lockAt:{value:lock.position},strength:{value:1},extension,ledgeAt:{value:ledge.position},
+    uniforms:{lockAt:{value:lock.position},strength:{value:1},
       pegAt:{value:new T.Vector2(pegX,pegY)},bow:{value:new T.Vector2(0,1)}},
     vertexShader:`
       varying vec2 panel;
@@ -134,8 +133,8 @@ function hardware(drawer:T.Object3D,lock:T.Object3D,shackle:T.Object3D,finish:Fi
         gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
       }`,
     fragmentShader:`
-      uniform vec3 lockAt,ledgeAt;
-      uniform float strength,extension;
+      uniform vec3 lockAt;
+      uniform float strength;
       uniform vec2 pegAt,bow;
       varying vec2 panel;
       void main(){
@@ -146,20 +145,13 @@ function hardware(drawer:T.Object3D,lock:T.Object3D,shackle:T.Object3D,finish:Fi
         float arc=abs(length(vec2(q.x,max(q.y-.156,0.)))-.030);
         float wire=(1.-smoothstep(.0,.016,arc))*smoothstep(.028,.045,q.y);
         float peg=1.-smoothstep(.013,.029,distance(panel,pegAt+vec2(.002,-.003)));
-        vec2 delta=panel-ledgeAt.xy;
-        float ledge=1.-smoothstep(.0,.011,length(vec2(max(abs(delta.x)-.121,0.),delta.y)));
-        gl_FragColor=vec4(0.,0.,0.,strength*max(.58*contact,.32*wire)+.35*peg+.32*ledge*extension);
+        gl_FragColor=vec4(0.,0.,0.,strength*max(.58*contact,.32*wire)+.35*peg);
       }`
   });
   const patch=add(new T.PlaneGeometry(.558,.305),shade,0,0,.021);
   patch.onBeforeRender=()=>{
-    shade.uniforms.strength.value=lock.visible&&lock.parent===drawer?1-ramp(lock.position.z,.055,.123):0;
+    shade.uniforms.strength.value=lock.visible&&lock.parent===drawer&&lock.position.z>0?1-ramp(lock.position.z,.055,.123):0;
     shade.uniforms.bow.value.set(shackle.position.y,Math.cos(shackle.rotation.y));
-  };
-  return (amount:number)=>{
-    extension.value=amount;
-    ledge.visible=amount>0;
-    ledge.position.z=face+depth*(amount-.5);
   };
 }
 
@@ -170,7 +162,6 @@ export class ArchiveLock{
   private readonly focus=new T.Vector3();
   private readonly project=new T.Vector3();
   private readonly rig:ReturnType<typeof mechanisms>;
-  private readonly extend:ReturnType<typeof hardware>;
   get closed(){return this.inventory?.open===false}
   readonly source:T.Object3D;
   readonly drawer:T.Object3D;
@@ -182,7 +173,7 @@ export class ArchiveLock{
     this.key=key;
     this.lock=lock;
     this.rig=mechanisms(lock);
-    this.extend=hardware(drawer,lock,this.rig.shackle,finish);
+    hardware(drawer,lock,this.rig.shackle,finish);
     for(const root of [lock,key]){
       root.traverse(n=>{
         if(!(n instanceof T.Mesh))return;
@@ -200,7 +191,6 @@ export class ArchiveLock{
     // The game commits its move once, before the first frame. Do not snap a
     // moving or inspected prop to a file slot on unrelated disk events.
     if(this.playing)return;
-    this.restLedge();
     if(!old||old.open!==files.open||old.hasLock!==files.hasLock)this.setLock();
     if(!old||old.inDrawer!==files.inDrawer||old.inLink!==files.inLink)this.setKey();
   }
@@ -215,18 +205,14 @@ export class ArchiveLock{
   private setLock(){
     const opened=!!this.inventory?.open;
     this.lock.visible=this.inventory?.hasLock??true;
-    this.lock.position.copy(opened?this.rig.sill:this.rig.hanging);
-    this.lock.rotation.set(0,opened?-.064:0,0);
+    this.lock.position.copy(opened?lockRest:this.rig.hanging);
+    if(opened)this.lock.quaternion.copy(lockFlat);
+    else this.lock.quaternion.identity();
     this.rig.pose(0,+opened,+opened);
-  }
-  private restLedge(){
-    const files=this.inventory;
-    this.extend(files?.open&&(files.hasLock||files.inDrawer)?1:0);
   }
   settle(){
     this.playing=false;
     this.magnification=0;
-    this.restLedge();
     this.setLock();
     this.setKey();
   }
@@ -239,42 +225,48 @@ export class ArchiveLock{
     const focus=this.drawer.localToWorld(this.project.copy(this.focus)).project(camera);
     if(Math.abs(focus.x)>1.1||Math.abs(focus.y)>1.1||focus.z>1)return;
     const z=1+5.35*this.magnification,crop=1-1/z;
-    const centre=ramp(this.magnification)*.99;
+    const centre=ramp(z,1,3.25)*.99;
     camera.setViewOffset(v.fullWidth,v.fullHeight,
       v.offsetX+v.width*(crop+centre*focus.x)/2,v.offsetY+v.height*(crop-centre*focus.y)/2,v.width/z,v.height/z);
   }
 
   // Sample the source drawer only once its rail stops. Until the last tooth
   // is outside the plug, solve the key in the moving cylinder's local frame.
-  release(withKey:boolean,play:(cue:LockCue)=>void):StudioSequence{
+  release(withKey:boolean,play:(cue:LockCue)=>void,
+          rails?:(source:number,destination:number)=>void):StudioSequence{
     this.playing=true;
     const start=withKey?0:releaseAt-460;
-    const duration=lockLength-start;
+    const span=lockLength-start;
+    const duration=span*(withKey?unlockPace:1);
     const {key,lock}=this;
-    const {hanging,sill,core,mouth,inserted,pose}=this.rig;
+    const {hanging,core,mouth,inserted,pose}=this.rig;
     if(!withKey)key.visible=false;
     const origin=new T.Vector3(),p=new T.Vector3(),q=new T.Quaternion(),offset=new T.Vector3();
     let raised=false;
     const step=(t:number)=>{
-      const ms=start+duration*t;
+      const ms=start+span*t;
       const reach=ramp(ms,440,1520),fit=ramp(ms,1530,1830);
       const turn=(.12*ramp(ms,1900,2010)+.88*ramp(ms,1990,releaseAt)+.023*pulse(ms,2180,2290))
         *(1-ramp(ms,2410,2620));
       const free=ramp(ms,releaseAt,2340),spring=pulse(ms,2300,2440);
-      const pull=ramp(ms,2640,2900),place=ramp(ms,2920,3570);
+      const pull=ramp(ms,2640,2900),place=ramp(ms,2910,3560);
       // First lift clear of the head, then draw the lock forward and swing
       // the free leg out around the left heel. It never pivots in its bore.
       const off=ramp(ms,2420,2730),swing=ramp(ms,2720,3090)+.044*pulse(ms,3040,3200);
-      const drift=ramp(ms,2840,3300);
-      const fall=T.MathUtils.clamp((ms-3170)/(landAt-3170),0,1)**2;
-      const bounce=pulse(ms,landAt,3530);
+      const rise=ramp(ms,2970,3530);
+      // Clear the steel front before folding the long shackle back. Both
+      // objects cross the lip at full height, then settle beside the diary.
+      const across=ramp(ms,3690,4180),lower=ramp(ms,4110,landAt);
       pose(withKey?turn:0,free+.056*spring,swing);
-      this.extend(ramp(ms,2540,2950));
-      lock.position.lerpVectors(hanging,sill,drift);
-      lock.position.y=T.MathUtils.lerp(hanging.y-.014*free-.0015*spring,sill.y,fall)+.0031*bounce;
-      lock.position.z+=.045*off*(1-ramp(ms,3160,landAt));
-      lock.rotation.set(0,-.064*drift+.095*pulse(ms,2700,3290),
-        -.029*pulse(ms,releaseAt,2460)-.064*pulse(ms,2820,landAt)+.021*bounce);
+      lock.position.copy(hanging);
+      lock.position.y-=.014*free+.0015*spring;
+      lock.position.z+=.064*off;
+      lock.position.lerp(aboveRight,rise);
+      lock.position.z=T.MathUtils.lerp(lock.position.z,lockRest.z,across);
+      lock.position.y=T.MathUtils.lerp(lock.position.y,lockRest.y,lower)+.002*pulse(ms,landAt,4710);
+      lock.rotation.set(0,.095*pulse(ms,2700,3290),
+        -.029*pulse(ms,releaseAt,2460)-.064*pulse(ms,2820,3440));
+      lock.quaternion.slerp(lockFlat,ramp(ms,3370,3870));
       if(withKey){
         if(!raised){
           this.drawer.worldToLocal(this.source.localToWorld(origin.copy(stored)));
@@ -297,26 +289,30 @@ export class ArchiveLock{
         const arc=Math.sin(Math.PI*reach);
         p.y+=.29*arc;
         p.z+=.68*arc;
-        p.lerp(parked,place);
-        p.z+=.055*Math.sin(Math.PI*place);
-        p.y+=.032*Math.sin(Math.PI*place)+.002*pulse(ms,3570,3680);
+        p.lerp(aboveLeft,place);
+        p.z+=.066*Math.sin(Math.PI*place);
+        p.z=T.MathUtils.lerp(p.z,parked.z,ramp(ms,3750,4310));
+        p.y=T.MathUtils.lerp(p.y,parked.y,ramp(ms,4240,restAt))+.002*pulse(ms,restAt,4900);
         key.position.copy(p);
         key.quaternion.slerpQuaternions(storePose,displayPose,ramp(ms,230,840))
           .slerp(q,ramp(ms,970,1520)).slerp(restPose,place);
         key.scale.setScalar(keySize*(1+.43*arc));
       }
-      // Keep the whole long shackle in frame, then include the parked key.
-      this.focus.lerpVectors(hanging,sill,drift);
-      this.focus.y+=.092+.013*free;
-      this.focus.x-=.054*drift;
+      // Sampling the rails after the initial lift also handles a skipped
+      // first frame: the key always originates in the fully open drawer.
+      rails?.(1-ramp(ms,680,1210),ramp(ms,3040,3570));
+      this.focus.copy(hanging);
+      this.focus.y+=.092+.013*free+.14*rise*(1-lower);
       this.magnification=(withKey?ramp(ms,890,1870):.65*ramp(ms,start,releaseAt+220))*
-        (1-ramp(ms,3670,lockLength));
+        (1-.79*ramp(ms,2520,3330)-.21*ramp(ms,3500,4900));
     };
     const cues:[number,LockCue][]=[];
-    if(withKey)cues.push([35,'lift'],[710,'travel'],[1870,'insert'],[2020,'turn']);
-    cues.push([releaseAt,'release'],[landAt,'land']);
-    if(withKey)cues.push([3570,'rest']);
+    if(withKey)cues.push([35,'lift'],[680,'closeDrawer'],[710,'travel'],[1870,'insert'],[2020,'turn']);
+    cues.push([releaseAt,'release']);
+    if(withKey)cues.push([3040,'openDrawer']);
+    cues.push([landAt,'land']);
+    if(withKey)cues.push([restAt,'rest']);
     return timed<LockCue>({duration,step,finish:()=>this.settle()},play,
-      cues.map(([ms,sound])=>[(ms-start)/duration,sound]));
+      cues.map(([ms,sound])=>[(ms-start)/span,sound]));
   }
 }

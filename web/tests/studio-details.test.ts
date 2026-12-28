@@ -16,7 +16,7 @@ const dates='010512 010914 020808 040508 040909 041225 051103 060327 061008 0612
   .split(' ').map(date=>date+'.txt');
 const works:Record<string,string>={
   '020808.txt':'tree.png','041225.txt':'forest.png','051103.txt':'road.png',
-  '061223.txt':'hometown.png','061231.txt':'hometown.png',
+  '061223.txt':'hometown.png','061225.txt':'hometown.png','061231.txt':'hometown.png',
 };
 
 function setup(t:TestContext){
@@ -93,7 +93,7 @@ test('run easel lists all dates in place, preserves the input page, retries and 
 for(const [i,[date,name]] of Object.entries(works).entries()){
   test('easel: '+date+' yields '+name+' on the last stroke and travels intact to the board',t=>{
     const {bus,send,advance,storage,actions}=setup(t);
-    const args=[date,date.slice(0,6),'draw diary/'+date,'Studio:/diary/'+date,'/diary/'+date.toUpperCase()];
+    const args=[date,date.slice(0,6),'draw diary/'+date,'Studio:/diary/'+date,'/diary/'+date.toUpperCase(),date.slice(0,6)];
     assert.equal(send('run easel',args[i]).description,studio.painting);
     assert.deepEqual(actions.at(-1)?.paper,{name,from:easelPath});
     assert.ok(bus.painting&&!bus.awaitingAnswer);
@@ -107,13 +107,21 @@ for(const [i,[date,name]] of Object.entries(works).entries()){
     assert.equal(storage.snapshot.revision,1);
     send('mv '+name+' sketchbook','cat easel');
     assert.ok(advance(2000).description.includes(caption));
-    assert.equal(send('y').cwd,album);
+    assert.notEqual(advance(p.observePaintingMs-2001).cwd,album);
+    assert.equal(advance(1).cwd,album);
     assert.equal(send('q','cat '+name).description,caption);
+    if(name===p.dreamPaintingFile){
+      assert.equal(advance(999).description,caption);
+      assert.equal(advance(1).description,caption+'\n《世界毁灭的纪念画》');
+      send('cat '+name);
+      const closed=send('q').description;
+      assert.equal(advance(1200).description,closed);
+    }
     send('q','mv '+name+' cb2-2','run phone',p.labPhone);
     assert.equal(storage.snapshot.files[linkLab][name],caption);
-    assert.equal(send('cd '+linkLab,'mv '+name+' /workbench/drafting-board','cd '+board,'run board',name).cwd,board);
+    assert.equal(send('cd '+linkLab,'mv '+name+' /workbench/drafting-board','cd '+board,'run board').cwd,board);
     assert.ok(bus.boardActive);
-    assert.equal(bus.revealingCode,date==='061223.txt'||date==='061231.txt');
+    assert.equal(bus.revealingCode,name===p.dreamPaintingFile);
   });
 }
 
@@ -128,7 +136,7 @@ test('filing a newly painted duplicate from the open album takes the easel copy,
   assert.deepEqual(Object.keys(storage.snapshot.files[easelPath]),['road.png']);
   send('cat easel');
   assert.deepEqual(actions.at(-1)?.paper,{name:'tree.png',from:folioPath});
-  send('n','run easel','061223');
+  send('q','run easel','061223');
   advance(2600);
   send('reset');
   advance(3000);

@@ -2,6 +2,8 @@ import type {RoomEdit,RoomStorage} from './room-storage';
 
 type Channel={
   expire?():void;
+  userName?():string;
+  closeGame?():void;
   exchange(message:{files?:RoomStorage['snapshot']['files'],reset?:boolean}):Promise<RoomEdit[]>
 };
 declare global {interface Window {terminalFiles?:Channel}}

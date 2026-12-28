@@ -4,7 +4,7 @@ export async function testCuts({get,canvas,p,check,send,report,until,idle,tick})
   const {renderer,signal}=get();
   const {default:captions}=await import('/voice-subtitles.json');
   const {default:room}=await import('/room-script.json');
-  const {default:lab}=await import('/lab-script.json');
+  const {dialogueSubtitle}=await import('/scene-sound.ts');
   const sub=document.getElementById('voice-subtitle');
   const lines=[];
   const recorder=new MutationObserver(()=>{
@@ -56,18 +56,25 @@ export async function testCuts({get,canvas,p,check,send,report,until,idle,tick})
   await cut(1,0,'run phone',p.roomPhone);
   await cut(-1,2,'run phone',p.labPhone);
   await cut(2,5,'run radio',p.targetRadioChannel,'run mic',p.targetMicPhrase);
-  // The receiver and the painter say the same sentence. Only the first
-  // is also shown on the LCD, so checking subtitles alone ends too early.
-  await until(()=>!get().terminal.body.textContent&&sub.textContent===captions['painter-echo'][0].text);
+  // Chinese captions can span two beats. Both halves must stay in the right
+  // room. Only the receiver, never the painter, transcribes words on the LCD.
+  await until(()=>sub.textContent===dialogueSubtitle('dream',1e5)&&!get().terminal.body.textContent);
   await until(()=>!sub.textContent&&!get().terminal.body.textContent);
   recorder.disconnect();
-  const forward=[[0,'investigator',room.connected],[2,'researcher','Lab:/ · 调查员号码：'+p.roomPhone]];
-  const spoken=[...forward,[2,'researcher-return',''],
-    [0,'investigator-return',lab.receivedCall+'\n'+room.returnCall],...forward,
-    [2,'send',''],[5,'receive',p.targetMicPhrase],[5,'painter-echo','']];
-  const expected=spoken.map(([view,part,crt])=>[view,captions[part][0].text,crt]);
-  check(JSON.stringify(lines)===JSON.stringify(expected),'Unexpected captions/CRT '+JSON.stringify(lines));
-  await report('voice-subtitles',{takes:lines.length,cleared:true});
+  const parts=(view,...ids)=>ids.flatMap(id=>[...new Set([dialogueSubtitle(id,0),dialogueSubtitle(id,1e5)])].map(text=>[view,text]));
+  const forward=[...parts(0,'hello','otherSide','seven','askKey','agree'),...parts(2,'whereKey')];
+  const expected=[...forward,[0,captions.investigator[0].text],[2,captions.researcher[0].text],
+    ...parts(2,'ahem'),[2,captions.send[0].text],
+    [5,captions.receive[0].text],...parts(5,'echo','dream')];
+  const spoken=lines.filter(([view,text])=>view!==2||!parts(2,'microphone').some(([,s])=>s===text));
+  check(JSON.stringify(spoken.map(([v,t])=>[v,t]))===JSON.stringify(expected),'Unexpected captions '+JSON.stringify(lines));
+  for(const [v,t,crt] of spoken){
+    if(v===0)check(crt===room.connected,'Call missing from Room CRT: '+crt);
+    if(v===2&&[dialogueSubtitle('whereKey',0),captions.researcher[0].text].includes(t))check(crt.includes(p.roomPhone),'Missing callback number');
+    if(v===5)check(crt===(t===captions.receive[0].text?p.targetMicPhrase:''),'Relay text not cleared: '+crt);
+  }
+  check(!localStorage.getItem(p.heardLinesKey),'Gallery wrote player speech progress');
+  await report('voice-subtitles',{takes:lines.length,shortRepeat:true,cleared:true});
   for(let i=0;i<3;i++){
     const pixels=ctx.getImageData(0,i*h,w*4,h).data;
     for(let j=0;j<4;j++){

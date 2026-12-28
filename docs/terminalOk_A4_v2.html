@@ -1,0 +1,590 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>terminalOk — 试玩指南（A4 双页）</title>
+  <style>
+    @page {
+      size: A4 portrait;
+      margin: 0;
+    }
+
+    :root {
+      --paper: #ffffff;
+      --ink: #1a1817;
+      --rule: #d9d3c8;
+      --tint: #f7f3eb;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+
+    html, body {
+      width: 210mm;
+      background: var(--paper);
+      color: var(--ink);
+      font-family: "Noto Sans SC", "Microsoft YaHei UI", sans-serif;
+      font-size: 10pt;
+      line-height: 1.65;
+    }
+
+    .page {
+      width: 210mm;
+      height: 297mm;
+      padding: 18mm 20mm 10mm;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      overflow: hidden;
+      page-break-after: always;
+      break-after: page;
+    }
+
+    .page:last-child {
+      page-break-after: auto;
+      break-after: auto;
+    }
+
+    /* ================= PAGE 1 (UNCHANGED) ================= */
+    .masthead {
+      text-align: center;
+      padding-bottom: 6mm;
+    }
+
+    h1 {
+      font-family: "Consolas", "Bahnschrift", monospace;
+      font-size: 34pt;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      line-height: 1;
+      color: var(--ink);
+    }
+
+    .intro-wrap {
+      display: grid;
+      grid-template-columns: 45mm 1fr;
+      gap: 10mm;
+      align-items: center;
+      padding: 2mm 2mm 9mm;
+      border-bottom: 1.3pt solid var(--ink);
+    }
+
+    .pixel-crt {
+      width: 45mm;
+      height: auto;
+      display: block;
+      shape-rendering: crispEdges;
+    }
+
+    .story {
+      font-size: 10.4pt;
+      line-height: 1.88;
+      color: var(--ink);
+    }
+
+    .story p + p {
+      margin-top: 2.8mm;
+    }
+
+    .story .hook {
+      font-size: 11.2pt;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    .story .hl {
+      color: var(--ink);
+      font-weight: 700;
+    }
+
+    .story .meta-line {
+      font-size: 9.8pt;
+      color: var(--ink);
+    }
+
+    .story .meta-line strong {
+      color: var(--ink);
+    }
+
+    .tier1 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      border-bottom: 1.3pt solid var(--ink);
+    }
+
+    .t1-cell {
+      padding: 7mm 5mm;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5mm;
+    }
+
+    .t1-cell:first-child {
+      border-right: 0.8pt solid var(--rule);
+    }
+
+    .t1-cmd {
+      font-family: "Consolas", monospace;
+      font-size: 21pt;
+      font-weight: 700;
+      color: var(--ink);
+      line-height: 1;
+      white-space: nowrap;
+    }
+
+    .t1-cmd span {
+      color: var(--ink);
+      margin-right: 1.2mm;
+    }
+
+    .t1-text {
+      text-align: left;
+    }
+
+    .t1-text strong {
+      display: block;
+      font-size: 10.6pt;
+      color: var(--ink);
+      margin-bottom: 0.6mm;
+    }
+
+    .t1-text p {
+      font-size: 9.2pt;
+      color: var(--ink);
+      line-height: 1.45;
+    }
+
+    .tier2 {
+      padding: 8mm 3mm;
+      border-bottom: 0.8pt solid var(--rule);
+    }
+
+    .cmd-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      column-gap: 10mm;
+      row-gap: 4.8mm;
+    }
+
+    .cmd-row {
+      display: grid;
+      grid-template-columns: 31mm 1fr;
+      align-items: baseline;
+      gap: 3mm;
+    }
+
+    .cmd-row .k {
+      font-family: "Consolas", "Noto Sans SC", monospace;
+      font-size: 10.4pt;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    .cmd-row .v {
+      font-size: 9.8pt;
+      color: var(--ink);
+    }
+
+    .tier3 {
+      padding: 7.5mm 3mm;
+      border-bottom: 0.8pt solid var(--rule);
+    }
+
+    .tier4 {
+      padding: 7.5mm 0 6.5mm;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6.5mm;
+      text-align: center;
+    }
+
+    .t4-item {
+      background: var(--tint);
+      padding: 5mm 4mm;
+    }
+
+    .t4-item .k {
+      font-family: "Consolas", monospace;
+      font-size: 12pt;
+      font-weight: 700;
+      color: var(--ink);
+      margin-bottom: 1.4mm;
+    }
+
+    .t4-item .v {
+      font-size: 9.4pt;
+      color: var(--ink);
+    }
+
+    .footer {
+      padding-top: 3mm;
+      border-top: 0.7pt solid var(--rule);
+      text-align: center;
+    }
+
+    .footer-sign {
+      font-family: "Consolas", monospace;
+      font-size: 8pt;
+      font-weight: 400;
+      letter-spacing: 0.16em;
+      color: var(--ink);
+      line-height: 1.2;
+    }
+
+    /* ================= PAGE 2: CLEAN ROOM-BY-ROOM REFERENCE ================= */
+    .page.p2 {
+      padding: 18mm 20mm 10mm;
+    }
+
+    .p2-band {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10mm;
+    }
+
+    .p2-lab-section {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .p2-lab-cols {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10mm;
+    }
+
+    .p2-sec-title {
+      font-family: "Consolas", monospace;
+      font-size: 13pt;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      color: var(--ink);
+      padding-bottom: 2.2mm;
+      margin-bottom: 4.6mm;
+      border-bottom: 1.2pt solid var(--ink);
+    }
+
+    .p2-table {
+      display: flex;
+      flex-direction: column;
+      gap: 4.5mm;
+    }
+
+    .p2-tr {
+      display: grid;
+      grid-template-columns: 34.5mm 1fr;
+      align-items: baseline;
+      gap: 2.5mm;
+      font-size: 9.2pt;
+      line-height: 1.45;
+    }
+
+    .p2-tr.wide {
+      grid-template-columns: 40.5mm 1fr;
+    }
+
+    .p2-tr .k {
+      font-family: "Consolas", "Noto Sans SC", monospace;
+      font-size: 9.2pt;
+      font-weight: 700;
+      color: var(--ink);
+      white-space: nowrap;
+    }
+
+    .p2-tr.sub .k {
+      font-weight: 400;
+      padding-left: 3.5mm;
+    }
+
+    .p2-tr .v {
+      color: var(--ink);
+    }
+
+    .p2-footer-strip {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10mm;
+      margin-bottom: 7mm;
+    }
+
+    .p2-strip-box {
+      background: var(--tint);
+      padding: 4.4mm 5mm;
+      font-size: 8.8pt;
+      line-height: 1.72;
+      color: var(--ink);
+    }
+
+    .p2-strip-box strong {
+      display: block;
+      font-size: 9.4pt;
+      margin-bottom: 1.2mm;
+    }
+
+    .p2-strip-box code {
+      font-family: "Consolas", monospace;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ======================= PAGE 1 ======================= -->
+  <div class="page">
+    <header class="masthead">
+      <h1>terminalOk</h1>
+    </header>
+
+    <section class="intro-wrap">
+      <svg class="pixel-crt" viewBox="0 0 88 78" xmlns="http://www.w3.org/2000/svg" aria-label="Pixel CRT Cat">
+        <rect x="20" y="2" width="38" height="10" fill="#1A1817"/>
+        <rect x="22" y="4" width="34" height="6" fill="#2A2422"/>
+        <text x="39" y="9.2" text-anchor="middle" font-family="Consolas, monospace" font-size="6.4" font-weight="700" fill="#FF6B4A" letter-spacing="0.8">07:00</text>
+        <rect x="4" y="13" width="66" height="48" fill="#1A1817"/>
+        <rect x="6" y="15" width="62" height="44" fill="#F7F3EB"/>
+        <rect x="9" y="18" width="46" height="36" fill="#1A1817"/>
+        <rect x="22" y="24" width="3" height="3" fill="#F5D38E"/>
+        <rect x="25" y="27" width="3" height="3" fill="#F5D38E"/>
+        <rect x="39" y="24" width="3" height="3" fill="#F5D38E"/>
+        <rect x="36" y="27" width="3" height="3" fill="#F5D38E"/>
+        <rect x="22" y="27" width="20" height="13" fill="#F5D38E"/>
+        <rect x="26" y="31" width="2.5" height="2.5" fill="#1A1817"/>
+        <rect x="35.5" y="31" width="2.5" height="2.5" fill="#1A1817"/>
+        <rect x="31" y="34" width="2" height="1.8" fill="#C54822"/>
+        <rect x="17" y="32" width="4" height="1.2" fill="#F5D38E"/>
+        <rect x="17" y="35" width="4" height="1.2" fill="#F5D38E"/>
+        <rect x="43" y="32" width="4" height="1.2" fill="#F5D38E"/>
+        <rect x="43" y="35" width="4" height="1.2" fill="#F5D38E"/>
+        <rect x="13" y="46" width="3" height="1.5" fill="#C54822"/>
+        <rect x="16" y="47.5" width="2" height="1.5" fill="#C54822"/>
+        <rect x="13" y="49" width="3" height="1.5" fill="#C54822"/>
+        <rect x="21" y="49" width="5" height="1.5" fill="#F7F3EB"/>
+        <rect x="58" y="19" width="6" height="6" fill="#1A1817"/>
+        <rect x="60" y="21" width="2" height="2" fill="#C54822"/>
+        <rect x="58" y="29" width="6" height="2" fill="#1A1817"/>
+        <rect x="58" y="33" width="6" height="2" fill="#1A1817"/>
+        <rect x="58" y="41" width="7" height="1.5" fill="#1A1817"/>
+        <rect x="58" y="44" width="7" height="1.5" fill="#1A1817"/>
+        <rect x="58" y="47" width="7" height="1.5" fill="#1A1817"/>
+        <rect x="58" y="50" width="7" height="1.5" fill="#1A1817"/>
+        <rect x="12" y="61" width="50" height="3" fill="#1A1817"/>
+        <rect x="2" y="66" width="70" height="9" fill="#1A1817"/>
+        <rect x="4" y="68" width="66" height="5" fill="#FFFFFF"/>
+        <rect x="7" y="69.5" width="5" height="2" fill="#1A1817"/>
+        <rect x="14" y="69.5" width="5" height="2" fill="#1A1817"/>
+        <rect x="21" y="69.5" width="5" height="2" fill="#1A1817"/>
+        <rect x="28" y="69.5" width="16" height="2" fill="#1A1817"/>
+        <rect x="46" y="69.5" width="5" height="2" fill="#1A1817"/>
+        <rect x="53" y="69.5" width="5" height="2" fill="#1A1817"/>
+        <rect x="60" y="69.5" width="7" height="2" fill="#C54822"/>
+        <rect x="75" y="60" width="9" height="15" fill="#1A1817"/>
+        <rect x="77" y="62" width="5" height="11" fill="#FFFFFF"/>
+        <rect x="84" y="63" width="3" height="2" fill="#1A1817"/>
+        <rect x="85" y="65" width="2" height="5" fill="#1A1817"/>
+        <rect x="84" y="70" width="3" height="2" fill="#1A1817"/>
+        <rect x="77" y="54" width="1.5" height="4" fill="#C54822"/>
+        <rect x="81" y="52" width="1.5" height="5" fill="#C54822"/>
+      </svg>
+
+      <div class="story">
+        <p class="hook">一通神秘来电打进房间——世界将在 <span class="hl">7 分钟</span> 后毁灭。</p>
+        <p>坐在复古电脑前，用命令行直接操控房间里的真实物件。跨越时间联络另一端的陌生人，在档案柜、书墙与画作之间传递线索，在倒计时归零前寻找拯救世界的办法。</p>
+        <p class="meta-line"><strong>你的电脑，或许就是这个世界本身</strong>——游戏里的房间与抽屉，正与你本地的真实文件夹实时相通。</p>
+      </div>
+    </section>
+
+    <section class="tier1">
+      <div class="t1-cell">
+        <div class="t1-cmd"><span>&gt;</span>ls</div>
+        <div class="t1-text">
+          <strong>环顾四周</strong>
+          <p>列出当前目录，看看有什么值得注意。</p>
+        </div>
+      </div>
+      <div class="t1-cell">
+        <div class="t1-cmd"><span>&gt;</span>help</div>
+        <div class="t1-text">
+          <strong>不知道该怎么办？</strong>
+          <p>再听一遍 yafo777 的语音提示。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="tier2">
+      <div class="cmd-grid">
+        <div class="cmd-row">
+          <div class="k">cd 目录</div>
+          <div class="v">进入地点，打开抽屉或本子</div>
+        </div>
+        <div class="cmd-row">
+          <div class="k">cd .. / cd /</div>
+          <div class="v">退回上一级</div>
+        </div>
+
+        <div class="cmd-row">
+          <div class="k">cat 文件</div>
+          <div class="v">查看物品</div>
+        </div>
+        <div class="cmd-row">
+          <div class="k">run 设备</div>
+          <div class="v">使用眼前设备</div>
+        </div>
+
+        <div class="cmd-row">
+          <div class="k">q / quit</div>
+          <div class="v">退出查看</div>
+        </div>
+        <div class="cmd-row">
+          <div class="k">mv 物品 目标</div>
+          <div class="v">把物品移动到指定位置</div>
+        </div>
+
+        <div class="cmd-row">
+          <div class="k">mount 物品</div>
+          <div class="v">拿起物品随身携带</div>
+        </div>
+        <div class="cmd-row">
+          <div class="k">umount 物品</div>
+          <div class="v">放下物品</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="tier3">
+      <div class="cmd-grid">
+        <div class="cmd-row">
+          <div class="k">Tab</div>
+          <div class="v">自动补全</div>
+        </div>
+        <div class="cmd-row">
+          <div class="k">↑ ↓ ← →</div>
+          <div class="v">切换相邻抽屉或书格</div>
+        </div>
+        <div class="cmd-row">
+          <div class="k">PgUp / PgDn</div>
+          <div class="v">长文与目录翻页</div>
+        </div>
+        <div class="cmd-row">
+          <div class="k">Esc</div>
+          <div class="v">退出查看或挂断</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="tier4">
+      <div class="t4-item hl">
+        <div class="k">forever</div>
+        <div class="v">暂停 7 分钟倒计时</div>
+      </div>
+      <div class="t4-item">
+        <div class="k">sleep</div>
+        <div class="v">打开菜单</div>
+      </div>
+      <div class="t4-item">
+        <div class="k">reset</div>
+        <div class="v">重新开始</div>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <div class="footer-sign">yafo777 present</div>
+    </footer>
+  </div>
+
+  <!-- ======================= PAGE 2: CLEAN ROOM-BY-ROOM INTERACTIONS ======================= -->
+  <div class="page p2">
+    <!-- Band 1: Room & Studio -->
+    <section class="p2-band">
+      <div>
+        <div class="p2-sec-title">Room</div>
+        <div class="p2-table">
+          <div class="p2-tr"><div class="k">run computer</div><div class="v">启动电脑</div></div>
+          <div class="p2-tr"><div class="k">run phone</div><div class="v">接听或拨号</div></div>
+          <div class="p2-tr"><div class="k">run clock</div><div class="v">查看当前剩余倒计时</div></div>
+          <div class="p2-tr"><div class="k">run light</div><div class="v">开关桌面台灯</div></div>
+          <div class="p2-tr"><div class="k">cat card.txt</div><div class="v">查看名片</div></div>
+          <div class="p2-tr"><div class="k">run key</div><div class="v">使用钥匙</div></div>
+          <div class="p2-tr"><div class="k">cat cup / run cup</div><div class="v">查看杯子，喝水</div></div>
+          <div class="p2-tr"><div class="k">run keyboard</div><div class="v">试试眼前的键盘</div></div>
+        </div>
+      </div>
+
+      <div>
+        <div class="p2-sec-title">Studio</div>
+        <div class="p2-table">
+          <div class="p2-tr wide"><div class="k">cd diary</div><div class="v">翻开日记本</div></div>
+          <div class="p2-tr wide"><div class="k">cat 日期.txt</div><div class="v">阅读该日日记</div></div>
+          <div class="p2-tr wide"><div class="k">cd sketchbook</div><div class="v">打开画册</div></div>
+          <div class="p2-tr wide"><div class="k">cd easel</div><div class="v">查看画架</div></div>
+          <div class="p2-tr wide"><div class="k">run easel</div><div class="v">作画</div></div>
+          <div class="p2-tr wide"><div class="k">cat easel</div><div class="v">仔细观察画架上的画</div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Band 2: Lab (Full-width header + 2 balanced columns) -->
+    <section class="p2-lab-section">
+      <div class="p2-sec-title">Lab</div>
+      <div class="p2-lab-cols">
+        <div class="p2-table">
+          <div class="p2-tr"><div class="k">run radio</div><div class="v">输波段与频率，如 fm 106.1 / am 1070</div></div>
+          <div class="p2-tr"><div class="k">run mic</div><div class="v">输入想说的话并回车播音</div></div>
+          <div class="p2-tr"><div class="k">cd bookshelf</div><div class="v">去书墙</div></div>
+          <div class="p2-tr"><div class="k">cat note67</div><div class="v">查看书墙终端旁的使用便签</div></div>
+          <div class="p2-tr"><div class="k">mount computer</div><div class="v">拿起便携终端</div></div>
+          <div class="p2-tr"><div class="k">umount computer</div><div class="v">离开书墙前放回终端</div></div>
+          <div class="p2-tr"><div class="k">cd x01-y01</div><div class="v">进入第 01 列、第 01 层书格</div></div>
+          <div class="p2-tr"><div class="k">cat 1.txt</div><div class="v">在书格内阅读第 1 本书</div></div>
+          <div class="p2-tr"><div class="k">cat x01-y01-1</div><div class="v">按列、层、书号直接读指定书</div></div>
+          <div class="p2-tr"><div class="k">cd box</div><div class="v">打开书格中的蓝色文件盒</div></div>
+          <div class="p2-tr"><div class="k">cd folder1</div><div class="v">翻开文件夹</div></div>
+        </div>
+
+        <div class="p2-table">
+          <div class="p2-tr wide"><div class="k">cd workbench</div><div class="v">前往左侧工作台</div></div>
+          <div class="p2-tr wide"><div class="k">cd board</div><div class="v">查看拓图板</div></div>
+          <div class="p2-tr wide"><div class="k">run board</div><div class="v">打开拓图板灯</div></div>
+          <div class="p2-tr wide"><div class="k">cd cd-rack</div><div class="v">查看cd架</div></div>
+          <div class="p2-tr wide"><div class="k">cd player / cd dvd</div><div class="v">查看唱机或影碟机里的盘</div></div>
+          <div class="p2-tr wide"><div class="k">mv lp1.mp3 player</div><div class="v">将音频放进黑胶唱片机</div></div>
+          <div class="p2-tr wide"><div class="k">run player</div><div class="v">播放唱片</div></div>
+          <div class="p2-tr wide"><div class="k">run controller</div><div class="v">启动功放</div></div>
+          <div class="p2-tr wide sub"><div class="k">play / stop</div><div class="v">播放或停止</div></div>
+          <div class="p2-tr wide sub"><div class="k">reverse</div><div class="v">倒放唱片</div></div>
+          <div class="p2-tr wide"><div class="k">mv rain_window.mp4 dvd</div><div class="v">将影片放进 DVD 机</div></div>
+          <div class="p2-tr wide"><div class="k">run dvd</div><div class="v">播放光盘，按 Esc 退出</div></div>
+        </div>
+      </div>
+    </section>
+
+    <div>
+      <!-- Bottom Reference Strip: Easter Eggs + Final Command -->
+      <div class="p2-footer-strip">
+        <div class="p2-strip-box">
+          <strong>指令与彩蛋</strong>
+          <code>whoami</code> 看看自己是谁 · <code>date</code> 当前电脑时间<br>
+          <code>meow</code> · <code>dog</code> · <code>touch</code> · <code>mkdir</code> · <code>rm</code> · <code>sudo</code><br>
+          <code>rm -rf</code> · <code>sudo rm -rf</code>
+        </div>
+        <div class="p2-strip-box">
+          <strong>final</strong>
+          <code>sudo del all 物理地址</code><br>
+          卸载游戏
+        </div>
+      </div>
+
+      <footer class="footer">
+        <div class="footer-sign">yafo777 present</div>
+      </footer>
+    </div>
+  </div>
+
+</body>
+</html>

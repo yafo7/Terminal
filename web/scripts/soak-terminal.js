@@ -17,6 +17,13 @@ export async function atEntry({p,check,key,page,report}){
   }
   if(!phase)return false;
   if(phase==='cats'){
+    check(page('cleared')&&document.activeElement.id==='enter-room','Cleared launch skipped the menu');
+    key('Enter');
+    const deadline=performance.now()+12000;
+    while(!document.getElementById('cat-command')){
+      check(performance.now()<deadline,'Failed to enter the cat room from the keyboard');
+      await new Promise(requestAnimationFrame);
+    }
     const room=document.querySelector('.cleared-cats');
     const input=room?.querySelector('input');
     check(input&&document.activeElement===input&&room.querySelectorAll('canvas').length===2,'Missing cat room or computer');
@@ -51,12 +58,13 @@ export async function atEntry({p,check,key,page,report}){
     await wait;
   }
   check(page('title')&&!document.querySelector('.cleared-cats'),'Expected a new title');
-  check(!localStorage.getItem(p.clearedKey)&&!localStorage.getItem(p.openingCallKey),'Stale progress');
+  check(!localStorage.getItem(p.clearedKey)&&!localStorage.getItem(p.openingCallKey)&&!localStorage.getItem(p.heardLinesKey),'Stale progress');
   check(localStorage.getItem('terminal-ok.reduced-motion')==='true','Preferences deleted');
   await report('reset',{phase});
   if(phase==='ending'){
     localStorage.setItem(p.clearedKey,'true');
     localStorage.setItem(p.openingCallKey,'3');
+    localStorage.setItem(p.heardLinesKey,JSON.stringify(['virtual','knew','paper']));
     const wait=leaving('cats');
     location.reload();
     await wait;
@@ -139,7 +147,7 @@ export async function play({get,send,check,key,report,tick,until,idle,p}){
     endingReset(key);
     await wait;
   }
-  await send('cat photo2.png','q','run phone',p.labPhone,'echo 82460 > note.txt','cd workbench');
+  await send('cat photo2.png','q','run phone',p.labPhone,'echo 123 > note.txt','cd workbench');
   await until(idle);
   const input=document.activeElement;
   edit(input,'mv cd-rack/lp2');

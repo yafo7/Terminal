@@ -14,6 +14,7 @@ addEventListener('unhandledrejection',e=>errors.push(String(e.reason)));
 const canvas=document.querySelector('#stage canvas');
 canvas.addEventListener('webglcontextlost',()=>errors.push('WebGL context lost'));
 async function run(){
+  if(mode==='cats')return (await import('/__cats.js')).testCats({p,tick,check,errors});
   if(mode==='lifecycle'){
     const {loadStage}=await import('/stage.ts');
     const {finish}=await import('/optics.ts');
@@ -137,7 +138,7 @@ async function run(){
       programs:info.programs.length,heapMiB:Math.round((performance.memory?.usedJSHeapSize||0)/1048576),
       frames:stats(frames),walk:stats(walks)});
   };
-  const until=async (cond,limit=30000)=>{
+  const until=async (cond,limit=50000)=>{
     const begin=performance.now();
     do{
       await tick();
@@ -189,9 +190,16 @@ async function run(){
     const el=document.getElementById('command-'+get().sceneBus.cwd.split(':')[0]);
     check(el&&!el.readOnly,'No input for '+line);
     const closingAlbum=line==='q'&&get().sceneBus.cwd==='Room:/fileroom/cb4-1/sketchbook'&&get().sceneProps.viewing;
+    const origin=get().terminal;
+    const previous=[origin.prompt.textContent,origin.listing.textContent];
     el.value=line;
     el.dispatchEvent(new Event('input',{bubbles:true}));
     el.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+    if(origin.travelling){
+      check(origin.body.textContent==='正在前往...'&&origin.waiting,'Missing travel feedback on '+line);
+      check(origin.prompt.textContent===previous[0]&&origin.listing.textContent===previous[1],'Early path change on '+line);
+      await report('walking',{line,from:previous[0],to:get().sceneBus.cwd});
+    }
     if(closingAlbum){
       check(el.readOnly,'Album closing exposed an unlocked input before the next frame');
       el.value='cd ..';
@@ -233,16 +241,154 @@ async function run(){
     return JSON.stringify(Object.keys(files).sort().map(path=>[path,files[path]]));
   };
   const original=inventory();
-  titleBeds?.atDesk(get().mix);
+  await titleBeds?.atDesk(get().mix);
   await sampleInfo('start');
   const expiry=mode==='timeout'||mode==='expiry'?await import('/__expiry.js'):undefined;
-  const timeoutTest={get,canvas,p,check,send,report,until,idle,key,tick,inventory,original,mode};
+  async function continuePainting(captureCentre){
+    await until(s=>s.sceneProps.awaitingPaintingKey);
+    const {sceneProps,sceneBus,stage,playClock}=get();
+    const hint=button('voice-direction'),subtitle=button('voice-subtitle');
+    const centre=()=>stage.album.insert.getWorldPosition(stage.camera.position.clone()).project(stage.camera);
+    const first=centre();
+    check(Math.abs(first.x)<.04&&Math.abs(first.y)<.04,'Off-centre painting '+[first.x,first.y]);
+    check(!key('Enter',{repeat:true})&&sceneProps.awaitingPaintingKey,'Held Enter skipped the painting');
+    if(captureCentre)await captureCentre();
+    const began=playClock.now();
+    while(playClock.now()-began<3200){
+      check(!hint.textContent&&!subtitle.textContent&&sceneProps.awaitingPaintingKey,'Early marks cue');
+      await tick();
+    }
+    check(centre().distanceTo(first)<.001,'Drifting painting');
+    check(!key('m'),'First painting key not consumed');
+    await until(idle);
+    check(!sceneProps.awaitingPaintingKey&&centre().x>.35,'Painting did not settle to the right');
+    check(!button('command-Room').value,'First key leaked into shell');
+    const marksHeard=JSON.parse(localStorage.getItem(p.heardLinesKey)||'[]').includes('marks');
+    check(sceneBus.workshop.thinking===!marksHeard&&!subtitle.textContent,'Unexpected observation queue after settling');
+    await report('painting-input',{centred:first.x,right:centre().x});
+  }
+  const timeoutTest={get,canvas,p,check,send,report,until,idle,key,tick,inventory,original,mode,continuePainting};
   if(expiry&&sessionStorage.getItem('expired'))return expiry.reopen(timeoutTest);
   if(mode==='signal')return (await import('/__signal.js')).testCuts({get,canvas,p,check,send,report,until,idle,tick});
   if(mode==='lock')return (await import('/__lock.js')).testLock({get,canvas,check,send,report,until,idle,tick});
   if(mode==='radio')return (await import('/__radio.js')).testRadio({get,canvas,p,check,send,report,until,idle});
   if(mode==='controller')return (await import('/__controller.js')).testController({get,canvas,check,send,report,until,idle});
   if(terminalCheck)await terminalCheck.beforeOpening({get,check,key,report,original,tick});
+  const capture=async round=>{
+    if(mode!=='story'&&mode!=='workshop')return;
+    const {signal}=get(),render=signal.draw;
+    const still=document.createElement('canvas');
+    still.width=1080;still.height=480;
+    const ctx=still.getContext('2d',{willReadFrequently:true});
+    let ready=false;
+    signal.draw=function(time){
+      render.call(this,time);
+      ctx.drawImage(canvas,0,0,still.width,still.height);
+      ready=true;
+      signal.draw=render;
+    };
+    await until(()=>ready);
+    const colors=ctx.getImageData(0,0,still.width,still.height).data;
+    check(colors.some((c,i)=>i%4!==3&&c>90),'Blank scene '+round);
+    await report('frames',{round,cwd:get().sceneBus.cwd,subtitle:button('voice-subtitle').textContent,
+      data:still.toDataURL('image/jpeg',.91).split(',')[1]});
+  };
+  if(mode==='workshop'){
+    const {default:guide}=await import('/workshop-script.json');
+    const {dialogueSubtitle}=await import('/scene-sound.ts');
+    const cue=()=>button('voice-direction').textContent;
+    const arrow=async(name,path)=>{
+      await until(idle);
+      check(!key(name),'Arrow not consumed: '+name);
+      await until(idle);
+      cwd(path);
+    };
+    const checkInputArrows=()=>{
+      const input=document.activeElement;
+      const path=get().sceneBus.cwd;
+      check(input?.classList.contains('tok-term-sink')&&!input.value,'Expected an empty command line');
+      const checkLine=()=>{
+        const {value,selectionStart,selectionEnd}=input;
+        for(const name of ['ArrowUp','ArrowDown','ArrowLeft','ArrowRight']){
+          const native=key(name);
+          check(input.value===value&&input.selectionStart===selectionStart&&input.selectionEnd===selectionEnd,
+            name+' replaced the input or selection');
+          check(native===(name==='ArrowLeft'||name==='ArrowRight'),name+' misrouted while editing');
+          cwd(path);
+        }
+      };
+      if(path==='Room:/')checkLine();
+      input.value='cat ph';
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+      input.setSelectionRange(2,4);
+      checkLine();
+      check(key('ArrowUp',{isComposing:true}),'Arrow intercepted during composition');
+      input.value='';
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+    };
+    await send('ls');
+    await until(idle);
+    checkInputArrows();
+    await send('mount cup');
+    await until(idle);await capture(1);
+    await send('mount photo1.png');
+    check(get().sceneBus.carried?.name.startsWith('cup'),'Second item displaced the cup');
+    await send('umount','mount photo1.png');
+    await until(idle);await capture(2);
+    await send('umount','cd fileroom','cd cb2-2');
+    await until(s=>idle(s)&&cue()===guide.hints.takeCard);
+    await until(s=>s.sceneProps.drawers.get(s.stage.interactive.get('drawer:cb2-2')[0])?.amount===1);
+    await capture(3);
+    checkInputArrows();
+    await arrow('ArrowRight','Room:/fileroom/cb2-2');
+    await arrow('ArrowUp','Room:/fileroom/cb2-1');
+    await arrow('ArrowDown','Room:/fileroom/cb2-2');
+    await send('ls');
+    const before=get().terminal.body.textContent;
+    await command('help');
+    await until(()=>button('voice-subtitle').textContent===dialogueSubtitle('opening1',0));
+    check(before===get().terminal.body.textContent&&cue()===guide.hints.takeCard,'Help displaced the current text or direction');
+    const bounds=['voice-direction','voice-subtitle'].map(id=>button(id).getBoundingClientRect());
+    check(bounds.every(r=>r.width&&r.height&&r.left>=0&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1)&&
+      (bounds[0].bottom<=bounds[1].top+1||bounds[1].bottom<=bounds[0].top+1),'Overlapping captions '+JSON.stringify(bounds));
+    await send('mount card','cd /');
+    await until(s=>idle(s)&&cue()===guide.hints.placeCard);
+    await capture(4);
+    await send('umount card');
+    await until(idle);
+    get().select(4);
+    await until(s=>s.current===4&&idle(s));
+    await send('mount computer','cd x02-y02');
+    await until(idle);
+    checkInputArrows();
+    await arrow('ArrowRight','Lab:/bookshelf/x03-y02');
+    await arrow('ArrowLeft','Lab:/bookshelf/x02-y02');
+    await send('cd box','mount key.obj');
+    await until(idle);
+    check(get().stage.shelf.mounted&&get().sceneBus.carried?.name==='key.obj','Hand mount displaced the CRT');
+    await capture(5);
+    await send('umount key','cd ..','cd /bookshelf/x07-y03','mount 4');
+    await until(idle);
+    check(get().stage.shelf.mounted&&get().sceneBus.carried?.name==='4.txt','Missing hand-held book');
+    await capture(6);
+    await send('umount','cat 1.txt');
+    await until(idle);
+    const first=get().sceneProps.activeRead;
+    check(first?.key==='x07-y03-1','First binding not raised');
+    await command('cat 2.txt');
+    check(first.returning&&first===get().sceneProps.activeRead,'First volume did not start returning');
+    await until(idle);
+    check(get().sceneProps.activeRead?.key==='x07-y03-2'&&get().sceneProps.activeRead.progress===1,'Second binding not raised');
+    await command('cat 4');
+    await until(s=>idle(s)&&s.terminal.body.textContent.includes(p.finalDeleteAddress));
+    check(get().sceneProps.activeRead?.key==='x07-y03-4','Address volume not raised');
+    await capture(7);
+    await send('q','cd /');
+    await until(idle);
+    check(!get().terminal.travelling&&get().terminal.prompt.textContent==='Lab:/$','Did not arrive at Lab');
+    check(!get().renderer.getContext().getError(),'WebGL error during previews');
+    return {arrows:true,help:true,hand:true,layout:bounds};
+  }
   if(mode==='profile'){
     const {select,renderer}=get();
     for(let cycle=1;cycle<=Number(params.get('count'));cycle++){
@@ -364,10 +510,11 @@ async function run(){
     const {drawing}=await import('/artwork.ts');
     const archive='Room:/fileroom/cb4-1',album=archive+'/sketchbook';
     const book=()=>get().stage.album;
+    const expectedPrints=[...p.portfolio];
     const checkBook=async (name,closed=false)=>{
       await until(idle);cwd(album);
       const names=get().sceneBus.entries();
-      check(names.length===p.portfolio.length&&p.portfolio.every(n=>names.includes(n)),'Archive missing originals');
+      check(names.length===expectedPrints.length&&expectedPrints.every(n=>names.includes(n)),'Wrong archive contents: '+names);
       check(book().holding&&book().progress===(closed?book().raised:1),'Wrong binding pose before '+name);
       await command('cat '+name);
       await pageSettled(book().insert.parent.parent,.14);
@@ -479,23 +626,27 @@ async function run(){
     check(desk().holding&&!get().sceneProps.viewing,'Studio book dropped by q');
     await send('cd ..','cat easel');
     await until(s=>idle(s)&&!s.sceneProps.executing);
-    check(get().sceneBus.awaitingAnswer&&get().sceneProps.viewing,'No sheet at easel');
+    check(!get().sceneBus.awaitingAnswer,'An unpainted easel opened a confirmation');
+    await command('q');await until(idle);
+    check(inventory()===original,'Reading the empty easel modified the inventory');
+    await send('run easel','061225','cat easel');
+    await until(s=>idle(s)&&s.sceneProps.viewing);
     await report('single-print');
-    await command('y');
-    await until(idle);cwd(album);
-    const loose=()=>get().stage.scene.getObjectByName('Loose print');
-    check(!book().holding&&get().sceneProps.viewing&&loose()?.visible,'Unfiled painting shown as an album page');
-    await report('arrival',{drawn:false,loose:true});
-    await command('q');
-    await until(idle);
-    check(!loose()&&!get().sceneProps.viewing&&!book().holding,'A phantom sheet remained in the album');
-    await send('cd ..','cd sketchbook');
+    await continuePainting();
+    await until(s=>idle(s)&&s.sceneBus.cwd===album);
+    check(book().holding&&get().sceneProps.viewing,'Automatic return did not file the active print');
+    await report('arrival',{drawn:true,loose:false});
+    expectedPrints.push(p.dreamPaintingFile);
+    await closeBook();
+    await exitBook();
+    await send('cd sketchbook');
     await checkBook(p.portfolio[0],true);
     await checkBook(p.portfolio[2]);
     await checkBook(p.portfolio[1]);
+    await checkBook(p.dreamPaintingFile);
+    await until(s=>s.sceneBus.current.description.endsWith('\n《世界毁灭的纪念画》'));
     await closeBook();
     await exitBook();
-    check(inventory()===original,'Read or travel modified the inventory');
     return {prints:p.portfolio.length};
   }
   if(mode==='cycles'){
@@ -505,7 +656,8 @@ async function run(){
     }
     return {};
   }
-  const restarted=mode==='controls'&&sessionStorage.getItem('returning');
+  const restarted=mode==='controls'&&sessionStorage.getItem('returning')||
+    mode==='replay'&&sessionStorage.getItem('replay')==='repeat';
   check(get().opening?.phase===(restarted?'ringing':'tutorial'),'Wrong opening phase');
   const rest=ms=>new Promise(r=>setTimeout(r,ms));
   async function sleepCheck(ms,settings=false){
@@ -592,7 +744,12 @@ async function run(){
     await mouseCheck();
     await sleepCheck(650,true);
   }
-  for(const lesson of lessons){
+  if(mode==='replay'&&sessionStorage.getItem('replay')==='clean'){
+    check(![p.heardLinesKey,p.clearedKey].some(k=>localStorage.getItem(k))&&
+      localStorage.getItem(p.openingCallKey)==='0'&&get().opening.expected===lessons[0].command,'Reset did not restore the tutorial');
+    return {newPlayer:true};
+  }
+  for(const lesson of restarted?[]:lessons){
     await until(idle);
     const {terminal}=get();
     const hint=lesson.hint??lesson.command;
@@ -604,27 +761,34 @@ async function run(){
   check(!get().countdown.running,'Early countdown');
   await command('run phone');
   check(!get().countdown.running,'Clock started before the speech');
+  if(mode==='replay'){
+    const {dialogueSubtitle}=await import('/scene-sound.ts');
+    await until(()=>button('voice-subtitle').textContent===dialogueSubtitle(restarted?'opening2':'opening1',0));
+  }
   if(mode==='controls'){
     const sub=button('voice-subtitle');
     check(!sub.textContent&&!get().terminal.body.textContent,'Transcript before pickup');
-    for(const text of ['看看电子钟。','再过七分钟，世界就要毁灭了。','快行动！']){
+    const {dialogueSubtitle}=await import('/scene-sound.ts');
+    const spoken=new Set([dialogueSubtitle('opening1',0),dialogueSubtitle('opening1',20000)]);
+    for(const text of spoken){
       await until(()=>sub.textContent===text,10000);
       const rect=sub.getBoundingClientRect(),style=getComputedStyle(sub);
       check(!get().terminal.body.textContent&&!get().countdown.running,'Opening speech leaked to CRT or started clock');
       check(style.color==='rgb(255, 255, 255)'&&style.pointerEvents==='none'&&style.textAlign==='center'&&
         Math.abs(rect.left+rect.right-innerWidth)<2&&rect.top>innerHeight*.75&&rect.bottom<=innerHeight,'Subtitle layout');
     }
-    await report('opening-subtitles',{lines:3,viewport:[innerWidth,innerHeight]});
+    await report('opening-subtitles',{lines:spoken.size,viewport:[innerWidth,innerHeight]});
   }
   await until(s=>s.opening.phase==='playing');
   check(!button('voice-subtitle').textContent,'Caption left after opening call');
   const began=performance.now();
   check(get().countdown.running&&get().countdown.remaining===p.durationSeconds,'Expected full countdown');
   await sampleInfo('playing');
+  if(mode==='replay')return (await import('/__replay.js')).playAgain({...timeoutTest,sleepCheck,repeat:!!restarted});
   if(mode==='expiry')return expiry.shorten(timeoutTest,0);
   if(terminalCheck)return terminalCheck.play({get,send,check,key,report,tick,until,idle,p});
   if(mode==='controls'){
-    await send('cd fileroom/cb2-2','cd /room','cat card');
+    await send('cd fileroom/cb2-2','mount card.txt','cd /room','umount card.txt','cat card');
     await sleepCheck(1500);
     check(get().sceneProps.viewing,'Reading was cancelled by pause');
     await send('q','run phone');
@@ -635,7 +799,7 @@ async function run(){
       await command(number);
       await until(s=>s.sceneProps.receiverRaised);
       const from=performance.now();
-      while(get().current===old&&performance.now()-from<30000){
+      while(get().current===old&&performance.now()-from<50000){
         check(get().sceneProps.receiverRaised&&!get().sceneProps.returning,'Handset hung up before switch');
         await tick();
       }
@@ -645,8 +809,12 @@ async function run(){
       await report('connected',{old,current:get().current});
     };
     await phone(p.labPhone);
-    await send('cd bookshelf','mount computer','cd x02-y02','cd /lab','cd workbench');
+    const labScore=await titleBeds.labScore();
+    await send('cd bookshelf','mount computer','cd x02-y02');
+    await labScore('bookshelf');
+    await send('cd /lab','cd workbench');
     await until(idle);cwd('Lab:/workbench');
+    await labScore('workbench');
     await mouseCheck();
     await send('run controller');
     await sleepCheck(1050);
@@ -654,6 +822,10 @@ async function run(){
     check(get().transport.running,'Controller lost the pending start');
     await sleepCheck(1350);
     check(get().transport.running,'Vinyl stopped after resume');
+    // The motor starts before the stylus lands. Duck only after contact.
+    await until(s=>s.mix.beds.get('disc')?.startedAt!==undefined,6500);
+    check(get().mix.duck<.1,'Lab score competes with the record');
+    await labScore('vinyl');
     await send('run controller','stop','cd cd-rack','mv rain_window.mp4 dvd','cd ../DVD','run dvd');
     await until(s=>!s.sceneBus.readingDvd&&!s.sceneProps.dvd.busy);
     if(get().sceneBus.dvdDisc.path){
@@ -663,19 +835,32 @@ async function run(){
     }
     check(!get().movie.active&&!get().sceneProps.dvd.playing,'Empty DVD slot or Esc retained playback');
     await send('cd lab','cd bookshelf','mount computer','cd x07-y03','cd lab','echo 123 > note','run phone');
-    check(get().storage.snapshot.files['Lab:/']['note.txt']==='123','Test note was not written');
+    check(get().mix.duck===1,'Lab music did not recover after playback');
+    await labScore('table');
+    check(get().storage.snapshot.files['Lab:/']['note.txt']===p.roomPhone,'Callback number overwritten');
     await phone(p.roomPhone);
     await send('cd fileroom','cd room','run phone');
     await phone(p.labPhone);
-    await send('run radio',p.targetRadioChannel,'run mic');
+    await send('run radio',p.targetRadioChannel);
+    // Tuning also cues the microphone line. Check both the voice and
+    // the station after it reaches the speakers, not just the dial event.
+    const labBed=get().mix.beds.get('score');
+    await until(s=>s.sound.inDialogue&&s.mix.speaking,5000);
+    check(get().mix.duck===.13&&labBed?.clip==='lab','Missing Lab voice mix during the radio hint');
+    await until(s=>!s.sound.inDialogue&&s.mix.now>s.mix.beds.get('station')?.startedAt,20000);
+    check(get().mix.duck===.055&&get().mix.beds.get('score')===labBed,'Tuned station lost or masked by Lab');
+    await report('lab-score',{view:'station',duck:get().mix.duck});
+    await send('run mic');
     await sleepCheck(550);
     const otherLine='draw_your_dream.txt';
     await send(otherLine);
     await until(s=>idle(s)&&s.current===5);
-    const {default:captions}=await import('/voice-subtitles.json');
-    await until(()=>button('voice-subtitle').textContent===captions['painter-puzzled'][0].text);
+    const {default:script}=await import('/workshop-script.json');
+    await until(()=>button('voice-subtitle').textContent===script.lines.puzzled.zh);
     check(!get().terminal.body.textContent,'Unexpected text during the painter answer');
     await send('cd diary','cd /studio');
+    await until(idle);cwd('Studio:/diary');
+    await send('cat 061225','q','cd /studio');
     await until(idle);
     cwd('Studio:/');
     await mouseCheck();
@@ -685,15 +870,42 @@ async function run(){
     button('return-home').click();
     await new Promise(()=>{});
   }
+  const listened=()=>until(s=>idle(s)&&!s.sound.inDialogue&&!s.sceneBus.workshop.thinking);
+  const {default:guide}=await import('/workshop-script.json');
+  const directions=new Set();
+  const cueNode=button('voice-direction');
+  const cues=new MutationObserver(()=>{if(cueNode.textContent)directions.add(cueNode.textContent)});
+  const fullTour=mode==='tour';
+  if(mode==='story'||fullTour)cues.observe(cueNode,{childList:true});
+  if(fullTour){
+    await command('forever');
+    check(!get().countdown.running,'Timer not frozen for listening tour');
+  }
+  await send('ls','cd fileroom');
+  if(fullTour)await listened();
+  await command('cd cb2-2');
+  await until(idle);
+  await capture(1);
+  await listened();await capture(12);
+  await command('mount card.txt');
+  await until(idle);
+  check(get().sceneBus.carried?.name==='card.txt','Card was not lifted');
+  await capture(2);
+  await command('cd /');
+  await until(idle);await capture(3);
+  if(mode==='story'||fullTour)await until(()=>cueNode.textContent===guide.hints.placeCard);
+  await command('umount card.txt');
+  await until(idle);await capture(4);
   await send('cat card','q','run phone',p.labPhone);
   cwd('Lab:/');
-  if(mode==='timeout')await send('echo 82460 > note');
+  await until(idle);await capture(5);
   await command('cd bookshelf');
   await until(idle);
   check(!get().stage.shelf.mounted,'Shelf computer mounted without a command');
-  await send('mount computer','cd x02-y02','cd box');
+  await send('cat note67','q','mount computer','cd x02-y02','cd box');
+  await listened();
   check(get().stage.scene.getObjectByName('Index cb2-2'),'Missing exchange drawer label');
-  await command('mv key ../cb2-2');
+  await command('mv key.obj cb2-2');
   await until(idle);
   const drawer='Room:/fileroom/cb2-2';
   check('key.obj' in get().storage.snapshot.files[drawer],'Missing shared key');
@@ -716,7 +928,10 @@ async function run(){
     await report('elapsed',{elapsed:Math.round(performance.now()-began),revision:get().storage.snapshot.revision});
     return expiry.reload(1);
   }
-  await send('cd /','run phone',p.roomPhone,'cd fileroom/cb2-2','run key','cd /fileroom/cb3-2/diary');
+  await send('cd /','run phone',p.roomPhone,'cd fileroom/cb2-2');
+  if(mode==='story'||fullTour)await until(s=>idle(s)&&cueNode.textContent===guide.hints.useKey);
+  if(fullTour)await listened();
+  await send('run key','cd diary');
   await until(idle);
   const journal=get().stage.journal,holder=journal.drawer.getObjectByName('Archive diary');
   check(holder.visible&&journal.holding&&!get().sceneProps.viewing,'Missing closed diary');
@@ -731,9 +946,30 @@ async function run(){
   cwd('Room:/fileroom/cb3-2/diary');
   check(holder.matrix.equals(held)&&journal.holding&&!get().sceneProps.viewing,'q did not restore held diary');
   await report('held-diary');
-  await send('cat /fileroom/cb4-2/20c_broadcast','q','cd /','run phone',p.labPhone);
-  await send('run radio',p.targetRadioChannel,'run mic',p.targetMicPhrase);
-  await until(idle);cwd('Studio:/');await sampleInfo('studio');
+  await until(s=>s.sceneBus.workshop.ringing);
+  await send('cd /','run phone');
+  await listened();
+  await send('cd /fileroom/cb4-1','cd sketch','cat forest','cat road','cat tree');
+  await listened();
+  await send('cd /fileroom/cb3-2/diary','cat 061223');
+  await listened();
+  await send('cat 061231');
+  // A player can walk back to the desk while the rest of the line plays.
+  // Verify both recordings actually finished before dialling the phone.
+  if(fullTour)await listened();
+  else await until(s=>s.sound.inDialogue);
+  await send('q','cd /');
+  await listened();
+  const heard=id=>JSON.parse(localStorage.getItem(p.heardLinesKey)||'[]').includes(id);
+  check(heard('stranger')&&heard('callBack'),'A walk interrupted the diary exchange');
+  await send('run phone',p.labPhone);
+  await send('run radio',p.targetRadioChannel);
+  await listened();
+  await send('run mic',p.targetMicPhrase);
+  // The receiver replays the broadcast before the painter speaks. Waiting
+  // for the input alone would type cd diary before the response can begin.
+  await until(()=>cueNode.textContent===guide.hints.dream);
+  await listened();cwd('Studio:/');await sampleInfo('studio');
   const archiveInput=document.getElementById('command-Room');
   let lockedOnArrival;
   // A frame-by-frame driver usually misses the input handoff microtask.
@@ -741,38 +977,67 @@ async function run(){
     if(!archiveInput.disabled&&lockedOnArrival===undefined)lockedOnArrival=archiveInput.readOnly;
   });
   observer.observe(archiveInput,{attributes:true,attributeFilter:['disabled']});
-  await send('cd diary','cat '+p.dreamDiaryName,'q','run easel',p.dreamDiaryName,
-    'cd /easel','mv hometown /sketchbook','cd /sketchbook','cat hometown','q','cat easel','n','cat easel','y');
-  await until(idle);cwd('Room:/fileroom/cb4-1/sketchbook');await sampleInfo('painting');
+  await send('cd diary','cat '+p.dreamDiaryName,'q');
+  await listened();
+  await send('run easel',p.dreamDiaryName);
+  await listened();
+  await command('cat easel');
+  await continuePainting(()=>capture(13));
+  await until(s=>idle(s)&&s.sceneBus.cwd==='Room:/fileroom/cb4-1/sketchbook');await capture(6);await sampleInfo('painting');
   observer.disconnect();
   check(lockedOnArrival===true,'Premature keyboard release on arrival');
-  await send('cat '+p.portfolio[0],'cat hometown.png','q','mv hometown.png /fileroom/cb2-2');
+  await listened();
+  await command('mv hometown.png cb2-2');
   await until(idle);
   check(p.dreamPaintingFile in get().storage.snapshot.files[drawer],'Missing transferred painting');
   await send('cd /','run phone',p.labPhone,'cd /bookshelf','mount','cd x02-y02','cd cb2-2');
-  for(const location of ['cb2-2','drafting-board']){
-    await command('cat hometown.png');
-    await until(idle);
-    check(get().stage.scene.getObjectByName('Loose print')?.visible&&!get().sceneBus.boardActive,
-      'Missing or backlit loose print in '+location);
-    await command('q');
-    if(location==='cb2-2')await send('mv hometown.png /workbench/drafting-board','cd /workbench/drafting-board');
-  }
+  await listened();
+  await command('mount hometown.png');
+  await listened();await capture(7);
+  await command('cd workbench');
+  await until(idle);await capture(8);
+  if(mode==='story'||fullTour)await until(()=>cueNode.textContent===guide.hints.placePaper);
+  await command('umount hometown.png');
+  await listened();await capture(9);
+  check(!get().sceneBus.boardActive,'Board lit without run board');
   await command('run board');
-  check(!get().sceneBus.boardActive,'Lit an empty board');
-  await command('missing.png');
-  check(!get().sceneBus.boardActive,'Lit the board for a missing file');
-  await command('hometown.png');
   await until(s=>s.sceneBus.revealingCode);
+  const litAt=performance.now();
+  await until(s=>s.sound.inDialogue);
+  check(performance.now()-litAt>4750,'Early light-table speech');
   await sampleInfo('print');
-  await send('q','cd /bookshelf','mount computer','cd x07-y03','cat 4','q','cd /','run phone',p.roomPhone);
+  await until(s=>s.sceneBus.workshop.ringing);await capture(10);
+  await command('run phone');
+  await listened();
+  await send('q','cd /bookshelf','mount computer','cd x07-y03','cat 4');
+  check(get().sceneBus.boardActive,'Backlight lost power on leaving the bench');
+  const addressAt=performance.now();
+  await until(s=>s.sound.inDialogue);
+  check(performance.now()-addressAt>4750,'Address narration skipped its reading interval');
+  if(fullTour)await listened();
+  await send('q','cd /');
+  await listened();
+  check(heard('address')&&heard('really'),'Lost address dialogue while travelling');
+  await send('run phone',p.roomPhone);
   cwd('Room:/');
+  await until(s=>s.sceneBus.workshop.ringing);
+  await command('run phone');
+  await listened();await capture(11);
   await send('del all '+p.finalDeleteAddress,'sudo del all',p.finalDeleteAddress,'sudo del all wrong');
   check(!get().ending&&!get().ended&&!get().sceneBus.awaitingAnswer&&!localStorage.getItem(p.clearedKey),
     'Legacy, split or invalid deletion accepted');
   check(p.finalDeleteCommand==='sudo del all','Missing sudo gate');
+  cues.disconnect();
+  const missing=Object.keys(guide.hints).filter(id=>!directions.has(guide.hints[id]));
+  await report('directions',{missing,shown:directions.size,remaining:get().countdown.remaining});
+  if(mode==='story'||fullTour)check(!missing.length&&directions.has('run phone'),'Missing observed prompts: '+missing.join(', '));
+  if(fullTour){
+    await command('forever');
+    check(get().countdown.running,'Timer did not resume at the end of the tour');
+  }
   await send(p.finalDeleteCommand+' '+p.finalDeleteAddress);
   await until(s=>s.ended);
+  await until(()=>{const el=document.querySelector('.terminal-ending');return el&&Number(getComputedStyle(el).opacity)>=.999});
   check(localStorage.getItem(p.clearedKey)==='true','Finish flag missing');
   await sampleInfo('ending');
   return {elapsed:Math.round(performance.now()-began)};

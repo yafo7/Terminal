@@ -59,7 +59,7 @@ export function pageStep(key:string,ctrl:boolean){
   return 0;
 }
 
-export type CompletionMode='local'|'move-source'|'move-target';
+export type CompletionMode='local'|'move-source'|'move-target'|'mount'|'unmount';
 export type DirectoryLookup=(scope:string,mode:CompletionMode)=>readonly string[];
 type Completion={before:string;after:string;options:string[];index:number};
 
@@ -129,8 +129,8 @@ export class DirectoryIndex {
       // cd/cat take the full name, even when it contains spaces. For mv
       // complete just the argument at the cursor and preserve the other one.
       const cmd=typed.trimStart().split(/\s+/,1)[0]?.toLowerCase();
-      const head=cmd==='echo'?typed.match(/^\s*echo\b[^>]*>\s*/i):typed.match(/^\s*(?:cat|cd)\s+["']?/i);
-      if(cmd==='echo'&&!head)return;
+      const head=typed.match(/^\s*(?:cat|cd|mount|umount|unmount)\s+["']?/i);
+      if(cmd==='echo')return;
       const start=head?.[0].length??typed.search(/[^\s"']*$/);
       const word=typed.slice(start);
       const slash=Math.max(word.lastIndexOf('/'),word.lastIndexOf('\\'))+1;
@@ -138,16 +138,14 @@ export class DirectoryIndex {
       // Each argument and each path component needs a prefix of its own.
       if(!prefix.trim())return;
       const mount=/^(mount|umount|unmount)$/.test(cmd);
-      const mode=cmd!=='mv'?'local':/^\s*mv\s+["']?$/i.test(typed.slice(0,start))?'move-source':'move-target';
-      const names=mount?(onBookshelf(this.path)&&!scope?['computer']:[]):
-        lookup?.(scope,mode)??(scope?[]:this.entries);
+      const mode=mount?(cmd==='mount'?'mount':'unmount'):cmd!=='mv'?'local':/^\s*mv\s+["']?$/i.test(typed.slice(0,start))?'move-source':'move-target';
+      const names=lookup?.(scope,mode)??(mount?(onBookshelf(this.path)&&!scope?['computer']:[]):scope?[]:this.entries);
       const options:string[]=[];
       for(const name of names){
         if(!name.toLowerCase().startsWith(prefix))continue;
         const folder=name.endsWith('/');
         if(mode==='move-source'&&!folder&&!name.includes('.')&&name!=='drafting1')continue;
         if(mode==='move-target'&&!folder)continue;
-        if(cmd==='echo'&&(scope||name!=='note.txt'))continue;
         if(cmd==='cd'&&!folder&&name!=='easel')continue;
         if(cmd==='run'&&((name.includes('.')&&name!=='key.obj')||(folder&&!/^(player|dvd)\/$/i.test(name))))continue;
         if(cmd==='cat'&&!folder&&!name.includes('.')&&!['easel','drafting1'].includes(name))continue;

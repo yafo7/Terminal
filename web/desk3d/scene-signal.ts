@@ -22,7 +22,7 @@ export function signalFrame(elapsed:number,arrival?:number){
 const fragmentShader=`
   varying vec2 uv0;
   uniform sampler2D previous, nextFrame;
-  uniform float amount, blend, seconds, aspectA, aspectB, displayAspect, roll;
+  uniform float amount, blend, seconds, aspectA, aspectB, displayAspect, drift;
   uniform bool failure;
   float hash(vec2 v){
     vec3 q=fract(vec3(v.xyx)*vec3(.1031,.103,.0973));
@@ -40,16 +40,31 @@ const fragmentShader=`
   }
   void main(){
     vec2 p=uv0;
-    float rim=1.;
-    if(roll>0.){
-      // Roll the torn picture as a single plate, in square pixels. Fold
-      // the overscan into dark reflections instead of exposing empty wedges.
+    // Advect uneven tiles through a shallow current. Each samples the
+    // captured image around its own centre. The lens never rolls.
+    float shard=0.;
+    if(failure&&drift>0.){
       vec2 metric=vec2(displayAspect,1.);
-      float c=cos(roll),s=sin(roll);
-      vec2 at=mat2(c,s,-s,c)*((p-.5)*metric)/metric;
-      float outside=max(abs(at.x),abs(at.y));
-      rim=1.-.81*smoothstep(.5,.68,outside);
-      p=1.-abs(mod(.5+at/(1.+.14*abs(s)),2.)-1.);
+      float clock=floor(seconds*11.)/11.;
+      vec2 flow=vec2(.074*sin(p.y*6.4+clock*.93)+.053*cos(p.x*6.1-clock*.54),
+                     .052*cos(p.x*7.8+p.y*3.8+clock*.66));
+      vec2 river=p+drift*flow;
+      float band=floor(river.y*26.);
+      float wide=8.+floor(hash(vec2(band,3.))*12.);
+      vec2 grid=vec2(wide,26.);
+      float phase=hash(vec2(band,9.))+.34*drift*clock*(hash(vec2(band,5.))-.5);
+      vec2 tiles=river*grid+vec2(phase,0.);
+      vec2 index=floor(tiles);
+      float value=hash(index+17.2);
+      float weight=smoothstep(.18,.7,value+drift*.25);
+      vec2 local=(fract(tiles)-.5)/grid*metric;
+      float dir=hash(index+12.33)-.5;
+      float angle=drift*weight*dir*(2.4+1.7*sin(value*9.+clock*.81));
+      float c=cos(angle),s=sin(angle);
+      vec2 delta=(mat2(c,s,-s,c)*local-local)/metric;
+      delta+=drift*weight*vec2(dir*.32,.16*(hash(index+5.)-.5));
+      p=1.-abs(mod(p+drift*flow+delta,2.)-1.);
+      shard=weight;
     }
     float field=floor(seconds*14.);
     float row=floor(p.y*68.);
@@ -89,6 +104,11 @@ const fragmentShader=`
     q=1.-abs(mod(q,2.)-1.);
     float threshold=.12+.76*(.58*seed+.42*group);
     float m=smoothstep(threshold-.11,threshold+.11,blend);
+    if(failure){
+      float grain=1.+floor(amount*amount*(5.+27.*seed)*max(shard,group));
+      vec2 scale=vec2(displayAspect,1.)*720./grain;
+      q=mix(q,(floor(q*scale)+.5)/scale,smoothstep(.28,.86,amount)*step(.36,seed));
+    }
     vec3 c=cut(q,m);
     // Restrict colour breakup to the short, frayed ends of the streaks.
     float fray=factor*line;
@@ -98,7 +118,7 @@ const fragmentShader=`
       c.b=cut(q-d,m).b;
       c+=fray*vec3(.10,.045,.12)*fine;
     }
-    gl_FragColor=vec4(c*rim,1.);
+    gl_FragColor=vec4(c,1.);
   }`;
 
 class SignalSurface {
@@ -106,7 +126,7 @@ class SignalSurface {
   protected readonly u={
     previous:{value:null as T.FramebufferTexture|null},
     nextFrame:{value:null as T.FramebufferTexture|null},
-    amount:{value:0},blend:{value:0},seconds:{value:0},roll:{value:0},failure:{value:false},
+    amount:{value:0},blend:{value:0},seconds:{value:0},drift:{value:0},failure:{value:false},
     aspectA:{value:1},aspectB:{value:1},displayAspect:{value:1}
   };
   protected readonly quad=new FullScreenQuad(new T.ShaderMaterial({
@@ -153,12 +173,12 @@ export class SceneSignal extends SignalSurface {
   }
   // An alarm may run between animation frames, after WebGL has discarded
   // its drawing buffer. Repaint the exact cut or lens before taking the copy.
-  lose(repaint:()=>void,reduced:boolean){
+  lose(repaint:()=>void,reduced:boolean,deleting=false){
     if(this.u.previous.value)this.quad.render(this.renderer);
     else repaint();
     const source=this.capture();
     this.cancel();
-    return new SignalLoss(this.renderer,source,reduced);
+    return new SignalLoss(this.renderer,source,reduced,deleting);
   }
   // Called after the final colour grade on the two capture frames only.
   // While the GLB loads, keep drawing the signal without rendering either set.
@@ -207,12 +227,14 @@ export class SceneSignal extends SignalSurface {
 // mid-walk. No room rendering, DOM animation or busy-wait during the loss.
 export class SignalLoss extends SignalSurface {
   private readonly reduced:boolean;
+  private readonly deleting:boolean;
   private last?:number;
   private elapsed=0;
   private drawn=-1;
-  constructor(renderer:T.WebGLRenderer,source:T.FramebufferTexture,reduced:boolean){
+  constructor(renderer:T.WebGLRenderer,source:T.FramebufferTexture,reduced:boolean,deleting=false){
     super(renderer);
     this.reduced=reduced;
+    this.deleting=deleting;
     const u=this.u;
     u.failure.value=true;
     u.previous.value=u.nextFrame.value=source;
@@ -228,13 +250,13 @@ export class SignalLoss extends SignalSurface {
     // window while still reporting it as visible. Keep wall-clock timing.
     if(this.last!==undefined)this.elapsed+=T.MathUtils.clamp(now-this.last,0,1000);
     this.last=now;
-    const f=lossFrame(this.elapsed,this.reduced);
+    const f=lossFrame(this.elapsed,this.reduced,this.deleting);
     const stamp=this.reduced?this.elapsed:f.field;
-    // Repeated fields cost no GPU work. Only the roll needs up to 60 fps.
-    if(!f.done&&this.drawn>=0&&stamp-this.drawn<(f.roll&&!this.reduced?16:32))return false;
+    // Held fields require no GPU work.
+    if(!f.done&&this.drawn>=0&&stamp-this.drawn<32)return false;
     this.drawn=stamp;
     this.u.amount.value=f.strength;
-    this.u.roll.value=f.roll;
+    this.u.drift.value=f.drift;
     this.u.seconds.value=f.field/1000;
     this.quad.render(this.renderer);
     return f.done;

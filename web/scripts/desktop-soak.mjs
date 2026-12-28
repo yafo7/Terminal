@@ -10,7 +10,10 @@ import {PUZZLE_CONFIG as config} from '../desk3d/puzzleConfig.ts';
 if(!process.argv[2])throw Error('Pass the extracted game directory');
 const src=resolve(process.argv[2]),dest=mkdtempSync(resolve('.build/desktop-test-'));
 const story=process.argv[3]==='story';
-const menus=process.argv[3]==='controls';
+const fullscreen=process.argv[3]==='fullscreen';
+const menus=process.argv[3]==='controls'||fullscreen;
+const ending=process.argv[3]==='ending';
+const replay=process.argv[3]==='replay';
 const archive=join(src,'resources/app.asar');
 if(!existsSync(archive))throw Error(archive);
 const main=join(dest,'resources/app/main.cjs');
@@ -20,14 +23,14 @@ const code=readFileSync(main,'utf8');
 if(!code.includes('async function selfCheck()'))throw Error('Missing test entry');
 // Register a watcher in the isolated test process before the fixed QA entry.
 // Check the real deadline before the short built-in disk probe does a reset.
-function observe(content,root,fs,join,story,portfolio){
+function observe(content,root,fs,join,story,portfolio,callback){
   const note=join(root,'Lab','note.txt');
   const album=join(root,'Room','fileroom','cb4-1','sketchbook');
   const moved=join(root,'Room','fileroom','cb2-2',portfolio[0]);
   content.on('console-message',event=>{
     if(!event.message.startsWith('THREE.'))console.log('GAME',event.message);
     if(event.message==='EXTERNAL'){
-      if(fs.readFileSync(note,'utf8')!=='82460')throw Error('Echo did not reach disk');
+      if(fs.readFileSync(note,'utf8')!==callback)throw Error('Missing callback note');
       fs.writeFileSync(note,'00731');
       fs.writeFileSync(join(root,'Lab','qa-roundtrip.txt'),'edited-outside');
       if(!story)fs.renameSync(join(album,portfolio[0]),moved);
@@ -57,33 +60,126 @@ function observe(content,root,fs,join,story,portfolio){
       console.log('DISK-ROUTE-OK');
       return;
     }
-    if(fs.readFileSync(note,'utf8')!==''||fs.existsSync(moved)||fs.existsSync(join(root,'Lab','qa-roundtrip.txt')))
+    if(fs.readFileSync(note,'utf8')!==callback||fs.existsSync(moved)||fs.existsSync(join(root,'Lab','qa-roundtrip.txt')))
       throw Error('Disk did not reset');
     console.log('DISK-RESET-OK');
   };
 }
-const test=code.split('async function selfCheck()')[0]
-  .replace('60000).unref','545000).unref')
+// Chromium can render an invisible native window once per second. Use an
+// offscreen compositor for the disposable copy. Timers and game code run
+// unmodified, including the seven-minute deadline and the audio clock.
+const engine=code.split('async function selfCheck()')[0]
+  .replace('webPreferences:{sandbox:true','webPreferences:{offscreen:true,sandbox:true')
+  .replace('const content=win.webContents;',`const content=win.webContents;
+    content.setFrameRate(60);
+    content.on('paint',()=>{});
+    content.startPainting();`)
+  .replace('60000).unref','545000).unref');
+const test=engine
   .replace('const status=await content.executeJavaScript',
-    'const verifyReset=('+observe.toString()+')(content,root,fs,join,'+story+','+JSON.stringify(config.portfolio)+');const status=await content.executeJavaScript')
-  .replace('if(status.ok){','verifyReset();if(status.ok){');
+    'const verifyReset=('+observe.toString()+')(content,root,fs,join,'+story+','+JSON.stringify(config.portfolio)+','+JSON.stringify(config.roomPhone)+');const status=await content.executeJavaScript')
+  .replace('if(status.ok){',`
+    if(status.awaitClose){
+      // The normal self-check exits immediately. This probe instead waits
+      // for the real game's round:complete IPC and native window close.
+      const began=Date.now();
+      win.once('closed',()=>console.log('DISK-ENDING-CLOSED',Date.now()-began));
+      setTimeout(()=>app.exit(3),30000).unref();
+      return;
+    }
+    verifyReset();if(status.ok){`);
 if(!test.includes('verifyReset()'))throw Error('Missing desktop probe');
-const args=JSON.stringify([lessons.map(l=>l.command),config,story]);
+const args=JSON.stringify([lessons.map(l=>l.command),config,story,ending]);
 if(menus){
   const probe=code.replace('const status=await content.executeJavaScript',
-    'return ('+checkMenus.toString()+')(content,win,root,seed,fs,join);const status=await content.executeJavaScript');
+    'return ('+checkMenus.toString()+')(content,win,root,seed,fs,join,'+fullscreen+');const status=await content.executeJavaScript');
   if(probe===code)throw Error('Desktop menu probe missing');
   writeFileSync(main,probe);
-}else writeFileSync(main,test+'\nasync function selfCheck(){return ('+play.toString()+')(...'+args+')}');
+}else if(!replay)writeFileSync(main,test+'\nasync function selfCheck(){return ('+play.toString()+')(...'+args+')}');
 try{
   const exe=existsSync(join(dest,'TerminalSeven.exe'))?'TerminalSeven.exe':basename(src)+'.exe';
-  const result=spawnSync(join(dest,exe),['--self-check'],{windowsHide:true,stdio:'inherit',timeout:550000});
-  if(result.status!==0)throw result.error??Error('Desktop soak failed '+result.status);
+  const launch=()=>{
+    const result=spawnSync(join(dest,exe),['--self-check'],{windowsHide:true,stdio:'inherit',timeout:550000});
+    if(result.status!==0)throw result.error??Error('Desktop soak failed '+result.status);
+  };
+  if(ending){
+    // Keep a single temporary profile across the real victory close and
+    // next launch. Never seed the completed flag or use the player's data.
+    const profile=mkdtempSync(join(dest,'after-ending-'));
+    const isolated=source=>source.replace("fs.mkdtempSync(join(app.getPath('temp'),'terminal-seven-check-'))",JSON.stringify(profile));
+    const round=isolated(readFileSync(main,'utf8'));
+    if(!round.includes(JSON.stringify(profile)))throw Error('Missing isolated ending profile');
+    writeFileSync(main,round);
+    launch();
+    writeFileSync(main,isolated(engine)+'\nasync function selfCheck(){return ('+checkAfterEnding.toString()+')('+JSON.stringify(config.clearedKey)+')}');
+    launch();
+  }
+  else if(!replay)launch();
+  else{
+    // Reuse only this disposable profile for three separate native launches.
+    const profile=mkdtempSync(join(dest,'profile-'));
+    const probe=engine.replace("fs.mkdtempSync(join(app.getPath('temp'),'terminal-seven-check-'))",JSON.stringify(profile))
+      .replace('const status=await content.executeJavaScript',`
+        content.on('console-message',event=>{if(event.message.startsWith('REPLAY'))console.log(event.message)});
+        const status=await content.executeJavaScript`)
+      .replace(/if\(status\.ok\)\{[\s\S]*$/, `
+        if(!status.ok)throw Error('Replay probe failed');
+        if(!status.reset){
+          content.stopPainting();
+          await new Promise(resolve=>setTimeout(resolve,250));
+          win.close();
+        }
+      }
+    }`);
+    if(!probe.includes(JSON.stringify(profile))||!probe.includes('Replay probe failed'))throw Error('Missing replay probe');
+    for(const pass of [1,2,3]){
+      writeFileSync(main,probe+'\nasync function selfCheck(){return ('+play.toString()+')(...'+args+','+pass+')}');
+      launch();
+    }
+  }
 }finally{rmSync(dest,{recursive:true,force:true,maxRetries:5,retryDelay:500})}
+
+async function checkAfterEnding(clearedKey){
+  const wait=()=>new Promise(resolve=>setTimeout(resolve,75));
+  const start=performance.now();
+  while(!document.querySelector('#game-menu[data-page="cleared"] [data-scene="live"]')){
+    if(performance.now()-start>15000)throw Error('Postgame CRTs did not render on the second launch');
+    await wait();
+  }
+  if(document.querySelector('#cat-command,#command-Room,#start-game')||
+    document.getElementById('enter-room')?.textContent!=='进入房间')throw Error('Wrong second launch menu');
+  document.getElementById('enter-room').click();
+  while(!document.getElementById('cat-command')){
+    if(performance.now()-start>18000)throw Error('Postgame did not open on the second launch');
+    await wait();
+  }
+  await document.fonts.ready;
+  const input=document.getElementById('cat-command'),screen=document.querySelector('.cat-crt [role="status"]');
+  const welcome='welcome to cats world！';
+  if(localStorage.getItem(clearedKey)!=='true'||screen?.textContent!==welcome||screen.scrollHeight>screen.clientHeight+1||
+    screen.scrollWidth>screen.clientWidth+1)throw Error('Missing or clipped greeting on the second launch');
+  const press=key=>input.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
+  input.value='ls';
+  press('Enter');
+  if(!screen.textContent.includes('ls'))throw Error('Cat CRT ignored input');
+  press('Escape');
+  if(screen.textContent!==welcome)throw Error('Escape did not restore the greeting');
+  const audio=new OfflineAudioContext(2,1,48000);
+  const seconds={};
+  for(const clip of ['cats.mp3','cats-tap.wav','cats-bat.wav','cats-hop.wav','cats-kiss.wav']){
+    const response=await fetch('./audio/'+clip);
+    if(!response.ok)throw Error('Missing packaged '+clip);
+    const buffer=await audio.decodeAudioData(await response.arrayBuffer());
+    if(!buffer.getChannelData(0).some(v=>Math.abs(v)>.001))throw Error('Silent '+clip);
+    seconds[clip]=+buffer.duration.toFixed(3);
+  }
+  if(Math.abs(seconds['cats.mp3']-32)>.05)throw Error('Unexpected postgame loop duration');
+  return {ok:true,afterEnding:screen.textContent,seconds};
+}
 
 // This run uses the same hidden, disposable application and GameFiles as the
 // disk route above. Navigation and window.close() must both reach Electron.
-async function checkMenus(content,win,root,seed,fs,join){
+async function checkMenus(content,win,root,seed,fs,join,fullscreen){
   console.log('MENU-TITLE');
   const run=fn=>content.executeJavaScript('('+fn.toString()+')()',true);
   const wait=ms=>new Promise(r=>setTimeout(r,ms));
@@ -106,12 +202,80 @@ async function checkMenus(content,win,root,seed,fs,join){
       content.sendInputEvent({type,...point,button,clickCount:1});
     await wait(120);
   };
+  const button=async id=>{
+    // The native buttons precede the GLB, so wait for their projected
+    // positions before sending a physical click. The fallback is static.
+    await ready(()=>!document.querySelector('#game-menu .menu-room[data-scene="pending"]'));
+    const point=await content.executeJavaScript(`(()=>{
+      const el=document.getElementById(${JSON.stringify(id)});
+      if(!el)throw Error('Missing menu button '+${JSON.stringify(id)});
+      const r=el.getBoundingClientRect();
+      const x=r.x+r.width/2,y=r.y+r.height/2;
+      if(document.elementFromPoint(x,y)?.id!==${JSON.stringify(id)})throw Error('Button outside menu '+${JSON.stringify(id)});
+      return [x,y];
+    })()`);
+    await click(...point);
+  };
+  const original=win.getContentBounds();
+  const display=require('electron').screen.getDisplayMatching(win.getBounds()).bounds;
+  async function verifyFull(expected,step){
+    let state;
+    for(let attempt=0;attempt<35;attempt++){
+      const ui=await run(()=>{
+        const control=document.getElementById('toggle-screen');
+        return {pressed:control?.getAttribute('aria-pressed'),disabled:control?.disabled,focus:document.activeElement?.id,
+          html:!!document.fullscreenElement,width:innerWidth,height:innerHeight};
+      });
+      const bounds=win.getContentBounds(),target=expected?display:original;
+      state={ui,native:win.isFullScreen(),bounds,target};
+      if(state.native===expected&&ui.pressed===String(expected)&&!ui.disabled&&!ui.html&&
+        Math.abs(ui.width-target.width)<=1&&Math.abs(ui.height-target.height)<=1&&
+        Math.abs(bounds.width-target.width)<=1&&Math.abs(bounds.height-target.height)<=1){
+        console.log('SETTINGS-FULLSCREEN',step,expected,ui.width,ui.height);
+        return;
+      }
+      if(ui.disabled)break;
+      await wait(75);
+    }
+    throw Error(step+' expected fullscreen='+expected+' '+JSON.stringify(state));
+  }
+  async function verifyScene(expected){
+    await ready(()=>document.activeElement?.id==='command-Room'&&!document.activeElement.readOnly);
+    const scene=await run(()=>{
+      const canvas=document.querySelector('#stage > canvas');
+      const {x,y,width,height}=canvas.getBoundingClientRect();
+      return {x,y,width,height,viewWidth:innerWidth,viewHeight:innerHeight,ratio:canvas.width/canvas.height};
+    });
+    const target=expected?display:original;
+    if(win.isFullScreen()!==expected||Math.abs(scene.viewWidth-target.width)>1||
+      Math.abs(scene.viewHeight-target.height)>1||Math.min(Math.abs(scene.x),Math.abs(scene.y))>1||
+      Math.abs(2*scene.x+scene.width-scene.viewWidth)>1||Math.abs(2*scene.y+scene.height-scene.viewHeight)>1||
+      Math.abs(scene.width/scene.height-scene.ratio)>.005||!scene.width||!scene.height)
+      throw Error('Bad scene layout '+JSON.stringify(scene));
+    console.log('SCENE-FOCUS-OK',JSON.stringify(scene));
+  }
   await ready(()=>!!document.getElementById('start-game'));
-  await click(...await run(()=>{
-    const r=document.getElementById('start-game').getBoundingClientRect();
-    return [r.x+r.width/2,r.y+r.height/2];
-  }));
+  if(fullscreen){
+    await button('open-settings');
+    await verifyFull(false,'title');
+    await button('toggle-screen');
+    await verifyFull(true,'click-on');
+    await button('settings-back');
+    await button('open-settings');
+    await verifyFull(true,'reopen');
+    await button('toggle-screen');
+    await verifyFull(false,'click-off');
+    await key('F11');
+    await verifyFull(true,'native-on');
+    await button('toggle-screen');
+    await verifyFull(false,'click-after-native');
+    await button('toggle-screen');
+    await verifyFull(true,'start-full');
+    await button('settings-back');
+  }
+  await button('start-game');
   await ready(()=>document.activeElement?.id==='command-Room'&&!document.activeElement.readOnly);
+  if(fullscreen)await verifyScene(true);
   console.log('MENU-ROOM');
   const note=join(root,'Lab','note.txt');
   fs.writeFileSync(note,'disk-menu');
@@ -139,6 +303,32 @@ async function checkMenus(content,win,root,seed,fs,join){
   await key('Down');
   await key('Return');
   await ready(()=>document.getElementById('game-menu').dataset.page==='settings');
+  if(fullscreen){
+    await verifyFull(true,'pause');
+    await button('toggle-screen');
+    await verifyFull(false,'pause-off');
+    await button('settings-back');
+    await button('resume-game');
+    await verifyScene(false);
+    for(const letter of 'sleep')await key(letter);
+    const resumed=await run(()=>({id:document.activeElement.id,value:document.activeElement.value}));
+    console.log('RESUME-INPUT',JSON.stringify(resumed));
+    if(resumed.id!=='command-Room'||resumed.value!=='sleep')throw Error('Lost input after resume');
+    await key('Return');
+    await ready(()=>!!document.querySelector('#game-menu[open][data-page="pause"] #open-settings'));
+    await button('open-settings');
+    await button('toggle-screen');
+    await verifyFull(true,'pause-on');
+    // The resized dialog can place a different control under the pointer.
+    // Select the full-screen button with the keyboard before pressing Enter.
+    content.sendInputEvent({type:'mouseMove',x:2,y:2});
+    for(let i=0;i<14&&!await run(()=>document.activeElement?.id==='toggle-screen');i++)await key('Down');
+    if(!await run(()=>document.activeElement?.id==='toggle-screen'))throw Error('Fullscreen unreachable by keyboard');
+    await key('Return');
+    await verifyFull(false,'keyboard-off');
+    await button('toggle-screen');
+    await verifyFull(true,'pause-again');
+  }
   await run(()=>{
     const volume=document.getElementById('volume-speech');
     volume.value='24';
@@ -152,6 +342,13 @@ async function checkMenus(content,win,root,seed,fs,join){
   console.log('MENU-RELOADED');
   await ready(()=>!!document.getElementById('start-game'));
   if(fs.readFileSync(note,'utf8')!==seed.files['Lab:/']['note.txt'])throw Error('Menu did not reset disk');
+  if(fullscreen){
+    await button('open-settings');
+    await verifyFull(true,'return-home');
+    await button('toggle-screen');
+    await verifyFull(false,'restore');
+    await button('settings-back');
+  }
   await run(()=>{
     document.getElementById('open-settings').click();
     if(document.getElementById('volume-speech').value!=='24')throw Error('Settings lost on reload');
@@ -162,10 +359,20 @@ async function checkMenus(content,win,root,seed,fs,join){
   await run(()=>{setTimeout(()=>document.getElementById('exit-game').click(),50)});
 }
 
-async function play(commands,p,story){
+async function play(commands,p,story,ending,pass=0){
   const wait=ms=>new Promise(r=>setTimeout(r,ms));
+  let frames=0,at=performance.now();
+  const sample=now=>{
+    frames++;
+    if(now-at>=12000){
+      console.log('frame rate',Math.round(frames*1000/(now-at)),document.visibilityState);
+      frames=0;at=now;
+    }
+    requestAnimationFrame(sample);
+  };
+  requestAnimationFrame(sample);
   const current=()=>[...document.querySelectorAll('input[id^="command-"]')].find(i=>!i.disabled);
-  const until=async(test,limit=35000)=>{
+  const until=async(test,limit=53000)=>{
     const at=performance.now();
     while(!test()){
       if(performance.now()-at>limit)throw Error('Timeout '+current()?.parentNode.textContent.slice(0,160));
@@ -190,16 +397,63 @@ async function play(commands,p,story){
     if(line==='cd sketchbook')await until(()=>input.previousElementSibling.textContent.includes('/sketchbook'),6000);
   }
   await until(()=>document.getElementById('start-game'));
+  const heard=()=>JSON.parse(localStorage.getItem(p.heardLinesKey)||'[]');
+  if(pass===2&&(!heard().includes('whereKey')||localStorage.getItem(p.openingCallKey)!=='1'))
+    throw Error('First process did not persist the completed call');
+  if(pass===3&&(heard().length||localStorage.getItem(p.openingCallKey)||localStorage.getItem(p.clearedKey)))
+    throw Error('Progress remained after reset');
   document.getElementById('start-game').click();
-  await until(()=>current()&&!current().readOnly);
-  for(const line of commands)await send(line,250);
+  await until(()=>!document.getElementById('game-menu').open&&current()&&!current().readOnly);
+  if(pass===3){
+    if(!current().parentNode.textContent.includes(commands[0]))throw Error('No tutorial after reset');
+    console.log('REPLAY-RESET-OK');
+    return {ok:true};
+  }
+  if(pass!==2)for(const line of commands)await send(line,250);
   await send('run phone');
   await until(()=>current()&&!current().readOnly);
   const start=performance.now();
+  if(pass){
+    if(localStorage.getItem(p.openingCallKey)!==String(pass))throw Error('Wrong opening order');
+    const clock=async()=>{await send('run clock');return current().parentNode.firstChild.textContent};
+    await send('forever');
+    const frozen=await clock();
+    await wait(1800);
+    if(frozen!==await clock()||!frozen.includes('min'))throw Error('Clock was not frozen');
+    await send('forever');
+    await wait(1500);
+    if(frozen===await clock())throw Error('Clock did not resume');
+    const captions=new Set(),subtitle=document.getElementById('voice-subtitle');
+    const watcher=new MutationObserver(()=>{if(subtitle.textContent)captions.add(subtitle.textContent)});
+    watcher.observe(subtitle,{childList:true});
+    await send('run phone');
+    await send(p.labPhone);
+    await until(()=>current()?.id==='command-Lab'&&!current().readOnly);
+    watcher.disconnect();
+    if(!heard().includes('whereKey')||(pass===2?captions.size!==2:captions.size<6))
+      throw Error('Unexpected call '+[...captions].join(' / '));
+    console.log('REPLAY-CALL-OK',pass,captions.size,frozen.split('\n')[0]);
+    if(pass===2)setTimeout(()=>void send('reset'),300);
+    return {ok:true,reset:pass===2};
+  }
+  if(ending){
+    await send(p.finalDeleteCommand+' '+p.finalDeleteAddress);
+    await until(()=>localStorage.getItem(p.clearedKey)==='true');
+    return {awaitClose:true};
+  }
+  const direction=()=>document.getElementById('voice-direction').textContent;
+  const pickup=async()=>{
+    await until(()=>direction()==='run phone');
+    await send('run phone');
+    await until(()=>current()&&!current().readOnly&&direction()!=='run phone');
+  };
+  if(story){
+    for(const line of ['cd /fileroom','cd cb2-2','mount card.txt','cd /','umount card.txt','cat card','q'])await send(line);
+  }
   await send('run phone');
   await send(p.labPhone,3200);
   await until(()=>current()?.id==='command-Lab');
-  await send('echo 82460 > note',1500);
+  await send('echo 01234 > note',500);
   console.log('EXTERNAL');
   await wait(2400);
   await send('cat note');
@@ -240,27 +494,38 @@ async function play(commands,p,story){
     await wall();
     await run('cd x02-y02','cd box','mv key ../cb2-2');
     await call(p.roomPhone);
-    await run('cd fileroom/cb2-2','run key','cd /fileroom/cb3-2/diary','cat 061223','cat 061225','cat 061231','q');
+    await run('cd fileroom/cb2-2','run key','cd diary','cat 061223','cat 061225','cat 061231','q');
     if(!current()?.previousElementSibling.textContent.includes('/diary'))throw Error('q left locked diary');
+    await send('cd /');
+    await pickup();
     await call(p.labPhone);
     await run('run radio',p.targetRadioChannel,'run mic',p.targetMicPhrase);
     await until(()=>current()?.id==='command-Studio');
-    await run('cd diary','cat '+p.dreamDiaryName,'q','run easel',p.dreamDiaryName,
-      'cd /easel','mv hometown /sketchbook','cd /sketchbook','cat hometown','q','cat easel','n','cat easel','y');
+    await until(()=>direction().startsWith('cd diary'));
+    await run('cd diary','cat '+p.dreamDiaryName,'q','run easel',p.dreamDiaryName,'cat easel');
     await until(()=>current()?.id==='command-Room');
     await until(()=>current()?.previousElementSibling.textContent.includes('/sketchbook'));
+    await wait(2200);
+    if(!current().readOnly||direction().includes('mv hometown'))throw Error('Premature painting release');
+    window.dispatchEvent(new KeyboardEvent('keydown',{key:' ',code:'Space',bubbles:true,cancelable:true}));
+    await until(()=>!current()?.readOnly&&direction().includes('mv hometown'));
+    if(current().value)throw Error('Continuation key leaked');
     await run('cat '+p.portfolio[1],'cat hometown.png','q');
     if(!current()?.previousElementSibling.textContent.includes('/sketchbook'))throw Error('q left archive');
     await run('mv hometown.png /fileroom/cb2-2');
     await call(p.labPhone);
     await wall();
-    await run('cd x02-y02','cd cb2-2','mv hometown.png /workbench/drafting-board','cd /workbench/drafting-board',
-      'run board','hometown.png');
-    await wait(3500);
+    await run('cd x02-y02','cd cb2-2','mount hometown.png','cd workbench',
+      'umount hometown.png','run board');
+    await pickup();
     await send('q');
     await wall();
-    await run('cd x07-y03','cat 4','q');
+    await run('cd x07-y03','cat 1','cat 2','cat 4');
+    await until(()=>current().parentNode.textContent.includes(p.finalDeleteAddress)&&heard().includes('really'));
+    await send('q');
     await call(p.roomPhone);
+    await pickup();
+    if(!current().parentNode.textContent.includes(p.finalDeleteAddress))throw Error('Room did not display the reported address');
     await send(p.finalDeleteCommand+' '+p.finalDeleteAddress);
     await until(()=>localStorage.getItem(p.clearedKey)==='true');
     return {ok:true,ms:Math.round(performance.now()-start)};

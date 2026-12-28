@@ -8,14 +8,14 @@ import { SceneCommandBus,type SceneKey,type TerminalFrame } from '../desk3d/scen
 import { MemoryRoomStorage } from '../desk3d/room-storage.ts';
 import rooms from '#rooms';
 
-function game(){
+function game(onForever?:()=>void,remainingSeconds?:()=>number){
   let scene:SceneKey='Room',pauses=0;
   const storage=new MemoryRoomStorage(rooms);
   const frames:TerminalFrame[]=[];
   const bus=new SceneCommandBus({
     storage,ids:{room:0,cabinet:1,lab:2,workbench:3,bookshelf:4,studio:5},
     getScene:()=>scene,select:id=>{scene=id<2?'Room':id<5?'Lab':'Studio'},
-    onSleep:()=>{pauses++},present:frame=>frames.push(frame)
+    onForever,remainingSeconds,onSleep:()=>{pauses++},present:frame=>frames.push(frame)
   });
   const send=(...lines:string[])=>{
     for(const line of lines)assert.ok(bus.handle(line),line);
@@ -27,7 +27,8 @@ function game(){
 test('sleep is a global command and cannot answer a device, replace the page or issue a move',()=>{
   const app=game();
   const {send,bus,frames,storage}=app;
-  assert.ok(send('help').description.includes('sleep'));
+  assert.ok(bus.suggestions().includes('sleep'));
+  assert.equal(send('help').description,'');
   const current=send('run phone'),before=storage.snapshot;
   assert.equal(send('  SLeeP '),current);
   assert.equal(app.pauses,1);
@@ -57,6 +58,43 @@ test('sleep preserves external text binding and one-shot expiry',t=>{
   assert.equal(frames.at(-1)?.command,'');
 });
 
+test('forever leaves the document, pending responses, scenes, and animation clock intact',()=>{
+  let now=0;
+  const timer=new Countdown(420,()=>now),motion=new PlayClock(()=>now);
+  timer.start();
+  const {send,bus,frames,storage}=game(()=>timer.toggleFreeze(),()=>timer.remaining);
+  const seed=storage.snapshot;
+  now=61300;
+  const clock=send('run clock');
+  assert.match(clock.description,/05min,59s/);
+  assert.equal(send('  FoREVER  '),clock);
+  now+=600000;
+  assert.equal(send('run clock').description,clock.description);
+  assert.ok(!timer.running&&!motion.paused);
+  assert.equal(motion.now(),now);
+  const page=send('cd fileroom/cb2-2','cat card');
+  assert.equal(send('forever'),page);
+  assert.equal(timer.running,true);
+  now+=2000;
+  const dial=send('q','cd /','run phone');
+  assert.equal(send('forever'),dial);
+  assert.equal(timer.remaining,357);
+  assert.equal(send('11098').cwd,'Lab:/');
+  const tune=send('cd workbench','cd /bookshelf','cd /','run radio');
+  assert.equal(send('forever'),tune);
+  assert.equal(timer.running,true);
+  send('fm 97.5','run mic','forever');
+  assert.ok(bus.microphoneActive);
+  assert.equal(send('draw ur dream').cwd,'Studio:/');
+  const diary=send('cd diary','cat 061225');
+  assert.equal(send('forever'),diary);
+  assert.ok(timer.running);
+  assert.equal(storage.snapshot,seed);
+  assert.ok(!frames.some(frame=>frame.command.trim().toLowerCase()==='forever'));
+  send('q','forever off');
+  assert.ok(timer.running,'only a standalone forever can toggle the timer');
+});
+
 test('current room name resolves at any depth without opening an unrelated root or a locked drawer',()=>{
   const {send}=game();
   for(const home of ['room','/ROOM','room/','/Room/','Room:/','/']){
@@ -72,7 +110,7 @@ test('current room name resolves at any depth without opening an unrelated root 
   assert.equal(send('cd room').cwd,'Lab:/');
   send('run radio','FM97.5','run mic','draw ur dream');
   for(const home of ['studio','/STUDIO','Studio:/','/']){
-    assert.equal(send('cd diary','cd '+home).cwd,'Studio:/');
+    assert.equal(send('cd diary','cat 061231','cd '+home).cwd,'Studio:/');
   }
 });
 

@@ -1,6 +1,7 @@
 import {isPreview,startMode} from './postgame.ts';
 
-// Decide before loading Three, the room files, sound or the opening phone.
+// A cleared run gets the orbital menu. Only the catalogue skips directly
+// to the cat room. Neither route starts Room, its file mirror or its phone.
 const url=new URL(location.href);
 let mode='game';
 try{mode=startMode(url,localStorage)}catch{/* Game is playable without storage. */}
@@ -12,11 +13,18 @@ if(mode==='cats'){
 else if(isPreview(url))await import('./main.ts');
 else {
   const {showTitle,titleLoaded}=await import('./game-menu.ts');
-  showTitle(()=>{
-    void import('./main.ts').catch(error=>{
+  const cleared=mode==='cleared';
+  showTitle(async()=>{
+    try{
+      if(cleared){
+        const {showCats}=await import('./cat-room.ts');
+        titleLoaded();
+        await showCats();
+      }else await import('./main.ts');
+    }catch(error){
       titleLoaded();
       document.querySelector('output')!.value=String(error);
       console.error(error);
-    });
-  });
+    }
+  },cleared);
 }

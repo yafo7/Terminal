@@ -1,0 +1,51 @@
+{
+  "$schema": "script-game-art-bible/v1",
+  "schemaVersion": "1.0.0",
+  "status": "draft",
+  "sourceHash": "sha256:ee0040e1242a0b6c339086f47de2efde56b1d5305dbf653902a64f50c707e192",
+  "style": {
+    "cases": "使用三间房原机型的裸机，保留按键和机身细节。",
+    "screens": "正式开始和暂停菜单使用字符猫及下方文字。独立样片保留纯文字对照。"
+  },
+  "palette": {
+    "space": "#000000",
+    "room": "#ffcc63",
+    "lab": "#72ceff",
+    "studio": "#fff8ed"
+  },
+  "characterRules": {
+    "source": "web/desk3d/cat-actors.ts",
+    "font": "Adwaita Mono"
+  },
+  "environmentRules": {
+    "space": "WebGL 纯黑清屏。只绘制少量由代码生成的三维星点，保留微弱明暗变化与视差。"
+  },
+  "compositionRules": {
+    "camera": "固定透视镜头，以 Room 为公转中心。机身可以在视野内重叠，近处遮挡远处。"
+  },
+  "lightingRules": {
+    "cases": "接触阴影烘焙到顶点，轮廓光和屏幕光跟随机身。",
+    "space": "仅在模型与玻璃边缘保留轮廓光和荧光屏辉光。"
+  },
+  "uiRules": {
+    "labels": "黄色电视 yafo，蓝色终端 777，白色电脑 present。文字绑定机身，鼠标靠近时切换为对应菜单文字。"
+  },
+  "motionRules": {
+    "input": "悬停切换菜单文字，公转速度不变。轻点机身或玻璃执行选项。拖动、长按或中断操作后松手均不执行选项。",
+    "free": "自由漂浮。松手后减速，最后抓取的一台留在最前面。",
+    "orbit": "黄色电视在中央，蓝色和白色的电脑沿倾斜轨道绕行，近大远小。松手后回到各自的位置或轨道。"
+  },
+  "accessibilityRules": {
+    "motion": "遵循系统减少动态效果设置。"
+  },
+  "prohibitedDrift": [
+    "背景图片",
+    "星河、星云或房间结构",
+    "强制把重叠的机身推开",
+    "样片触发正式游戏操作"
+  ],
+  "decisions": [
+    "正式游戏的开始与 sleep 暂停菜单共用有猫公转版。预览页不触发游戏操作。"
+  ],
+  "unresolved": []
+}

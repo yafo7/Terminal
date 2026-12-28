@@ -1,59 +1,25 @@
 // Vite development fixture, deliberately absent from the two release entries.
 // Sample the actual final framebuffer. No scan is made against the input UV mask.
 import * as T from 'three';
-import jsQR from 'jsqr';
+import {readPrint} from './print-read.ts';
 import {loadStage} from './stage.ts';
 import {finish} from './optics.ts';
 import {shotIndex} from './shots.ts';
 import {TerminalScreen} from './terminal-screen.ts';
 import {SceneCommandBus} from './scene-command-bus.ts';
 import {PUZZLE_CONFIG as config} from './puzzleConfig.ts';
-import {drawing,rememberDrawing} from './artwork.ts';
 
 const output=document.querySelector('output');
 const view=location.hash.slice(1)||'board';
 const set=({shelf:15,studio:16,room:12})[view]??14;
 const canvas=document.querySelector('#frame');
 const clock={value:3};
-// Second pass over the left side of the frame at different sampling scales
-// and exposures. It has no access to the UV position, mask, or payload.
-function bracket(frame,w,h,sampleWidth){
-  const width=Math.floor(sampleWidth*.45);
-  const target=document.createElement('canvas');
-  target.width=width;
-  target.height=Math.round(h*sampleWidth/w);
-  const ctx=target.getContext('2d');
-  ctx.drawImage(frame,0,0,sampleWidth,target.height);
-  const data=ctx.getImageData(0,0,width,target.height).data;
-  h=target.height;
-  const grey=new Uint8ClampedArray(width*h);
-  for(let i=0;i<grey.length;i++)
-    grey[i]=.2126*data[4*i]+.7152*data[4*i+1]+.0722*data[4*i+2];
-  // Quantise after testing the neighbouring exposure stops. Keeping a
-  // narrow range also separates weak ink on a bright backlit print.
-  for(const middle of [176,168,184,160,192,152,144,128,112,96,80]){
-    for(let i=0;i<grey.length;i++)
-      data[4*i]=data[4*i+1]=data[4*i+2]=128+12*(grey[i]-middle);
-    const hit=jsQR(data,width,h,{inversionAttempts:'dontInvert'});
-    if(hit)return hit.data;
-  }
-}
 async function check(){
   const renderer=new T.WebGLRenderer({canvas,antialias:false,powerPreference:'high-performance'});
   const post=finish(renderer,clock);
   const screen=new TerminalScreen(()=>true,set===16?'Studio':set===12?'Room':'Lab');
   const id=shotIndex(set);
   const stage=await loadStage(renderer,id,clock,screen.bitmap);
-  const params=new URLSearchParams(location.search);
-  if(set===14){
-    if(params.get('art')==='3'&&drawing('tree.png')){
-      rememberDrawing(config.dreamPaintingFile,drawing('tree.png'));
-      stage.syncPrint.registration.value=[.513,.465,.38];
-    }
-    if(params.has('p'))stage.syncPrint.registration.value=params.get('p').split(',').map(Number);
-    if(params.has('d'))stage.syncPrint.density.value=stage.syncPrint.smallDensity.value=Number(params.get('d'));
-    if(params.has('w'))stage.syncPrint.width.value=Number(params.get('w'));
-  }
   let scene='Room';
   const bus=new SceneCommandBus({
     ids:{room:0,cabinet:1,lab:2,workbench:3,bookshelf:4,studio:5},
@@ -79,11 +45,13 @@ async function check(){
       const picture=config.dreamPaintingFile;
       enter('run easel',config.dreamDiaryName);
       bus.update(performance.now()+config.paintMs+1);
-      enter('mv '+picture+' /sketchbook','cat easel','y','q',
-        'cd sketchbook','mv '+picture+' /fileroom/cb2-2');
+      enter('cat easel');
+      bus.update(performance.now()+config.observePaintingMs+1);
+      enter('mv '+picture+' cb2-2','cd /');
       call();
-      enter('cd /bookshelf/x02-y02/cb2-2','mv '+picture+' /workbench/drafting-board','cd /workbench/drafting-board');
-      if(view!=='dark')enter('run board',picture);
+      enter('cd /bookshelf/x02-y02/cb2-2','mount '+picture,'cd workbench',
+        'umount '+picture,'cd /workbench/drafting-board');
+      if(view!=='dark')enter('run board');
       if(!bus.boardDrawing)throw Error(bus.cwd);
       stage.syncPrint(bus.boardDrawing,bus.revealingCode,undefined,0);
       stage.syncPrint(bus.boardDrawing,bus.revealingCode,undefined,2000);
@@ -106,23 +74,14 @@ async function check(){
     if(!verify)break;
     scan.width=w;scan.height=h;
     ctx.drawImage(canvas,0,0);
-    const pixels=ctx.getImageData(0,0,w,h).data;
-    const read=p=>jsQR(p,w,h,{inversionAttempts:'dontInvert'})?.data;
-    const direct=read(pixels);
-    let contrast;
-    if(!direct)for(const sample of new Set([w,1600,1240])){
-      contrast=bracket(scan,w,h,sample);
-      if(contrast)break;
-    }
-    results.push(w+' '+(direct??(contrast?'contrast '+contrast:'—')));
+    results.push(w+' '+(await readPrint(scan,true)||'—'));
   }
   if(!verify){
     output.hidden=true;
     if(set===14){
       canvas.style.cursor='pointer';
       canvas.onclick=()=>{
-        if(bus.boardActive)enter('q');
-        else enter('run board',config.dreamPaintingFile);
+        enter('run board');
         function redraw(now){
           const ink=stage.syncPrint(bus.boardDrawing,bus.revealingCode,undefined,now);
           const light=stage.backlight.update(now,bus.boardActive);

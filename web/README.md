@@ -1,6 +1,6 @@
-# Terminal Seven · Web
+# terminalOk · Web
 
-[terminalOk1228 验收与交付](../docs/qa/terminalOk1228.md) · [12 月 27 日三室交接](../docs/design/closing-2026-12-27.md) · [文案工作台](http://127.0.0.1:5216/) · [现稿与素材](../docs/TerminalOK_文案工作台/待补现稿.md)
+[1229 交付与验收](../docs/qa/terminal1229.md) · [工作区检查](../docs/qa/workspace-2026-12-28.md) · [文案工作台](http://127.0.0.1:5216/) · [现稿与素材](../docs/TerminalOK_文案工作台/待补现稿.md)
 
 | 入口 | 用法 |
 | --- | --- |
@@ -8,7 +8,7 @@
 | [场景库](http://127.0.0.1:5208/library.html#scenes) | 打开固定机位。预览允许换场、调时、试画、名片校样及声音试听 |
 | [游戏入口](http://127.0.0.1:5208/) | 选择开始游戏，经教程和来电进入倒计时。输入 `sleep` 回车可暂停、调整设置或回主页 |
 
-三项入口放在素材库顶栏。游戏入口另开页面。带 `?preview=1#06` 的链接直达画室预览。首次进入正式游戏会记录开局。普通刷新和返回主页都保留通关标记及开场来电顺序，再次开始可跳过教学，等电话响后输入 `run phone`。只有接听才消耗一段来电。
+三项入口放在素材库顶栏。游戏入口另开页面。带 `?preview=1#06` 的链接直达画室预览。首次进入正式游戏会记录开局。未通关时再次开始可跳过教学，等电话响后输入 `run phone`。只有接听才消耗一段来电。通关后重开进入三台电脑的公转菜单，在黄色电视选择“进入房间”。场景库的猫猫房间预览可跳过菜单。
 
 七分钟归零后，本局文件复原，画面撕裂、间歇停顿、旋转后定格。此时游戏不再接收输入。桌面版需关闭窗口重新打开，Web 版刷新即可重新开始。
 
@@ -29,7 +29,7 @@
 | `npm run test:flow` | 复测新手教程、主线、存储、入口与通关隔离 |
 | `npm run verify` | 类型检查、资源检查和所有测试 |
 | `npm run proof` | 读取作者文件，生成离线校样页和 UTF-8 CSV 清单 |
-| `npm run stress` | 命令与重置压力测试，默认 1,000 轮 |
+| `npm run stress` | 在内存中测试名片、钥匙、作画、透光、读址和重置。默认 1,000 轮，其中 200 轮通关、800 轮中断 |
 | `npm run soak -- story 1920` | 在独立、静音的无界面浏览器内走完教程和游戏流程 |
 | `npm run soak -- terminal 1600` | 验证 CRT 补全虚影、输入法、换盘与重置后重新开局 |
 | `npm run soak -- pages 1600` | 检查档案室的目录页记忆、长文首页、第二页及末页，在 `.build/qa/` 留下终端画面 |
@@ -48,7 +48,7 @@
 | `npm run soak -- controller 1280` | 检查唱针、正反放的音频位置及直接启停 |
 | `npm run soak -- album 1440` | 验证档案室首访、日记连续翻阅、画作留边、未作画穿越、合书与归位 |
 | `npm run package:win` | 创建 Windows x64 试玩包，重新解压并自检 |
-| `npm run package:win -- terminalOk1228` | 统一命名程序、解压目录和 ZIP，保留游戏内标题 |
+| `npm run package:win -- terminal1229` | 仅在获准打包时使用，统一命名程序、解压目录和 ZIP，保留游戏内标题 |
 | `npm run build` → `npm run preview` | 完整 Web，输出 `desk3d/dist/` |
 | `npm run build:player` → `npm run preview:player` | 纯游玩 Web，输出 `.build/player/`，可交给桌面壳 |
 | `npm run acceptance:publish` | 测试后构建完整 Web，检查导出和 HTTP，再原子切换 5208 |

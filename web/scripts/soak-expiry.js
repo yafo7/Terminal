@@ -2,7 +2,8 @@
 // and use the same origin on reload to exercise the real save and voice order.
 import {SignalLoss} from '/scene-signal.ts';
 import {lossDuration} from '/signal-loss.ts';
-import captions from '/voice-subtitles.json';
+import {dialogueSubtitle} from '/scene-sound.ts';
+import {firstCall} from '/workshop.ts';
 
 export async function observe({get,canvas,check,report,until,key,inventory,original,p},round){
   const sheet=document.createElement('canvas'),w=400,h=225;
@@ -10,7 +11,7 @@ export async function observe({get,canvas,check,report,until,key,inventory,origi
   const ctx=sheet.getContext('2d');
   const draw=SignalLoss.prototype.draw;
   const stamps=[0,1600,2700,3900,5100,6050,6770,7650,lossDuration];
-  let index=0,holds=0,roll=0;
+  let index=0,holds=0,drift=0;
   SignalLoss.prototype.draw=function(time){
     const last=this.drawn;
     const done=draw.call(this,time);
@@ -20,7 +21,7 @@ export async function observe({get,canvas,check,report,until,key,inventory,origi
       ctx.drawImage(canvas,(index%3)*w,Math.floor(index/3)*h+(h-height)/2,w,height);
       index++;
     }
-    roll=this.u.roll.value;
+    drift=this.u.drift.value;
     return done;
   };
   await until(s=>s.ending,90000);
@@ -47,10 +48,10 @@ export async function observe({get,canvas,check,report,until,key,inventory,origi
   check(!document.getElementById('voice-subtitle').textContent&&!get().mix.clockRunning,'Sound or subtitle left running');
   check(!localStorage.getItem(p.clearedKey)&&localStorage.getItem(p.openingCallKey)===stamp,'Wrong progress saved');
   check(!get().renderer.getContext().getError(),'WebGL error');
-  await report('frames',{round,holds,roll,elapsed:Math.round(performance.now()-since),data:sheet.toDataURL('image/jpeg',.92).split(',')[1]});
+  await report('frames',{round,holds,drift,elapsed:Math.round(performance.now()-since),data:sheet.toDataURL('image/jpeg',.92).split(',')[1]});
   check(index===stamps.length,'Missing fields');
   const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches||localStorage.getItem('terminal-ok.reduced-motion')==='true';
-  check(reduced?roll>0&&roll<.2:roll>Math.PI*2&&holds>=3,'Unexpected rotation or missed holds');
+  check(reduced?drift===0:drift===1&&holds>=3,'Unexpected fragment drift or missed holds');
   const sample=i=>ctx.getImageData(i%3*w,Math.floor(i/3)*h,w,h).data;
   const held=frozen.getContext('2d').getImageData(0,0,frozen.width,frozen.height).data;
   let light=0;
@@ -83,11 +84,9 @@ export async function reopen(test){
   check(Number(localStorage.getItem(p.openingCallKey))===Math.min(round,3),'Reload consumed a call');
   await send('run phone');
   if(round<3){
-    const track=p.openingAudio[round].file;
-    for(const line of captions[track]){
-      await until(()=>document.getElementById('voice-subtitle').textContent===line.text,11000);
-      check(!countdown.running,'Clock started before '+track+' finished');
-    }
+    const opening=dialogueSubtitle(firstCall(round),0);
+    await until(()=>document.getElementById('voice-subtitle').textContent===opening,11000);
+    check(!countdown.running,'Clock started before the call finished');
   }
   await until(()=>opening.phase==='playing');
   check(countdown.running&&countdown.remaining===420,'Missing full new round');
@@ -106,16 +105,23 @@ export async function shorten(test,round){
   }
   if(round===2){
     await send('run phone',p.labPhone);
-    await until(s=>s.signal.cached);
+    await until(s=>s.signal.cached,50000);
+    const heard=JSON.parse(localStorage.getItem(p.heardLinesKey)||'[]');
+    test.check(heard.includes('agree')&&!heard.includes('whereKey')&&!heard.includes('drawer'),
+      'The outgoing side, interrupted observation and unheard reply were not distinguished');
   }
   if(round===3){
-    await send('run phone',p.labPhone,'run radio',p.targetRadioChannel,'run mic',p.targetMicPhrase);
+    await send('run phone',p.labPhone);
+    const plan=get().sceneBus.workshop.conversation;
+    test.check(!plan.short&&!plan.before.length&&plan.after.join()==='whereKey','Interrupted call did not resume on arrival');
+    await send('run radio',p.targetRadioChannel,'run mic',p.targetMicPhrase);
     await until(s=>s.current===5&&idle(s));
     await send('cd sketchbook');
     await until(idle);
   }
   if(round===4){
     await send('run phone',p.labPhone,'cd workbench/cd-rack','mv rain_window.mp4 dvd','cd ../DVD','run dvd');
+    test.check(get().sceneBus.workshop.conversation.short,'Completed conversation did not switch to short takes');
     // Expire while reading if the author has not supplied the movie yet.
     if(get().sceneBus.dvdDisc.path)await until(s=>s.movie.active&&s.sceneProps.dvd.playing);
     else await until(s=>s.sceneBus.readingDvd);

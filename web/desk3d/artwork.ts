@@ -21,7 +21,10 @@ async function decode(url:string,kind:PictureKind){
   await img.decode();
   const board=document.createElement('canvas');
   [board.width,board.height]=sizes[kind];
-  const ctx=board.getContext('2d',{alpha:false})!;
+  // These full-page sources are read back by the book and easel canvases.
+  // Keep their resampling off the WebGL queue, especially when the three
+  // archive pages are decoded together at the start of the first turn.
+  const ctx=board.getContext('2d',{alpha:false,willReadFrequently:kind==='atelier'})!;
   ctx.fillStyle=paperColor;
   ctx.fillRect(0,0,board.width,board.height);
   ctx.imageSmoothingQuality='high';

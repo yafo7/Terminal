@@ -1,6 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import script from '../desk3d/workshop-script.json' with {type:'json'};
+import lengths from '../desk3d/workshop-tracks.json' with {type:'json'};
 import {Countdown} from '../desk3d/countdown.ts';
 import {Opening,lessons,nextOpeningCall,returningPlayer,type IntroFrame} from '../desk3d/opening.ts';
 import {clearProgress} from '../desk3d/postgame.ts';
@@ -135,13 +137,16 @@ test('the opening description stays above the command on first display and retry
   assert.equal(next.hint,'ls');
 });
 
-test('the original voice manuscript stays intact independently of subtitles',()=>{
-  const manuscript=readFileSync(new URL('../../docs/design/history/opening-yuque-2026-12-27.md',import.meta.url),'utf8');
-  const lines=[...manuscript.matchAll(/^【开场电话\d】(.+)$/gm)].map(match=>match[1]);
-  assert.deepEqual(puzzle.openingCalls.map(text=>text.replaceAll('\n',' ')),lines);
+test('the three 1228 openings share an exact manuscript with the new voice subtitles',()=>{
+  assert.deepEqual(puzzle.openingCalls,[script.lines.opening1.zh,script.lines.opening2.zh,script.lines.opening3.zh]);
+  for(const key of Object.keys(script.lines)){
+    const audio=readFileSync(new URL('../desk3d/public/audio/workshop/'+key+'.mp3',import.meta.url));
+    assert.ok(audio.length>8000,key);
+    assert.ok(lengths[key as keyof typeof lengths]>900,key);
+  }
 });
 
-test('only answering advances 1, 2, 3, then a random take; the CRT stays clear during and after speech',async()=>{
+test('only answering advances 1, 2, 3, then a random take; the CRT explains ls and help only after the call',async()=>{
   let saved:string|null=null;
   const storage={getItem:()=>saved,setItem:(_key:string,v:string)=>{saved=v}};
   for(const [i,expected] of [0,1,2,2,0,1].entries()){
@@ -156,7 +161,7 @@ test('only answering advances 1, 2, 3, then a random take; the CRT stays clear d
     assert.equal(h.frames.at(-1)?.description,'');
     h.completion.resolve();
     await h.completion.promise;
-    assert.equal(h.frames.at(-1)?.description,'');
+    assert.equal(h.frames.at(-1)?.description,script.intro);
   }
   assert.equal(puzzle.openingCalls.length,3);
   assert.equal(puzzle.openingAudio.length,puzzle.openingCalls.length);
@@ -244,19 +249,24 @@ test('only the incoming call completion starts 420 seconds, and outgoing calls a
 test('incoming loop stops before lift and ends only when the actual audio source finishes',async t=>{
   const events:string[]=[];
   const clip=completionEvent();
+  let now=0;
+  t.mock.method(performance,'now',()=>now);
+  t.mock.timers.enable({apis:['setTimeout']});
+  t.mock.getter(mix,'clockRunning',()=>true);
   t.mock.method(mix,'bed',(slot:string,name:string)=>{events.push(slot+' '+name)});
   t.mock.method(mix,'stop',(slot:string)=>{events.push('stop '+slot)});
   t.mock.method(mix,'play',(name:string)=>{
     events.push(name);
-    if(name==='call3')return {completed:true,finished:clip.promise,stop:()=>{}};
+    if(name==='workshop/opening3')return {completed:true,finished:clip.promise,stop:()=>{}};
   });
   const sound=new SceneSound();
   sound.ring();
   assert.deepEqual(events,['incoming bell']);
   let ended=false;
   const answer=sound.answer(2).then(()=>{ended=true});
+  now=750;t.mock.timers.tick(now);
   await Promise.resolve();
-  assert.deepEqual(events,['incoming bell','stop incoming','lift','call3']);
+  assert.deepEqual(events,['incoming bell','stop incoming','lift','workshop/opening3']);
   assert.equal(ended,false);
   clip.resolve();
   await answer;
@@ -280,19 +290,18 @@ test('interrupting a free-form replay clears only its own static, exactly once',
   assert.deepEqual(events,['relay','stop relay']);
 });
 
-for(const [index,take] of puzzle.openingAudio.entries())test('no-audio fallback matches '+take.file,async t=>{
-  const file=readFileSync(new URL('../desk3d/public/audio/'+take.file+'.wav',import.meta.url));
-  const ms=1000*file.readUInt32LE(40)/file.readUInt32LE(28);
-  assert.equal(ms,take.ms);
-  const sound=new SceneSound();
+for(const [index,id] of (['opening1','opening2','opening3'] as const).entries())test('no-audio fallback matches '+id,async t=>{
+  let now=0;
+  t.mock.method(performance,'now',()=>now);
   t.mock.timers.enable({apis:['setTimeout']});
+  const sound=new SceneSound();
   let ready=false;
   const answer=sound.answer(index).then(()=>{ready=true});
-  t.mock.timers.tick(850+ms-1);
-  await Promise.resolve();
+  now=750;t.mock.timers.tick(750);await Promise.resolve();
+  assert.ok(sound.subtitle);
+  now+=lengths[id]-1;t.mock.timers.tick(lengths[id]-1);await Promise.resolve();
   assert.equal(ready,false);
-  t.mock.timers.tick(1);
-  await answer;
+  now++;t.mock.timers.tick(1);await answer;
   assert.equal(ready,true);
+  assert.equal(sound.subtitle,'');
 });
-

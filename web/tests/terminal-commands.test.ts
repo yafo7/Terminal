@@ -167,8 +167,8 @@ test('when two formats share a name the drive selects its own format, with expli
 test('file prompts complete valid names while echo, phone and microphone text stay literal',()=>{
   const {send,ghost,tab}=setup('Lab');
   assert.equal(ghost('echo ph'),'');
-  assert.equal(ghost('echo 82460 > no'),'te.txt');
-  assert.equal(tab('echo 82460 > no'),'echo 82460 > note.txt');
+  assert.equal(ghost('echo 82460 > no'),'');
+  assert.equal(tab('echo 82460 > no'),undefined);
   send('echo 82460 > note.txt');
   assert.equal(send('cat note').description,'cat: note: Permission denied');
   send('run phone');
@@ -192,7 +192,9 @@ test('explicit reset outranks a pending answer and clears the entire round, unli
   const game=setup('Lab');
   const {storage,bus,send}=game;
   const seed=storage.snapshot.files;
-  assert.match(send('help').description,/\breset\b/);
+  assert.ok(bus.suggestions().includes('reset'));
+  const current=send('pwd');
+  assert.equal(send('help'),current);
   send('echo reset > note');
   send('cd workbench');
   send('mv rain_window dvd');
@@ -219,10 +221,10 @@ test('reset on the ending accepts only its own line and preserves preferences ou
   const press=(key:string)=>input({key,ctrlKey:false,metaKey:false,altKey:false,isComposing:false});
   for(const s of ['preset','reset extra','reset!','not-reset']){
     [...s].forEach(press);press('Enter');
-    assert.equal(startMode(url,storage),'cats');
+    assert.equal(startMode(url,storage),'cleared');
   }
   [...'RESET'].forEach(press);press('Escape');press('Enter');
-  assert.equal(startMode(url,storage),'cats');
+  assert.equal(startMode(url,storage),'cleared');
   [...'RESEX'].forEach(press);press('Backspace');press('T');press('Enter');
   assert.equal(startMode(url,storage),'game');
   assert.deepEqual([...state],[['sound','42']]);

@@ -24,8 +24,19 @@
     set('room','');set('filter','empty');
     const empty=count();
     check(empty===rows.filter(r=>r.notes.includes('空正文')).length,'Empty filter');
-    set('filter','all');set('search','note67');
-    check(count()&&id('file').textContent.includes('note67'),'Search');
-    await report({event:'pass',n,empty,scenes:3});
+    // A location description can mention a filename before the file itself.
+    set('filter','all');
+    for(const [query,path] of [['note67','Lab/bookshelf/note67.txt'],['card.txt','Room/fileroom/cb2-2/card.txt']]){
+      set('search',query);
+      const matches=rows.filter(row=>[row.file,row.body].some(s=>s.toLowerCase().includes(query)));
+      const target=matches.find(row=>row.file===path);
+      const results=Array.from(id('list').querySelectorAll('button'));
+      check(target&&results.length===matches.length,'Search results: '+query);
+      const button=results.find(el=>el.dataset.file===path);
+      check(button,'Missing result: '+path);
+      button.click();
+      check(id('file').textContent==='docs/example/'+path&&id('draft').value===target.body,'Open: '+path);
+    }
+    await report({event:'pass',n,empty,scenes:3,searches:2});
   }catch(error){await report({event:'fail',error:error.stack})}
 })();

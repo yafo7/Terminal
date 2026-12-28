@@ -26,10 +26,10 @@ function lab(options:Partial<SceneCommandBusOptions>={}){
   return {bus,storage,send,read,actions,view:()=>view};
 }
 
-test('Lab desktop reads two pinned PNG captions, echoes only written digits and shares Room feedback',()=>{
+test('Lab desktop reads two pinned PNG captions, preserves the pinned callback number and shares Room feedback',()=>{
   const {send,read,actions}=lab();
   const root=send('ls');
-  assert.equal(root.description,'环顾四周：坐在一个摆满仪器的桌前，电脑和电台；窗边订着两张拍立得');
+  assert.equal(root.description,'环顾四周：坐在一个摆满仪器的桌前\n左侧workbench是工作区，后方bookshelf是存放资料的地方；\n桌上的收音机可以调整频道收听广播，麦克风则用于发出广播；\n中间是一台电脑。');
   assert.deepEqual(root.entries.filter(x=>x.startsWith('photo')),['photo3.png','photo4.png']);
   assert.equal(read('cat photo3.png'),'今年圣诞旅游的照片');
   assert.equal(actions.at(-1)?.target,'photo3');
@@ -40,8 +40,8 @@ test('Lab desktop reads two pinned PNG captions, echoes only written digits and 
   assert.equal(read('bad'),room.unanswered);
   assert.equal(read('q','echo 中文 00 > note'),'bash: echo: command not found');
   assert.equal(read('cat note'),'cat: note: Permission denied');
-  assert.equal(read('echo 012345678901234 > note'),'在便签上记下了012345678901234');
-  assert.equal(read('echo 0123456789012345 > note'),'note: 16/15');
+  assert.equal(read('echo 012345678901234 > note'),'bash: echo: command not found');
+  assert.equal(read('echo 0123456789012345 > note'),'bash: echo: command not found');
   assert.equal(read('echo "$&" > note'),'bash: echo: command not found');
   assert.equal(read('cat note.txt'),'cat: note.txt: Permission denied');
 });
@@ -96,12 +96,12 @@ test('free speech uses only an on-device voice in the matching language',()=>{
 test('named ls reads the requested location without moving the camera, changing cwd, or reusing stale names',()=>{
   const {bus,read,send,view}=lab();
   assert.equal(read('cd workbench'),'向左边，移动到工作区');
-  assert.equal(read('ls'),'平时工作的地方，还可以听听音乐，看dvd\n如果还有时间的话');
+  assert.equal(read('ls'),'平时工作的地方：左侧是拓图板，将图纸放上去再运行就可以被照亮；\n中间放着dvd和唱片机，可以听听音乐，看dvd；\n如果还有时间的话');
   assert.equal(read('ls cd-rack'),'唱片架，上面放着许多cd');
   assert.ok(send().entries.includes('lp1.mp3'));
   assert.equal(read('ls drafting-board'),'拓图板，上面已经有一张图纸了');
   assert.equal(read('ls board'),read('ls drafting-board'));
-  assert.equal(read('ls x02-y02'),'这里放着许多资料，还有一个显眼的档案柜抽屉');
+  assert.equal(read('ls x02-y02'),'这里放着许多资料，一个蓝色的文件盒；\n还有一个显眼的档案柜抽屉，明显在哪里见过。');
   assert.ok(send().entries.includes('box/'));
   assert.equal(bus.cwd,'Lab:/workbench');
   assert.equal(view(),3);
@@ -109,22 +109,19 @@ test('named ls reads the requested location without moving the camera, changing 
   assert.match(read('ls nonexistent'),/^ls: nonexistent: No such file or directory/);
 });
 
-test('both aliases list drawings in the index, allow blank/retry and quit back to the drafting board',()=>{
+test('the board lights the installed sheet directly for both aliases without a second prompt',()=>{
   for(const alias of ['board','drafting-board']){
     const {bus,read,send}=lab();
     read('cd workbench','mv /photo3.png '+alias);
-    assert.equal(read('run board'),'请确认要放上去的文件');
-    assert.ok(send().entries.includes('photo3.png'));
-    assert.ok(!send().entries.includes('board'));
-    assert.equal(read(''),'请输入要观察的图纸名');
-    assert.equal(read('board'),'格式错误，请重新选择');
-    assert.equal(read('unknown'),'格式错误，请重新选择');
-    assert.equal(read('q'),'拓图板，上面已经有一张图纸了');
-    assert.equal(bus.cwd,'Lab:/workbench/drafting-board');
     assert.equal(bus.boardActive,false);
-    assert.equal(read('run board','drafting1'),'将图纸放上去，并打开灯光');
+    assert.equal(read('run board'),'将图纸放上去，并打开灯光');
+    assert.equal(bus.awaitingAnswer,false);
     assert.equal(bus.boardActive,true);
+    assert.equal(bus.boardDrawing,'photo3.png');
     assert.equal(bus.revealingCode,false);
+    assert.ok(send('ls '+alias).entries.includes('photo3.png'));
+    assert.equal(read('unknown'),'bash: unknown: command not found');
+    assert.equal(bus.cwd,'Lab:/workbench');
   }
 });
 
@@ -182,7 +179,7 @@ test('direct player command toggles the same motor as the external controller; i
 test('all 56 shelf coordinates, the visible drawer bay, binder and linked drawer have independent text',()=>{
   const {read,send,bus}=lab();
   assert.equal(read('cd bookshelf'),'起身来到图书墙，这里存着七年来收集的所有资料');
-  assert.equal(read('ls'),'巨大的书墙，恐怕有一千多本资料');
+  assert.equal(read('ls'),'巨大的书墙，恐怕有一千多本资料；\n便于查找资料，打开note67.txt查看书墙使用指南；\n值得注意的是x02-y02这个区域，它摆着一个格格不入的档案柜抽屉');
   assert.equal(read('mount computer'),'将终端抬了起来');
   assert.equal(read('umount computer'),'把终端放回去了');
   assert.equal(read('mount radio'),'mount: No such device');
@@ -190,7 +187,7 @@ test('all 56 shelf coordinates, the visible drawer bay, binder and linked drawer
   assert.equal(bays.length,56);
   for(const bay of bays){
     assert.equal(read('cd '+bay),'来到'+bay.split('/').at(-1)+'区域');
-    assert.equal(read('ls'),bay===drawerBay?'这里放着许多资料，还有一个显眼的档案柜抽屉':'这里放着许多资料');
+    assert.equal(read('ls'),bay===drawerBay?'这里放着许多资料，一个蓝色的文件盒；\n还有一个显眼的档案柜抽屉，明显在哪里见过。':'这里放着许多资料');
   }
   assert.equal(read('cd box'),'打开了文件盒，里面放着一把钥匙和些许资料');
   assert.equal(send().cwd,binderPath);
@@ -224,7 +221,7 @@ test('folder listings stay on the book copy before entry, inside and after readi
   assert.equal(read('pwd'),folder);
   assert.equal(read('ls .'),listing);
   assert.equal(read('cd ..','ls '+folder+'/'),listing);
-  assert.equal(read('ls'),'这里放着许多资料，还有一个显眼的档案柜抽屉');
+  assert.equal(read('ls'),'这里放着许多资料，一个蓝色的文件盒；\n还有一个显眼的档案柜抽屉，明显在哪里见过。');
 });
 
 test('the key, the empty binder and the two sides of the same drawer use the supplied lines',()=>{
@@ -238,8 +235,8 @@ test('the key, the empty binder and the two sides of the same drawer use the sup
   assert.equal(read('ls'),'空空荡荡的档案柜，也许在哪里见过这个柜子');
   assert.deepEqual(send().entries,[]);
   assert.equal(read('cd ../box'),'打开了文件盒，里面放着些许资料');
-  assert.equal(read('run phone',config.roomPhone,'cd cb2-2'),'拉开档案柜，里面出现了key.obj');
+  assert.equal(read('run phone',config.roomPhone,'cd cb2-2'),'拉开档案柜，里面出现了card.txt、key.obj');
   assert.equal(read('ls'),'');
-  assert.deepEqual(send().entries,['key.obj']);
+  assert.deepEqual(send().entries,['card.txt','key.obj']);
   assert.equal(read('cat key'),'从另外一个时空而来的钥匙');
 });

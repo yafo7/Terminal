@@ -1,6 +1,8 @@
 import {isResetLine,restartClean} from './postgame.ts';
 import {catFace,glass,Ink,roomSize} from './cat-ink.ts';
 import {playRoom} from './cat-actors.ts';
+import {pawClips,pawContacts} from './cat-play.ts';
+import {mix} from './sound-mix.ts';
 import {litKey,paintRoom} from './cat-room-art.ts';
 import {motionKey,readMotion,systemMotion} from './reduced-motion.ts';
 import room from './room-script.json' with {type:'json'};
@@ -39,7 +41,7 @@ function connectComputer(root:HTMLElement,press:(key:string)=>void){
     press(event.key);
     if(event.key==='Escape'){
       input.value='';
-      reply.textContent='';
+      reply.textContent=room.catsWelcome;
       face.textContent='(=^.^=)';
       caret();
       return;
@@ -50,7 +52,7 @@ function connectComputer(root:HTMLElement,press:(key:string)=>void){
     event.preventDefault();
     const line=input.value.trim();
     if(!isResetLine(line)){
-      reply.textContent=line?room.errors.unknown.replace('<command>',()=>line.split(/\s+/)[0]):'';
+      reply.textContent=line?room.errors.unknown.replace('<command>',()=>line.split(/\s+/)[0]):room.catsWelcome;
       face.textContent=line?'(=?.?=)':'(=^.^=)';
       input.value='';
       caret();
@@ -81,7 +83,7 @@ export async function showCats(){
     '<canvas aria-hidden="true"></canvas>'+
     '<section class="cat-crt" aria-label="Room 电脑">'+
     '<div class="cat-strip" aria-hidden="true">(=^.^=)</div>'+
-    '<div role="status"></div>'+
+    '<div role="status">'+room.catsWelcome+'</div>'+
     '<label>Room:/$ <span><input id="cat-command" aria-label="Room:/$" autocomplete="off" '+
     'autocapitalize="off" spellcheck="false" maxlength="64" enterkeyhint="go">'+
     '<i></i></span></label>'+
@@ -96,15 +98,29 @@ export async function showCats(){
   await document.fonts.load('20px "'+catFace+'"').catch(()=>{});
   document.body.replaceChildren(root);
   let key='',litUntil=0;
-  connectComputer(root,value=>{key=value;litUntil=performance.now()+145});
+  mix.bed('score','cats',.51,'music',.32);
+  void mix.prepare(...pawClips);
+  // Chromium can suspend a new context until a real gesture. Resume the
+  // existing bed, never layer another copy on top of it.
+  const wake=()=>{if(!mix.clockRunning)mix.start()};
+  window.addEventListener('pointerdown',wake);
+  window.addEventListener('keydown',wake,true);
+  let lastTap=-Infinity;
+  connectComputer(root,value=>{
+    key=value;litUntil=performance.now()+145;
+    if(mix.now-lastTap<.06||value.length!==1&&!['Enter','Escape','Backspace'].includes(value))return;
+    lastTap=mix.now;
+    mix.play('cats-tap',{level:value==='Enter'?.19:.13,pan:-.18,pitch:value==='Enter'?.83:1.04});
+  });
   let animation:Ink,scale=0,elapsed=.7,last=0,raf=0;
+  let previous:ReturnType<typeof playRoom>|undefined;
   function resize(){
     const size=Math.min(2.5,Math.max(1.25,stage.clientWidth*devicePixelRatio/roomSize.w));
     if(size===scale)return;
     scale=size;
     paintRoom(new Ink(base,size));
     animation=new Ink(actors,size);
-    playRoom(animation,elapsed);
+    previous=playRoom(animation,elapsed);
   }
   function frame(now:number){
     raf=requestAnimationFrame(frame);
@@ -112,7 +128,10 @@ export async function showCats(){
     if(now-last<1000/30-1)return;
     elapsed+=Math.min(now-last,100)/1000;
     last=now;
-    playRoom(animation,elapsed);
+    const nowPlaying=playRoom(animation,elapsed);
+    if(previous&&mix.clockRunning&&!mix.silent)
+      pawContacts(previous,nowPlaying,(clip,level,pan,pitch)=>mix.play(clip,{level,pan,pitch}));
+    previous=nowPlaying;
     if(now<litUntil)litKey(animation,key);
   }
   function motion(){

@@ -13,6 +13,10 @@ const byDate=new Map([...paintings].flatMap(([name,{dates}])=>
   dates.map(date=>[date+'.txt',name] as const)));
 export function pictureForEntry(file:string){return byDate.get(file.toLowerCase())}
 export function paintingCaption(file:string){return paintings.get(file.toLowerCase())?.caption}
+export function paintingTitle(file:string){
+  const work=paintings.get(file.toLowerCase());
+  return work&&'title' in work?work.title:undefined;
+}
 export function diaryOperand(answer:string){
   return answer.trim().replace(/^draw\s+/i,'').replace(/\\/g,'/')
     .replace(/^(?:(?:studio:)?\/|\.\/)?diary\//i,'');

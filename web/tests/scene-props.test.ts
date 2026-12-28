@@ -4,6 +4,7 @@ import * as T from 'three';
 import { LOAD_MS, DVD_PREVIEW_SECONDS } from '../desk3d/optical-drive.ts';
 import { propSurface } from '../desk3d/prop-surface.ts';
 import { ScenePropController } from '../desk3d/scene-props.ts';
+import { cardTiming } from '../desk3d/prop-motion.ts';
 import type { Stage } from '../desk3d/stage.ts';
 
 const room = {scene:'Room',cwd:'Room:/'} as const;
@@ -44,6 +45,41 @@ function desk(){
   } as unknown as Stage);
   return {controller,state,cup,tea,card,camera,deskLamp};
 }
+
+test('reading consecutive shelf books returns the old binding before the next sound and lets quit cancel the handoff',t=>{
+  let now=0;
+  t.mock.method(performance,'now',()=>now);
+  const controller=new ScenePropController();
+  const events:string[]=[];
+  controller.onVolumeLift=action=>events.push('cue '+action.target);
+  controller.attach({
+    camera:new T.PerspectiveCamera(),interactive:new Map(),setInteractiveLive(){},
+    shelf:{readingPosition:.4},
+    volumes:{take(key:string){
+      events.push('lift '+key);
+      return {motion(){},restore:()=>events.push('return '+key)};
+    }},
+  } as unknown as Stage);
+  const lab={scene:'Lab',cwd:'Lab:/bookshelf/x07-y03'} as const;
+  const read=(n:number)=>controller.handleAction({...lab,kind:'read',target:'x07-y03-'+n});
+  const finish=()=>controller.update(now+=1600);
+  read(1);finish();read(1);
+  assert.equal(controller.volumeDir,lab.cwd);
+  assert.ok(!controller.executing);
+  assert.equal(controller.handleAction({...lab,cwd:'Lab:/bookshelf/x06-y03',kind:'read',target:'x06-y03-1'})?.handled,false);
+  read(2);
+  assert.ok(controller.returning);
+  assert.deepEqual(events,['lift x07-y03-1']);
+  finish();
+  assert.deepEqual(events,['lift x07-y03-1','return x07-y03-1','lift x07-y03-2','cue x07-y03-2']);
+  finish();
+  read(4);
+  controller.handleAction({...lab,kind:'quit'});
+  finish();finish();
+  assert.deepEqual(events.slice(4),['return x07-y03-2']);
+  assert.ok(!controller.executing&&!controller.viewing);
+  assert.equal(controller.volumeDir,undefined);
+});
 
 test('file reset interrupts a mid-air read or phone pickup at its original transform',t=>{
   let now=0;t.mock.method(performance,'now',()=>now);
@@ -174,17 +210,19 @@ test('card faces the centre of a cropped view and retraces its path only on quit
   const {controller,card,camera,state}=desk();
   const start=card.position.clone(),q=card.quaternion.clone();
   controller.handleAction({...room,kind:'read',target:'card'});
-  controller.update(134);
+  const duration=cardTiming.inspect;
+  assert.ok(duration>1340);
+  controller.update(duration*.1);
   const slowStart=card.position.distanceTo(start);
-  controller.update(536);
+  controller.update(duration*.4);
   const beforeMiddle=card.position.clone();
-  controller.update(670);
+  controller.update(duration*.5);
   const fastMiddle=card.position.distanceTo(beforeMiddle);
   assert.ok(fastMiddle>slowStart);
   const middle=card.position.clone();
-  controller.update(1206);
+  controller.update(duration*.9);
   const beforeEnd=card.position.clone();
-  controller.update(1340);
+  controller.update(duration);
   assert.ok(card.position.distanceTo(beforeEnd)<fastMiddle);
   const ndc=card.position.clone().project(camera);
   assert.ok(Math.hypot(ndc.x,ndc.y)<1e-6);
@@ -196,10 +234,10 @@ test('card faces the centre of a cropped view and retraces its path only on quit
   const busy={handled:false,reply:'[busy]',description:'请放回当前物品'};
   assert.deepEqual(tryCup(),busy);
   controller.handleAction({...room,kind:'quit'});
-  controller.update(now+670);
+  controller.update(now+duration*.5);
   assert.deepEqual(tryCup(),busy);
   assert.ok(card.position.distanceTo(middle)<1e-6);
-  controller.update(now+1340);
+  controller.update(now+duration);
   assert.ok(!state.live&&!controller.viewing);
   assert.ok(card.position.equals(start)&&card.quaternion.equals(q));
 });

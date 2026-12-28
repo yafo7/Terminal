@@ -1,3 +1,4 @@
+import workshop from './workshop-script.json' with {type:'json'};
 import {PUZZLE_CONFIG as puzzle} from './puzzleConfig.ts';
 import script from './opening-script.json' with {type:'json'};
 
@@ -120,7 +121,6 @@ export class Opening {
     await this.port.answer(index);
     this.phase='playing';
     this.port.begin();
-    this.port.show({command:script.phone.command,reply:'[phone] 通话结束',description:''});
+    this.port.show({command:script.phone.command,reply:'[phone] 通话结束',description:workshop.intro});
   }
 }
-

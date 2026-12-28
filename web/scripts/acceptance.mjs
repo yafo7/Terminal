@@ -6,6 +6,8 @@ import {fileURLToPath} from 'node:url';
 import {build, preview} from 'vite';
 import {loadPublishedRooms} from '../desk3d/room-package.ts';
 import {checkProject} from './project-check.ts';
+import workshopTracks from '../desk3d/workshop-tracks.json' with {type:'json'};
+import {PUZZLE_CONFIG as puzzle} from '../desk3d/puzzleConfig.ts';
 
 const web=resolve(import.meta.dirname,'..');
 const store=join(web,'.acceptance'), site=join(store,'site'), pointer=join(store,'current');
@@ -89,15 +91,25 @@ async function verify(version){
     if(!response.ok)throw Error('Acceptance check failed: '+path+' ('+response.status+')');
     return response.text();
   }
-  for(const entry of ['index.html','library.html','print-lab.html']){
+  for(const entry of ['index.html','library.html','print-lab.html','title/index.html']){
     const html=await get(entry);
     const files=[...html.matchAll(/(?:href|src)="([^"]+\.(?:js|css))"/g)].map(m=>m[1]);
     if(!files.length||files.some(file=>!file.startsWith(base)))throw Error('Unversioned assets in '+entry);
     for(const file of files)await get(file.slice(base.length),'HEAD');
   }
   await loadPublishedRooms(path=>get(path.split('/').map(encodeURIComponent).join('/')));
+  const tracks=Object.keys(workshopTracks);
+  for(let i=0;i<tracks.length;i+=6){
+    await Promise.all(tracks.slice(i,i+6).map(id=>get('audio/workshop/'+id+'.mp3','HEAD')));
+  }
+  const short=[...Object.keys(puzzle.phoneLineMs),...Object.keys(puzzle.painterLineMs)];
+  await Promise.all(short.map(role=>get('audio/'+role+'.wav','HEAD')));
+  console.log('Workshop speech on acceptance server:',tracks.length,'+ short takes:',short.length);
+  const assets=readdirSync(join(site,version,'assets'));
   for(const file of ['desk.glb','sets/13/stage.glb','sets/15/stage.glb','sets/16/stage.glb',
-    'library/index.json','library/diary.json','audio/foley.wav'])await get(file,'HEAD');
+    'library/index.json','library/diary.json','audio/foley.wav','audio/title.mp3','audio/lab.mp3',
+    'audio/approach.wav','audio/cats.mp3',...assets.filter(f=>f.endsWith('.glb')).map(f=>'assets/'+f)])
+    await get(file,'HEAD');
 }
 
 async function publish(){

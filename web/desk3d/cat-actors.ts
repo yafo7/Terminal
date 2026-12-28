@@ -1,7 +1,7 @@
 import {catFrame,chaseAt,type Kitten} from './cat-play.ts';
 import {Ink,roomSize} from './cat-ink.ts';
 
-function kitten(p:Ink,cat:Kitten,t:number,i:number){
+export function kitten(p:Ink,cat:Kitten,t:number,i:number){
   const {x,y,pose,step,dir,face,fur,lift,tilt,reach,size}=cat;
   const resting=pose==='sleep'||pose==='loaf';
   const high=pose==='pounce'&&lift>4;
@@ -60,7 +60,8 @@ function kitten(p:Ink,cat:Kitten,t:number,i:number){
 }
 
 export function playRoom(p:Ink,t:number){
-  const {cats,ball,moth,cuddle}=catFrame(t);
+  const state=catFrame(t);
+  const {cats,ball,moth,cuddle}=state;
   p.c.clearRect(0,0,roomSize.w,roomSize.h);
   // A few rising strokes from the warm cup.
   for(let i=0;i<3;i++){
@@ -107,4 +108,5 @@ export function playRoom(p:Ink,t:number){
     p.text(-w*.65,0,'◀▶','#ffe29a',w*.65,13);
     p.text(-5,-15,'i','#fff0c8',10,26);
   });
+  return state;
 }

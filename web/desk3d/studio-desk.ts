@@ -91,9 +91,9 @@ export function studioDesk(objects:Map<string,T.Object3D[]>,camera:T.Perspective
     if(moving)return;
     if(choosing)display(easel);
     else if(manual){easel.mat.map=picture('');easel.pigment.value=1}
-    // Preview the chosen print on arrival. Only a completed diary drawing
-    // creates a transferable file. Once filed, leave the easel empty.
-    else display(easel,files.canvas??(files.preview?undefined:puzzle.dreamPaintingFile));
+    // The taped sheet is blank until the painter creates an actual file.
+    // A drawing in the portfolio is still readable, but stays off the easel.
+    else display(easel,files.canvas);
     display(folio,files.folio);
   }
 

@@ -134,7 +134,9 @@ export function finish(renderer:T.WebGLRenderer,t:{value:number}){
       return fract((p.x+p.y)*p.z);
     }
     float eyeDepth(vec2 q){
-      return 2.24/(16.-15.86*texture2D(depth,q).r);
+      // The depth attachment has no mip chain. Explicit LOD also avoids
+      // implicit derivatives after the divergent depth test in contact().
+      return 2.24/(16.-15.86*textureLod(depth,q,0.).r);
     }
     // Small contact shadows from the current lens. Opposing sample pairs
     // reject flat sloped boards, and the depth falloff prevents halos where

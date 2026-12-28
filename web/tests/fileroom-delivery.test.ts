@@ -59,7 +59,8 @@ test('1228: all 20 drawers and both levels of the locked diary open, paginate an
     for(const line of lines)assert.ok(bus.handle(line),line);
     return frame!;
   }
-  assert.deepEqual(send('ls fileroom/cb2-2').entries,[]);
+  assert.deepEqual(send('ls fileroom/cb2-2').entries,['card.txt']);
+  send('cd cb2-2','mount card.txt','cd /','umount card.txt');
   assert.equal(send('cd fileroom/cb3-2/diary').reply,'permission denied');
   send('run phone','11098','cd bookshelf','mount computer','cd x02-y02/box','mv key ../cb2-2',
     'run phone','82460','cd fileroom/cb2-2','run key','cd ..');

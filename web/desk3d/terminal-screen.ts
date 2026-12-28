@@ -6,6 +6,7 @@ import { DirectoryIndex, directoryCols, pageStep, type DirectoryLookup } from '.
 import { caretAt, commandPrefix, consoleFace, crtFamily, cell, cellWidth, palettes, pitch, text, wrap, type Row } from './phosphor';
 import {lastPageStart,lessonLayout,pageStart,panelLayout,panelProse,panelSize,prosePage} from './panel-layout';
 import {noteCapacity} from './lab-note';
+import room from './room-script.json' with {type:'json'};
 
 // Canvas textures do not repaint when a font loads. Resolve the shared face
 // once, before the cat glyph probe and the first frame of any room.
@@ -29,9 +30,6 @@ export class TerminalScreen {
   private body=document.createElement('div');
   private listing=document.createElement('div');
   private prompt=document.createElement('label');
-  private history:string[]=[];
-  private historyIndex=0;
-  private draft='';
   private directory:DirectoryIndex;
   private index:Row[]=[];
   private pageNumber?:Row;
@@ -51,6 +49,7 @@ export class TerminalScreen {
   private locked=false;
   private executing=false;
   private nextLesson?:IntroFrame;
+  private journey?:{frame?:TerminalFrame;lesson?:boolean;intro?:[IntroFrame,boolean]};
   private quiet=false;
   private caretTime=0;
   private anchor={x:.1,y:.9};
@@ -134,7 +133,31 @@ export class TerminalScreen {
     const last=rows.reverse().find(row=>row.cells.length)?.cells.at(-1);
     return first&&last?this.body.textContent.slice(first.index,last.index+last.char.length):'';
   }
-  present({cwd,entries,command,reply,description,lockedBy,quiet,listing}:TerminalFrame,lesson=false){
+  // A walk shares one bitmap between two physical monitors. Keep the source
+  // path and listing on that bitmap until the destination camera settles.
+  get travelling(){return !!this.journey}
+  beginTravel(){
+    this.journey={};
+    this.nextLesson=undefined;
+    this.quiet=this.reading=false;
+    this.setExecuting(true);
+    this.replace({command:'',reply:'',description:room.travelling},false);
+  }
+  endTravel(){
+    const arrival=this.journey;
+    if(!arrival)return;
+    this.journey=undefined;
+    if(arrival.frame)this.present(arrival.frame,arrival.lesson);
+    else this.replace({command:'',reply:'',description:''},false);
+    if(arrival.intro)this.showOpening(...arrival.intro);
+  }
+  present(frame:TerminalFrame,lesson=false){
+    if(this.journey){
+      this.journey.frame=frame;
+      this.journey.lesson=lesson;
+      return;
+    }
+    const {cwd,entries,command,reply,description,lockedBy,quiet,listing}=frame;
     this.quiet=!!quiet&&!this.input.value;
     this.archive=cwd.startsWith('Room:/fileroom');
     this.prompt.textContent=cwd+'$';
@@ -146,6 +169,7 @@ export class TerminalScreen {
     this.replace({command,reply,description:[question,description,lockedBy&&'['+lockedBy+']'].filter(Boolean).join('\n')},false);
   }
   showOpening(frame:IntroFrame,locked:boolean){
+    if(this.journey){this.journey.intro=[frame,locked];return}
     this.reading=false;
     // A lesson that names a command is also an invitation to type it.
     // Keep it off the glass until the same input lock releases the cursor.
@@ -202,16 +226,14 @@ export class TerminalScreen {
   depart(){
     this.release();
     this.reading=false;
-    this.input.value=this.draft='';
-    this.historyIndex=this.history.length;
+    this.input.value='';
     this.directory.cancelCompletion();
     this.replace({command:'',reply:'',description:''},false);
   }
   resetFiles(){
+    this.journey=undefined;
     this.nextLesson=undefined;
-    this.history=[];
-    this.historyIndex=0;
-    this.input.value=this.draft='';
+    this.input.value='';
     this.composing=this.reading=false;
     this.replace({command:'',reply:'',description:''},false);
     this.directory.set('',[]);
@@ -233,6 +255,7 @@ export class TerminalScreen {
     this.offset=Math.max(0,Math.min(limit,this.offset-lines));
     this.pending=true;
   }
+  get canNavigate(){return !this.composing&&!this.input.value&&!this.input.readOnly&&!this.waiting}
   key(e:KeyboardEvent){
     const composing=e.isComposing||this.composing||e.keyCode===229;
     const step=pageStep(e.key,e.ctrlKey);
@@ -246,6 +269,12 @@ export class TerminalScreen {
       return;
     }
     if(composing)return;
+    // Empty-line shelf and drawer moves are handled before the terminal.
+    // Otherwise keep the current caret and selection on vertical arrows.
+    if(e.key==='ArrowUp'||e.key==='ArrowDown'){
+      e.preventDefault();
+      return;
+    }
     if(e.key!=='Tab')this.directory.cancelCompletion();
     if(e.ctrlKey&&(e.key==='End'||e.key==='Home')){
       e.preventDefault();
@@ -259,22 +288,13 @@ export class TerminalScreen {
       e.preventDefault();
       const line=this.input.value.trim();
       this.input.value='';
-      this.draft='';
-      if(line&&this.history.at(-1)!==line)this.history.push(line);
-      this.historyIndex=this.history.length;
       if(line||this.display==='Lab'||this.display==='Studio')this.submit(line);
     }else if(e.key==='Tab'&&!e.shiftKey){
       e.preventDefault();
       this.complete();
-    }else if(e.key==='ArrowUp'||e.key==='ArrowDown'){
-      e.preventDefault();
-      if(this.historyIndex===this.history.length)this.draft=this.input.value;
-      this.historyIndex=Math.min(this.history.length,Math.max(0,this.historyIndex+(e.key==='ArrowUp'?-1:1)));
-      this.input.value=this.history[this.historyIndex]??this.draft;
     }else if(e.ctrlKey&&e.key.toLowerCase()==='c'&&this.input.selectionStart===this.input.selectionEnd){
       e.preventDefault();
       this.input.value='';
-      this.historyIndex=this.history.length;
     }
     this.changed();
   }
@@ -291,7 +311,7 @@ export class TerminalScreen {
     const waiting=this.input.readOnly;
     const raw=waiting?'<< WAIT >>':this.input.value;
     const a=waiting?raw.length:this.input.selectionStart??raw.length,b=waiting?a:this.input.selectionEnd??a;
-    // The ghost lives on the glass only. Enter, clipboard, history, IME and
+    // The ghost lives on the glass only. Enter, clipboard, IME and
     // selection all continue to see exactly what was typed until Tab.
     const ghost=this.active&&!waiting&&!this.composing&&a===b?this.directory.preview(raw,a,this.lookup):'';
     const prompt=commandPrefix(this.prompt.textContent??'',raw+ghost,this.cols);

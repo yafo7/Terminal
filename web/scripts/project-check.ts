@@ -53,7 +53,7 @@ export async function checkProject(kind:'source'|'full'|'player',root=kind==='pl
   const packaged=kind!=='source';
   const player=kind==='player';
   if(packaged){
-    for(const page of player?['index.html']:['index.html','library.html','print-lab.html']){
+    for(const page of player?['index.html']:['index.html','library.html','print-lab.html','title/index.html']){
       const html=readFileSync(join(root,page),'utf8');
       const links=[...html.matchAll(/(?:src|href)="([^"]+\.(?:js|css))"/g)];
       ok(links.length>0,'Missing JS or CSS: '+page);
@@ -63,6 +63,14 @@ export async function checkProject(kind:'source'|'full'|'player',root=kind==='pl
         required(root,entry);
       }
     }
+    // The first-launch page no longer imports the postgame GLB eagerly.
+    // Validate it independently, including in the gallery-free player.
+    const orbit=readdirSync(join(root,'assets')).filter(name=>/^terminals-.*\.glb$/.test(name));
+    strictEqual(orbit.length,1,'Missing or duplicate orbital menu');
+    const model=join('assets',orbit[0]);
+    required(root,model);
+    ok(readFileSync(join(root,model)).equals(readFileSync(join(publicRoot,'../title/terminals.glb'))),
+      'Orbital terminals differ from source');
     for(const page of ['puzzle-check.html','motion-check.html'])
       ok(!existsSync(join(root,page)),'Development fixture in release: '+page);
     if(player){
@@ -75,8 +83,9 @@ export async function checkProject(kind:'source'|'full'|'player',root=kind==='pl
   }
   const models=player?0:catalogue(root);
   for(const file of playerFiles){
-    const bytes=required(root,file);
-    if(packaged)strictEqual(bytes,statSync(join(publicRoot,file)).size,'Truncated asset: '+file);
+    required(root,file);
+    if(packaged)ok(readFileSync(join(root,file)).equals(readFileSync(join(publicRoot,file))),
+      'Packaged asset differs from source: '+file);
   }
   const expected=roomPackage();
   if(packaged)for(const [file,contents] of expected){
@@ -96,12 +105,9 @@ export async function checkProject(kind:'source'|'full'|'player',root=kind==='pl
   const inventory=Object.entries(roots).map(([room,prefix])=>{
     const dirs=Object.keys(data.files).filter(path=>path.startsWith(prefix));
     const files=dirs.flatMap(path=>Object.entries(data.files[path])).filter(([key])=>!key.endsWith('/'));
-    // The blank Lab sticky note belongs to the player. Count authored files
-    // separately without ignoring any other file with the same basename.
-    const writable=Number(room==='Lab'&&Object.hasOwn(data.files[prefix],'note.txt'));
-    const text=dirs.flatMap(dir=>Object.entries(data.files[dir]).filter(([key])=>
-      /\.txt$/i.test(key)&&!(dir===roots.Lab&&key==='note.txt')));
-    return {room,dirs:dirs.length,entries:files.length,text:text.length,writable,
+    // The callback number on the Lab note is now part of the authored text.
+    const text=files.filter(([key])=>/\.txt$/i.test(key));
+    return {room,dirs:dirs.length,entries:files.length,text:text.length,
       empty:text.filter(([,s])=>!s.trim()).length};
   });
   const media=Object.values(data.media).flat();

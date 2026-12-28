@@ -1,0 +1,458 @@
+{
+  "intro": "使用ls观察四周需要注意的东西；\n当你不知道应该怎么办的时候，输入help寻求yafo777的帮助吧！",
+  "hints": {
+    "takeCard": "mount card.txt 拿起物品",
+    "placeCard": "umount card.txt 放下物品",
+    "inBox": "mv key.obj cb2-2",
+    "useKey": "run key 以打开挂锁",
+    "tune": "run radio以设置频率，注意格式为 fm 97.5",
+    "microphone": "run mic以打开麦克风，输入所需要说的内容并回车",
+    "dream": "cd diary 阅读日记",
+    "paint": "run easel，并选择对应日期的日记，完成作画。",
+    "finished": "cat easel 仔细阅读",
+    "marks": "mv hometown.png cb2-2 将画作传递给研究员",
+    "lift": "mount hometown.png 以拿起画作",
+    "board": "cd workbench 以前往工作台",
+    "placePaper": "umount hometown.png 以放下画作",
+    "light": "run board 以开灯"
+  },
+  "lines": {
+    "drawer": {
+      "role": "i",
+      "zh": "特殊的柜子，说的是那个联结着另一个时空的抽屉cb2-2吧，会有什么呢？",
+      "speech": "That special drawer... C B two dash two, the one linked to another time? What's in there?",
+      "start": 0.65,
+      "end": 7.35
+    },
+    "foundCard": {
+      "role": "i",
+      "zh": "从那边传来的名片，也许他能帮我找回之前误传过去的钥匙，这样就可以打开那个上锁的抽屉了",
+      "speech": "A card from the other side. Maybe he can find the key I sent through by mistake. Then I can open that locked drawer.",
+      "start": 8.3,
+      "end": 16.6
+    },
+    "takeCard": {
+      "role": "i",
+      "zh": "现在应该把这个拿回桌子上，给他打个电话",
+      "speech": "I'd better take this back to my desk and give him a call.",
+      "start": 17.55,
+      "end": 21.35
+    },
+    "hello": {
+      "role": "i",
+      "zh": "嘿，朋友，在我这边出现了你的名片。",
+      "speech": "Hey, my friend. Your card just turned up on my side.",
+      "start": 22.3,
+      "end": 25.4
+    },
+    "seven": {
+      "role": "i",
+      "zh": "是的，不过我们的世界还有七分钟就要毁灭...",
+      "speech": "Yeah. But our world ends in seven minutes...",
+      "start": 26.35,
+      "end": 30.65
+    },
+    "askKey": {
+      "role": "i",
+      "zh": "你能帮我找找之前不小心传过去的一把钥匙吗？我需要打开柜子查找一些资料",
+      "speech": "Could you look for a key I sent over by accident? I need to unlock a cabinet and check some files.",
+      "start": 31.6,
+      "end": 38.4
+    },
+    "thanks": {
+      "role": "i",
+      "zh": "太感谢了，我现在去看，随时保持联系！",
+      "speech": "Thank you so much. I'll go look now. Stay in touch!",
+      "start": 39.35,
+      "end": 43.15
+    },
+    "hurry": {
+      "role": "i",
+      "zh": "时间不多了，快去看看",
+      "speech": "Time's running out. Let's go look.",
+      "start": 44.1,
+      "end": 46.5
+    },
+    "useKey": {
+      "role": "i",
+      "zh": "赶紧打开看看吧",
+      "speech": "Quick, let's open it.",
+      "start": 47.45,
+      "end": 49.65
+    },
+    "keepAlbum": {
+      "role": "i",
+      "take": "review",
+      "zh": "这个画册十分重要，还是看完吧",
+      "speech": "This sketchbook's important. I'd better look through the whole thing.",
+      "start": 0.45,
+      "end": 4.45
+    },
+    "radioFirst": {
+      "role": "i",
+      "take": "review",
+      "zh": "看来画家是在广播中听到的指引，从而画下这副画",
+      "speech": "So the painter heard those instructions on the radio. That's what led her to paint this picture.",
+      "start": 5.55,
+      "end": 10.95
+    },
+    "keepJournal": {
+      "role": "i",
+      "take": "review",
+      "zh": "这个日记本十分重要，还是读完吧",
+      "speech": "This journal's important. I'd better finish reading it.",
+      "start": 12,
+      "end": 15.6
+    },
+    "keepReading": {
+      "role": "i",
+      "zh": "这篇日记十分重要，还是读完吧",
+      "speech": "This diary's important. I'd better finish reading it.",
+      "start": 50.6,
+      "end": 54.3
+    },
+    "memoir": {
+      "role": "i",
+      "zh": "关于《世界毁灭的纪念画》...",
+      "speech": "About that painting commemorating the end of the world...",
+      "start": 55.25,
+      "end": 58.75
+    },
+    "missing": {
+      "role": "i",
+      "zh": "似乎少了一幅，并没有关于《世界毁灭的纪念画》。",
+      "speech": "One's missing. The painting of the end of the world isn't here.",
+      "start": 59.7,
+      "end": 64.2
+    },
+    "readAgain": {
+      "role": "i",
+      "zh": "再去看看日记资料吧",
+      "speech": "Let's check the diary again.",
+      "start": 65.15,
+      "end": 67.45
+    },
+    "fm": {
+      "role": "i",
+      "zh": "fm 97.5吗？说起来我也好想听陶喆啊...",
+      "speech": "F M ninety-seven point five? I could go for some David Tao myself...",
+      "start": 68.4,
+      "end": 73.3
+    },
+    "delivery": {
+      "role": "i",
+      "zh": "七分钟能不能闪购送来一个收音机呢？",
+      "speech": "Think I could get a radio delivered in seven minutes?",
+      "start": 74.25,
+      "end": 78.05
+    },
+    "stranger": {
+      "role": "i",
+      "zh": "看来画家是在广播中听到的指引，这下真的需要外卖一个电台了...",
+      "speech": "So the painter heard those instructions on the radio. Now I really need a transmitter delivered...",
+      "start": 79,
+      "end": 85
+    },
+    "callBack": {
+      "role": "i",
+      "zh": "对了，也许可以找他帮忙，快去给他打个电话吧",
+      "speech": "Wait, he might be able to help! I'll call him.",
+      "start": 85.95,
+      "end": 89.35
+    },
+    "askRadio": {
+      "role": "i",
+      "zh": "喂朋友，你那边有电台吗？",
+      "speech": "Hey, my friend. Got a radio over there?",
+      "start": 90.3,
+      "end": 93.2
+    },
+    "request": {
+      "role": "i",
+      "zh": "太好了！请帮我去fm 97.5频道上说句话吧，内容就是’dream ur dream‘",
+      "speech": "Great! Could you broadcast something on F M ninety-seven point five? Say, dream your dream.",
+      "start": 94.15,
+      "end": 100.25
+    },
+    "urgent": {
+      "role": "i",
+      "zh": "时间急迫，我们一定要把这个句话告诉那个正在听广播的人！",
+      "speech": "There's no time. We have to get that message to the person listening!",
+      "start": 101.2,
+      "end": 105.4
+    },
+    "marks": {
+      "role": "i",
+      "zh": "似乎画上有些线索，拿去给他分析一下吧。",
+      "speech": "There might be clues in this painting. I'll send it to him for analysis.",
+      "start": 106.35,
+      "end": 111.15
+    },
+    "tell": {
+      "role": "i",
+      "zh": "快去打电话告诉他",
+      "speech": "Quick, call him and let him know.",
+      "start": 112.1,
+      "end": 114.4
+    },
+    "sent": {
+      "role": "i",
+      "zh": "喂朋友，我给你传了那份《世界毁灭的纪念画》，也许你知道该如何研究。",
+      "speech": "Hey, I sent you the painting of the end of the world. Maybe you know how to study it.",
+      "start": 115.35,
+      "end": 121.45
+    },
+    "knew": {
+      "role": "i",
+      "zh": "或许我早就知道了，只是不敢相信，还有吗？",
+      "speech": "Maybe I always knew. I just couldn't believe it. Anything else?",
+      "start": 122.4,
+      "end": 126.6
+    },
+    "otherSide": {
+      "role": "r",
+      "zh": "ohmygod，你是抽屉的另一端吗？",
+      "speech": "Oh my God. Are you on the other side of the drawer?",
+      "start": 0.65,
+      "end": 3.75
+    },
+    "agree": {
+      "role": "r",
+      "zh": "当然可以，我现在去看看。",
+      "speech": "Of course. I'll take a look right now.",
+      "start": 4.7,
+      "end": 7.4
+    },
+    "whereKey": {
+      "role": "r",
+      "zh": "钥匙，应该是放在书柜那边的",
+      "speech": "The key... I think I left it by the bookshelves.",
+      "start": 8.35,
+      "end": 11.55
+    },
+    "inBox": {
+      "role": "r",
+      "zh": "应该就是这个了，快给他送去吧。",
+      "speech": "This must be it. Let's send it back to him.",
+      "start": 12.5,
+      "end": 15.4
+    },
+    "keySent": {
+      "role": "r",
+      "zh": "搞定，去和他说下",
+      "speech": "Done. I'd better let him know.",
+      "start": 16.35,
+      "end": 18.65
+    },
+    "done": {
+      "role": "r",
+      "zh": "搞定了，你去看看，",
+      "speech": "All done. Go have a look.",
+      "start": 19.6,
+      "end": 21.8
+    },
+    "haveRadio": {
+      "role": "r",
+      "zh": "of course，还有麦克风呢。",
+      "speech": "Of course. I've got a microphone too.",
+      "start": 22.75,
+      "end": 25.55
+    },
+    "whatFor": {
+      "role": "r",
+      "zh": "’ draw ur dream‘ ，这是要做什么？",
+      "speech": "Draw your dream? What's this for?",
+      "start": 26.5,
+      "end": 29.7
+    },
+    "tune": {
+      "role": "r",
+      "zh": "ok的，我现在就办。",
+      "speech": "Okay, I'm on it.",
+      "start": 30.65,
+      "end": 32.75
+    },
+    "microphone": {
+      "role": "r",
+      "zh": "接下来是麦克风。",
+      "speech": "Now for the microphone.",
+      "start": 33.7,
+      "end": 35.9
+    },
+    "ahem": {
+      "role": "r",
+      "zh": "咳咳...",
+      "speech": "[clears throat twice quietly] Ahem...",
+      "start": 36.85,
+      "end": 38.45
+    },
+    "okay": {
+      "role": "r",
+      "zh": "ok！",
+      "speech": "Okay!",
+      "start": 39.4,
+      "end": 40.6
+    },
+    "fetch": {
+      "role": "r",
+      "zh": "去拿来看看吧",
+      "speech": "Let's go get it.",
+      "start": 41.55,
+      "end": 43.65
+    },
+    "lift": {
+      "role": "r",
+      "zh": "拿起来看看吧",
+      "speech": "Let's pick it up and take a look.",
+      "start": 44.6,
+      "end": 47
+    },
+    "board": {
+      "role": "r",
+      "zh": "似乎有些奇特的痕迹，拿到草图版上照射一下",
+      "speech": "Strange marks on it. Let's take it to the light table.",
+      "start": 47.95,
+      "end": 52.15
+    },
+    "light": {
+      "role": "r",
+      "zh": "现在打开灯看看",
+      "speech": "Now let's turn on the light.",
+      "start": 53.1,
+      "end": 55.5
+    },
+    "pattern": {
+      "role": "r",
+      "zh": "这是什么呢？也许指示些什么？",
+      "speech": "What's this? Maybe it points to something.",
+      "start": 56.45,
+      "end": 59.95
+    },
+    "address": {
+      "role": "r",
+      "zh": "我们的世界是存储区，起始物理地址是0x20020914...",
+      "speech": "Our world's a block of memory. Starting physical address, zero X, two zero zero two, zero nine one four...",
+      "start": 60.9,
+      "end": 68.5
+    },
+    "really": {
+      "role": "r",
+      "zh": "真的假的？总之，还是去和他说吧。",
+      "speech": "Is this real? Either way, I'd better tell him.",
+      "start": 69.45,
+      "end": 72.65
+    },
+    "virtual": {
+      "role": "r",
+      "zh": "这幅画给出的意思是，我们的世界是虚假的，她运行在一台电脑上...",
+      "speech": "The painting says our world isn't real. It's running on a computer...",
+      "start": 73.6,
+      "end": 78.6
+    },
+    "paper": {
+      "role": "r",
+      "zh": "还有，这源自fyy的一篇论文，她计算得出世界的物理地址是0x20020914...",
+      "speech": "There's more. In her paper, F Y Y calculated the physical address of our world. Zero X, two zero zero two, zero nine one four.",
+      "start": 79.55,
+      "end": 87.95
+    },
+    "echo": {
+      "role": "p",
+      "zh": "draw ur dream？",
+      "speech": "Draw your dream?",
+      "start": 0.45,
+      "end": 1.62
+    },
+    "dream": {
+      "role": "p",
+      "zh": "也许真的，我们应该画下那副画，看看日记回忆当时的梦吧",
+      "speech": "Maybe I really should paint it. I'll read my diary and try to remember that dream.",
+      "start": 2.55,
+      "end": 7.45
+    },
+    "diary": {
+      "role": "p",
+      "zh": "还没读到那片日记呢？好像是圣诞节那天的梦；再看看吧。",
+      "speech": "I haven't found that entry yet. Was it the dream at Christmas? I'll look again.",
+      "start": 8.5,
+      "end": 13.15
+    },
+    "paint": {
+      "role": "p",
+      "zh": "想起来了，我们开始画吧。",
+      "speech": "I remember now. Let's paint.",
+      "start": 14.25,
+      "end": 15.98
+    },
+    "finished": {
+      "role": "p",
+      "zh": "大功告成，仔细看看吧",
+      "speech": "All done. Let's take a closer look.",
+      "start": 17.1,
+      "end": 19.05
+    },
+    "puzzled": {
+      "role": "p",
+      "zh": "这他妈是什么？",
+      "speech": "What fuck it is?",
+      "start": 20.15,
+      "end": 21.45
+    },
+    "opening1": {
+      "role": "f",
+      "zh": "这个机会终于来了，这个世界将会在七分钟后毁灭，去档案室看看那个特殊的柜子吧，赶快去拯救这个世界！",
+      "speech": "ついにチャンスが来たよ！ あと七分でこの世界は滅びる。資料室の、あの特別な引き出しを見て。急いで世界を救って！",
+      "start": 0.65,
+      "end": 11.15
+    },
+    "opening2": {
+      "role": "f",
+      "zh": "赶紧去拯救世界吧，看看电子钟，就剩下七分钟了",
+      "speech": "早く世界を救って！ デジタル時計を見て、あと七分しかないよ！",
+      "start": 12.1,
+      "end": 17.5
+    },
+    "opening3": {
+      "role": "f",
+      "zh": "我的话费啊...总之，快去七分钟内拯救世界！",
+      "speech": "ああ、私の電話代が……とにかく七分以内に世界を救って！",
+      "start": 18.45,
+      "end": 23.85
+    },
+    "folio": {
+      "role": "f",
+      "zh": "看来你已经查找了关键信息，那本画册就在你柜子的右上角吧，快去想办法让她画下那副---《世界毁灭的纪念画》！",
+      "speech": "大事な手がかりを見つけたみたいだね。あの画集は棚の右上にあるでしょ？ なんとかして彼女に描いてもらって。あの、世界の終わりを記念する絵を！",
+      "start": 24.8,
+      "end": 35.3
+    },
+    "broadcast": {
+      "role": "f",
+      "zh": "还不明白吗？看看画家的日记，想办法用电台联系到她吧！",
+      "speech": "まだわからない？ 画家の日記を読んで、無線で彼女に連絡してみて！",
+      "start": 36.25,
+      "end": 41.85
+    },
+    "scan": {
+      "role": "f",
+      "zh": "这里面的东西似乎是某种需要扫描得到的信息，他正好指向了书柜中关键信息所在的位置，快去行动吧",
+      "speech": "隠れた情報はスキャンすると読めるみたい。本棚のどこに大事な情報があるか、教えてくれるよ。急いで！",
+      "start": 42.8,
+      "end": 50.9
+    },
+    "finish": {
+      "role": "f",
+      "zh": "拯救这个世界的办法就是，在权限机上使用sudo del all 物理地址删除她。",
+      "speech": "世界を救うには、権限のある端末で、スードゥー、デル、オール、物理アドレスと入力して、この世界を消すの。",
+      "start": 51.85,
+      "end": 59.85
+    },
+    "act": {
+      "role": "f",
+      "zh": "行动吧！",
+      "speech": "さあ、行動して！",
+      "start": 60.8,
+      "end": 62.5
+    }
+  }
+}

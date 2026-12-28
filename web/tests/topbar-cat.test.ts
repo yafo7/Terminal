@@ -123,6 +123,8 @@ test('real shell events count spelling errors, never mistake a prompt answer for
   assert.equal(send('cd fileroom'),sleep);
   assert.equal(send('cd cb1-1'),sleep);
   assert.equal(send('cd ../cb2-2'),sleep);
+  send('mount card.txt');
+  assert.equal(send('ls'),sleep);
   assert.equal(send('ls'),'STILL EMPTY (=-_-=) ');
   read(3000);assert.equal(send('ls'),sleep);
   read(7000);assert.equal(send('ls'),'STILL EMPTY (=-_-=) ');

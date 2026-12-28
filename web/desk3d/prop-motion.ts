@@ -1,6 +1,7 @@
 import * as T from 'three';
 
 export type Motion=(amount:number)=>void;
+export const cardTiming={inspect:1880,take:1220,put:1050} as const;
 export const ramp=(t:number,start=0,end=1)=>T.MathUtils.smoothstep(t,start,end);
 const axes={x:new T.Vector3(1,0,0),y:new T.Vector3(0,1,0),z:new T.Vector3(0,0,1)};
 export const angle=(axis:'x'|'y'|'z',radians:number,out=new T.Quaternion())=>

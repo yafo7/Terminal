@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>terminalOk · 玩家指令手册</title>
+<style>
+@page { size: A4 portrait; margin: 0; }
+* { box-sizing: border-box; }
+:root { --ink: #18191c; --soft: #393d42; --rule: #bdc0c3; --accent: #923516;
+  --mono: Consolas, "Cascadia Mono", "Liberation Mono", monospace, "Microsoft YaHei";
+  --text: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif; }
+html,body,h1,h2,h3,p,table,td { padding:0; margin:0; }
+body { font: 9.4pt/1.46 var(--text); color:var(--ink); -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+.sheet { width:210mm; height:296.8mm; padding:10.5mm 13mm 10mm; display:flex; flex-direction:column; break-after:page; background:white; }
+.sheet:last-child { break-after:auto; }
+.sheet>* { flex-shrink:0; }
+header { display:grid; grid-template-columns:1fr auto 1fr; align-items:center; border-bottom:1.35pt solid var(--ink); padding-bottom:2.6mm; }
+header span { font-size:9.4pt; font-weight:700; letter-spacing:.07em; }
+header b,footer b { font: bold 10pt/1.2 var(--mono); color:var(--accent); text-align:right; }
+h1 { font:bold 25pt/1 var(--mono); letter-spacing:-.045em; }
+h2 { font-size:13pt; line-height:1.35; letter-spacing:.01em; }
+.intro { display:flex; gap:5mm; align-items:baseline; margin:3mm 0 1.2mm; }
+.intro p { font: 10.5pt/1.35 "SimSun","Noto Serif CJK SC",serif; }
+.lead { margin-bottom:3mm; }
+.pair { display:grid; grid-template-columns:1fr 1fr; gap:8mm; }
+.focus { border-top:.7pt solid var(--rule); border-bottom:1.25pt solid var(--ink); padding:2.4mm 0 2.6mm; }
+.focus div+div { position:relative; }
+.focus div+div:before { content:""; position:absolute; left:-4mm; top:0; bottom:0; border-left:.6pt solid var(--rule); }
+.focus strong { display:flex; align-items:center; line-height:1.2; font-size:11pt; margin-bottom:1.1mm; }
+.focus code { margin-right:3mm; font:bold 19pt/1 var(--mono); color:var(--accent); }
+.columns { margin-top:3.4mm; }
+.block { break-inside:avoid; }
+.block+.block { margin-top:3.9mm; }
+h3 { display:flex; align-items:baseline; gap:2mm; line-height:1.3; font-size:11.5pt; border-bottom:.7pt solid var(--rule); padding-bottom:1.1mm; margin-bottom:1.45mm; }
+h3 span { color:var(--accent); font:bold 9.8pt/1.1 var(--mono); margin-left:auto; }
+table { width:100%; border-collapse:collapse; }
+td { vertical-align:top; padding:.43mm 0; }
+td:first-child { white-space:nowrap; width:1%; padding-right:3mm; }
+td code { font:700 9.35pt/1.3 var(--mono); }
+td:last-child { color:var(--soft); }
+tr.option td { padding-top:.1mm; }
+tr.option code { font-weight:400; padding-left:3.5mm; }
+.note,.mini { color:var(--soft); font-size:9pt; line-height:1.46; }
+.note { margin-top:1.2mm; }
+.mini { margin-bottom:1.1mm; }
+.para+.para { margin-top:1.4mm; }
+kbd { font:700 1.01em/1.25 var(--mono); white-space:nowrap; }
+.bar { border-top:1pt solid var(--ink); margin-top:3.6mm; padding-top:2.1mm; }
+.bar h3 { border:0; padding:0; margin-bottom:.9mm; font-size:10pt; color:var(--accent); }
+.bar td:first-child { padding-right:6mm; }
+.bar td code { font-size:10.8pt; }
+footer { margin-top:auto; display:flex; align-items:center; justify-content:space-between; padding-top:2mm; border-top:.75pt solid var(--ink); color:var(--soft); font-size:8.4pt; }
+footer b { font-size:9pt; }
+@media screen {
+  body { background:#e4e5e7; }
+  .sheet { margin: 7mm auto; box-shadow:0 1mm 4mm #16212b20; }
+}
+@media print { html,body { width:210mm; background:white; } }
+.back { font-size:9.15pt; line-height:1.4; }
+.back td { padding-top:.35mm; padding-bottom:.35mm; }
+.back .block+.block {margin-top:3.3mm;}
+.back .b7 .para {font-size:8.9pt;}
+.back .bar {margin-top:2.6mm;}
+.back .columns {margin-top:2mm;}
+.front .b6 h3 { border:0; padding:0; margin-bottom:.5mm; }
+.writing { height:6.5mm; border-bottom:.7pt solid #9ba0a1; }
+.front .b5 tr:last-child code { color:var(--accent); }
+.back .b4 .para+.para { margin-top:1.1mm; }
+.back .b7 .para { line-height:1.38; }
+.back .bar td:last-child {font-size:9pt;}
+
+</style>
+</head><body>
+<article class="sheet front">
+<header><span>玩家指令手册</span><h1>terminalOk</h1><b>01 / 02</b></header>
+<div class="intro"><h2>第一次坐到桌前</h2><p>一通神秘来电打进房间——世界将在 7 分钟后毁灭。</p></div>
+<p class="lead">每次输入一行，按 <kbd>Enter</kbd> 执行。第一次玩，跟着屏幕下方的提示操作。开场电话结束后，七分钟才开始倒数。</p>
+<div class="focus pair"><div><strong><code>ls</code>环顾四周</strong><p>小写的 <kbd>L</kbd> 和 <kbd>S</kbd>。到新地方先敲一次，读上方的描述，再看中间列出的物品。</p></div><div><strong><code>help</code>不知道该做什么？</strong><p>开场通话结束后，输入 <kbd>help</kbd> 重听最近的语音提示。漏听了一句也不用重来。</p></div></div>
+<div class="columns pair">
+<div class="col">
+<section class="block b0">
+<h3>照着做一遍</h3>
+
+<p class="mini">这是首次进入时的教学顺序，听到铃声再接电话。</p>
+<table><tbody>
+<tr><td><code>run computer</code></td><td>启动电脑。</td></tr>
+<tr><td><code>ls</code></td><td>环顾四周。</td></tr>
+<tr><td><code>cd fileroom</code></td><td>转向档案柜。</td></tr>
+<tr><td><code>cd ..</code></td><td>回到电脑桌前。</td></tr>
+<tr><td><code>run light</code></td><td>关掉台灯。</td></tr>
+<tr><td><code>run light</code></td><td>再输一次，重新开灯。</td></tr>
+<tr><td><code>cat photo1.png</code></td><td>拿起合照，读屏幕上的文字。</td></tr>
+<tr><td><code>quit</code></td><td>放回合照。也可以输入 <kbd>q</kbd>。</td></tr>
+<tr><td><code>run phone</code></td><td>接听电话，留意对方说了什么。</td></tr>
+</tbody></table>
+
+
+</section>
+<section class="block b1">
+<h3>看懂屏幕</h3>
+
+
+
+<p class="para">上方读描述和正文，中间看目录，最下方输入指令。<kbd>1/5</kbd> 表示正在看第 <kbd>1</kbd> 页，共 <kbd>5</kbd> 页。</p>
+<p class="para"><kbd>Room:/fileroom$</kbd> 表示当前位置。只输入 $ 后面的内容。浅色的补全预览要按 <kbd>Tab</kbd> 才会填入。</p>
+<p class="para">名字末尾有 <kbd>/</kbd> 的可以用 <kbd>cd</kbd> 打开。用半角空格隔开指令和名称，把表里的中文换成实际名称。后缀通常可省，比如 <kbd>cat photo1</kbd>。</p>
+<p class="para"><kbd>.txt</kbd> 文字　<kbd>.png</kbd> 图片　<kbd>.obj</kbd> 物品<br><kbd>.device</kbd> 设备　<kbd>.mp3</kbd> 音频　<kbd>.mp4</kbd> 视频</p>
+
+</section>
+<section class="block b2">
+<h3>找路与阅读</h3>
+
+
+<table><tbody>
+<tr><td><code>pwd</code></td><td>查看自己所在的完整路径。</td></tr>
+<tr><td><code>ls 或 ls .</code></td><td>列出当前位置的内容。</td></tr>
+<tr><td><code>ls 目录名</code></td><td>先看里面有什么，自己留在原处。试试 <kbd>ls fileroom</kbd>。</td></tr>
+<tr><td><code>cd 目录名</code></td><td>进入地点，打开抽屉、本子或画册。</td></tr>
+<tr><td><code>cd ..</code></td><td>退回上一级。两个点前有空格。</td></tr>
+<tr><td><code>cd /</code></td><td>回到当前房间的桌前。</td></tr>
+<tr><td><code>cat 文件名</code></td><td>读文字、看图片或检查物品。</td></tr>
+<tr><td><code>q 或 quit</code></td><td>退出查看，或取消当前的设备问答。</td></tr>
+</tbody></table>
+
+<p class="note">可以连写路径，如 <kbd>cd /fileroom/cb1-2</kbd>。也可从抽屉里输入 <kbd>cd ../cb1-1</kbd> 去同级抽屉。输入 <kbd>cd</kbd> 加当前房间名可回到桌前，例如 <kbd>cd Room</kbd>。</p>
+</section>
+</div>
+<div class="col">
+<section class="block b3">
+<h3>把东西带走</h3>
+
+
+<table><tbody>
+<tr><td><code>mount 物品名</code></td><td>拿在手里，带着它去别处。</td></tr>
+<tr><td><code>umount 物品名</code></td><td>放下手中物品。也可写 <kbd>unmount</kbd>。</td></tr>
+<tr><td><code>mv 物品名 目标目录</code></td><td>移动物品。先写物品，再写目标。</td></tr>
+</tbody></table>
+
+<p class="note">找到名片后，输入 <kbd>mount card.txt</kbd>，回桌前用 <kbd>umount card.txt</kbd> 放下。也可直接输入 <kbd>umount</kbd>。一次只能拿一件，有些东西只能放回原处。</p>
+</section>
+<section class="block b4">
+<h3>常用按键</h3>
+
+
+<table><tbody>
+<tr><td><code>Enter</code></td><td>执行指令，或提交刚才的回答。</td></tr>
+<tr><td><code>Tab</code></td><td>补全名称，连按切换候选。</td></tr>
+<tr><td><code>Ctrl+C</code></td><td>未选中文字时清空输入。</td></tr>
+<tr><td><code>←  →</code></td><td>输入时移动光标。</td></tr>
+<tr><td><code>↑  ↓  ←  →</code></td><td>空行时切到相邻抽屉或书格。</td></tr>
+<tr><td><code>PgUp / PgDn</code></td><td>上下翻页。有长文先翻正文，退出阅读后翻目录。</td></tr>
+<tr><td><code>Ctrl+U / Ctrl+D</code></td><td>同样向上或向下翻页。</td></tr>
+<tr><td><code>Ctrl+Home / Ctrl+End</code></td><td>跳到长文开头或末尾。</td></tr>
+<tr><td><code>Esc</code></td><td>退出查看、拨号或 <kbd>DVD</kbd> 播放。</td></tr>
+</tbody></table>
+
+<p class="note">滚轮也能读长文。菜单用 ↑ ↓、<kbd>Tab</kbd> 或 <kbd>Shift+Tab</kbd> 选择，<kbd>Enter</kbd> 或空格确认，<kbd>Esc</kbd> 返回。</p>
+</section>
+<section class="block b5">
+<h3>想慢慢看？</h3>
+
+
+<table><tbody>
+<tr><td><code>forever</code></td><td>停住倒计时，仍能继续调查。再次输入恢复。开场电话结束后可用。</td></tr>
+<tr><td><code>sleep</code></td><td>暂停整场游戏，打开菜单。可继续、调整设置或回到主页。</td></tr>
+<tr><td><code>reset</code></td><td>立即清空进度和已听记录，保留设置。<kbd>Windows</kbd> 版会退出，重开后从头玩。</td></tr>
+</tbody></table>
+
+<p class="note">想慢慢读，用 <kbd>forever</kbd>。离开座位，用 <kbd>sleep</kbd>。</p>
+</section>
+<section class="block b6">
+<h3>记下你听到的线索</h3>
+<div class="writing"></div><div class="writing"></div>
+
+
+
+
+</section>
+</div>
+</div>
+
+<footer><span>第一次玩，先看这一面。翻到背面可以按地点查设备、报错和进阶指令。</span><b>terminalOk</b></footer>
+</article>
+<article class="sheet back">
+<header><span>玩家指令手册</span><h1>terminalOk</h1><b>02 / 02</b></header>
+<div class="intro"><h2>设备与进阶指令</h2></div>
+<p class="lead">输入 <kbd>run</kbd> 设备名，按 <kbd>Enter</kbd>。若屏幕提问，再另起一行回答。比如先输 <kbd>run phone</kbd>，看到拨号提示再输号码。</p>
+
+<div class="columns pair">
+<div class="col">
+<section class="block b0">
+<h3>电脑桌与档案室<span>Room</span></h3>
+
+
+<table><tbody>
+<tr><td><code>run computer</code></td><td>启动电脑或查看运行状态。</td></tr>
+<tr><td><code>run phone</code></td><td>接听或拨号。研究员也能打电话。</td></tr>
+<tr><td><code>run clock</code></td><td>查看倒计时。</td></tr>
+<tr><td><code>run light</code></td><td>开关台灯。</td></tr>
+<tr><td><code>cat card.txt</code></td><td>读名片。<kbd>cat key</kbd> 可检查钥匙。</td></tr>
+<tr><td><code>run key</code></td><td>拿到可用的钥匙后打开挂锁。</td></tr>
+<tr><td><code>cat cup / run cup</code></td><td>前者看杯子，后者喝水。</td></tr>
+<tr><td><code>run keyboard</code></td><td>试试眼前的键盘。</td></tr>
+</tbody></table>
+
+<p class="note">柜子从左往右、抽屉从上往下。<kbd>cd cb1-2</kbd> 是第一柜第二层。拨错号直接重输，用 <kbd>q</kbd> 取消。</p>
+</section>
+<section class="block b1">
+<h3>无线电台与图书墙<span>Lab</span></h3>
+
+
+<table><tbody>
+<tr><td><code>run radio</code></td><td>输入波段和频率，写法如 <kbd>fm 106.1</kbd> 或 <kbd>am 1070</kbd>。</td></tr>
+<tr><td><code>run mic</code></td><td>按提示打出想说的话，按回车。</td></tr>
+<tr><td><code>cd bookshelf</code></td><td>到书墙。全景时按任意键或点电脑所在格，靠近终端。</td></tr>
+<tr><td><code>cat note67</code></td><td>查看书墙终端旁的便签。</td></tr>
+<tr><td><code>mount computer</code></td><td>带上终端。也可只输 <kbd>mount</kbd>。</td></tr>
+<tr><td><code>umount computer</code></td><td>离开书墙前把终端放回去。</td></tr>
+<tr><td><code>cd x01-y01</code></td><td>进入第 <kbd>01</kbd> 列、第 <kbd>01</kbd> 层。</td></tr>
+<tr><td><code>cat 1.txt</code></td><td>在书格内读第 <kbd>1</kbd> 本书。</td></tr>
+<tr><td><code>cat x01-y01-1</code></td><td>按列、层、书号读指定书。</td></tr>
+<tr><td><code>cd box</code></td><td>在有文件盒的书格里打开盒子。</td></tr>
+<tr><td><code>cd folder1</code></td><td>翻开文件夹，再用 <kbd>ls</kbd> 看内容。</td></tr>
+</tbody></table>
+
+<p class="note">坐标要保留 <kbd>0</kbd>。同格用 <kbd>cat</kbd> 换书。<kbd>cat box</kbd>、<kbd>cat papers</kbd> 查看盒子和资料。电脑上的便签只可看，不能用 <kbd>echo</kbd> 改写。</p>
+</section>
+<section class="block b5">
+<h3>其他指令与彩蛋</h3>
+
+
+<table><tbody>
+<tr><td><code>whoami</code></td><td>看看现在的自己是谁。</td></tr>
+<tr><td><code>date</code></td><td>查看电脑当前日期和时间。</td></tr>
+</tbody></table>
+
+<p class="note">以下彩蛋一次试一条，别忘了看屏幕上的小猫。<br><kbd>meow</kbd>　 <kbd>dog</kbd>　 <kbd>touch</kbd>　 <kbd>mkdir</kbd>　 <kbd>rm</kbd>　 <kbd>sudo</kbd><br><kbd>rm</kbd> -<kbd>rf</kbd>　　<kbd>sudo rm</kbd> -<kbd>rf</kbd></p>
+</section>
+<section class="block b7">
+<h3>目录名的其他写法</h3>
+
+
+
+<p class="para"><kbd>fileroom</kbd> 可写 <kbd>file-cabinet</kbd> 或 <kbd>filecabinet</kbd>。<kbd>sketchbook</kbd> 可写 <kbd>sketch</kbd>。<kbd>cd-rack</kbd> 可写 <kbd>cdrack</kbd>。<kbd>drafting-board</kbd> 可写 <kbd>board</kbd>。<kbd>dvd</kbd> 可写 <kbd>cd-player</kbd> 或 <kbd>cdplayer</kbd>。</p>
+
+</section>
+</div>
+<div class="col">
+<section class="block b2">
+<h3>工作台与播放器<span>Lab</span></h3>
+
+
+<table><tbody>
+<tr><td><code>cd workbench</code></td><td>来到工作台。</td></tr>
+<tr><td><code>cd board</code></td><td>查看拓图板上的文件。</td></tr>
+<tr><td><code>run board</code></td><td>放画后开灯，再输一次关灯。</td></tr>
+<tr><td><code>cd cd-rack</code></td><td>查看唱片和光盘。</td></tr>
+<tr><td><code>cd player / cd dvd</code></td><td>查看机器里的唱片或光盘。</td></tr>
+<tr><td><code>mv lp1.mp3 player</code></td><td>把音频放进唱片机。</td></tr>
+<tr><td><code>run player</code></td><td>播放唱片，再输一次停止。</td></tr>
+<tr><td><code>run controller</code></td><td>启动功放，再选一项输入。</td></tr>
+<tr class="option"><td><code>play / stop</code></td><td>播放或停止。<kbd>pause</kbd> 同 <kbd>stop</kbd>。</td></tr>
+<tr class="option"><td><code>reverse</code></td><td>倒放唱片。</td></tr>
+<tr><td><code>mv rain_window.mp4 dvd</code></td><td>把影片放进 <kbd>DVD</kbd> 机。</td></tr>
+<tr><td><code>run dvd</code></td><td>有影片时播放，按 <kbd>Esc</kbd> 退出。</td></tr>
+</tbody></table>
+
+<p class="note">用 <kbd>mv 画名.png board</kbd> 把当前目录里的画放上拓图板。换盘可直接放下一张。退盘用 <kbd>mv player cd-rack</kbd> 或 <kbd>mv dvd cd-rack</kbd>。</p>
+</section>
+<section class="block b3">
+<h3>画室<span>Studio</span></h3>
+
+
+<table><tbody>
+<tr><td><code>cd diary</code></td><td>翻开日记，用 <kbd>ls</kbd> 看日期。</td></tr>
+<tr><td><code>cat 日期.txt</code></td><td>阅读那天的日记，保留六位数字。</td></tr>
+<tr><td><code>cd sketchbook</code></td><td>打开画册，用 <kbd>cat</kbd> 加画名查看。</td></tr>
+<tr><td><code>cd easel</code></td><td>查看画架上有哪些画。</td></tr>
+<tr><td><code>run easel</code></td><td>等提示后输入六位日期、日记文件名或 <kbd>draw</kbd> 日期。</td></tr>
+<tr><td><code>cat easel</code></td><td>仔细观察画架上的画。</td></tr>
+</tbody></table>
+
+<p class="note"><kbd>cat diary</kbd>、<kbd>cat sketchbook</kbd> 看外观。翻开后可用 <kbd>cat</kbd> 换页。画停在正中时，再按一下键继续。要把画收进画册，输入 <kbd>mv 画名.png sketchbook</kbd>。画室也能用 <kbd>run radio</kbd>。</p>
+</section>
+<section class="block b4">
+<h3>卡住时先看这里</h3>
+
+
+
+<p class="para"><kbd>command not found</kbd> 先检查指令拼写和空格。</p>
+<p class="para"><kbd>No such file or directory</kbd> 表示没找到。用 <kbd>pwd</kbd> 确认位置，再用 <kbd>ls</kbd> 看拼写。</p>
+<p class="para"><kbd>Is a directory</kbd> 用 <kbd>cd</kbd> 打开。<kbd>Not a directory</kbd> 试试用 <kbd>cat</kbd> 查看文件。</p>
+<p class="para">提示放回物品时，查看中的用 <kbd>q</kbd>，带在手上的用 <kbd>umount</kbd>。书页合不上，看看还有哪些没读。</p>
+<p class="para">看到 <kbd>&lt;&lt; WAIT &gt;&gt;</kbd>，等动作结束。拨号、调频和选择日期时都能用 <kbd>q</kbd> 取消。</p>
+
+</section>
+</div>
+</div>
+<section class="block bar">
+<h3>最后再看</h3>
+
+
+<table><tbody>
+<tr><td><code>sudo del all 物理地址</code></td><td>在有权限的电脑上，把「物理地址」换成完整地址。保留 <kbd>0x</kbd>，整行输完再按 <kbd>Enter</kbd>。</td></tr>
+</tbody></table>
+
+
+</section>
+<footer><span>请只在游戏内输入。一行列出两种写法时，任选一种。频率、坐标仅为格式示例。</span><b>terminalOk</b></footer>
+</article>
+</body></html>

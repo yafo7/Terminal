@@ -1,0 +1,6 @@
+这是谁的名片？研究员？
+Sakura Selected Repetitive
+{{labPhone}}
+
+---
+【交互备忘】首次从 cb2-2 拿到名片，mount card.txt 携带，回桌前 umount card.txt。cat card 查阅，按 Esc 退出阅读。

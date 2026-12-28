@@ -15,8 +15,8 @@ export const plates=[
 ];
 
 export const methods=[
-  {id:'qr',name:'小二维码',hint:'手机扫码 · 图 4 默认沿用主线参数'},
-  {id:'bars',name:'条形码',hint:'Code 128 · 沿画面横纹印刷，可将手机横过来扫'},
+  {id:'qr',name:'小二维码',hint:'手机扫码 · 保留旧方案供对照'},
+  {id:'bars',name:'条形码',hint:'主线 Code 128 · 沿画面横纹印刷，可将手机横过来扫'},
   {id:'water',name:'透光水印',hint:'看纸张透光处的深浅变化'},
   {id:'distance',name:'远看藏字',hint:'眯眼或退后看，也可以切换远看'},
   {id:'moire',name:'摩尔纹',hint:'移动栅片，观察两层细纹叠合'},

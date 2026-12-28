@@ -2,7 +2,7 @@ import { glance, outwardGlance } from './cursor-glance.ts';
 import { playClock, playNow } from './play-clock.ts';
 import { PhoneHandoff, type PhoneRole } from './phone-handoff.ts';
 import roomScript from './room-script.json' with {type:'json'};
-import { menuOpen, reduced, showPause, titleLoaded } from './game-menu.ts';
+import { menuOpen, reduced, showPause, titleLoaded, titleTransition } from './game-menu.ts';
 import * as T from 'three';
 import { DvdScreen } from './dvd-screen';
 import { loadStage, number, atelierId, studioId, type Stage } from './stage';
@@ -31,13 +31,18 @@ import { Opening, nextOpeningCall, returningPlayer } from './opening';
 import { PUZZLE_CONFIG as puzzle } from './puzzleConfig';
 import { endingCommand, isPreview, recordFinish, restartClean } from './postgame';
 import { Countdown, parseTimecode, timecode } from './countdown';
-import { callbackLines, SceneCommandBus, type SceneAction, type SceneActionResult, type SceneKey, type SceneTransition } from './scene-command-bus';
+import { SceneCommandBus, type SceneAction, type SceneActionResult, type SceneKey, type SceneTransition } from './scene-command-bus';
+import { HeldProp } from './held-prop.ts';
 import { ScenePropController } from './scene-props';
 import { SceneSound } from './scene-sound';
+import { HeardLines } from './workshop';
 import { mix } from './sound-mix';
 import { caseSound, driveSound, effect, floating, lockSound, paint, swap, typing } from './prop-sound';
 import { audioPanel } from './sound-settings';
 
+// Imports can overlap the push towards the TV. Defer context allocation
+// and scene construction until the screen has actually gone black.
+await titleTransition()?.black;
 const preview=isPreview(new URL(location.href));
 document.body.classList.toggle('preview',preview);
 if(preview)document.querySelector<HTMLAnchorElement>('.library-link')!.href='./library.html#scenes';
@@ -46,6 +51,7 @@ const canvas=document.querySelector('canvas')!;
 const wrapper=document.querySelector('main')!;
 const still=document.querySelector<HTMLImageElement>('#still')!;
 const subtitle=document.querySelector<HTMLElement>('#voice-subtitle')!;
+const direction=document.querySelector<HTMLElement>('#voice-direction')!;
 const status=document.querySelector('output')!;
 const button=(name:string)=>document.querySelector<HTMLButtonElement>('#'+name)!;
 const gallery=document.querySelector<HTMLElement>('#gallery')!;
@@ -54,16 +60,16 @@ const curtain=document.querySelector<HTMLElement>('#curtain')!;
 const clock={value:0};
 let sceneBus:SceneCommandBus|undefined;
 const sceneProps=new ScenePropController();
-sceneProps.onLockCue=cue=>{
-  if(cue==='release')sceneBus?.lockReleased();
-  lockSound(cue);
-};
+sceneProps.onLockCue=lockSound;
+sceneProps.onDrawerOpened=()=>sceneBus?.lockReleased();
+let keyOnArrival=false;
 sceneProps.onReturn=key=>{
   if(key==='cup')effect('ceramic',.17,.24,1.27);
 };
 let waitingForProps=false;
 let overviewSince:number|undefined;
-const sound=new SceneSound();
+const sound=new SceneSound(preview?undefined:HeardLines.player());
+sceneProps.onVolumeLift=action=>{void sound.action(action)};
 sceneProps.turntable.onMotor=on=>sound.motor(on);
 sceneProps.turntable.onContact=(down,offset,reverse)=>sound.needle(down,offset,reverse);
 sceneProps.turntable.onDirection=(offset,reverse)=>sound.changeDirection(offset,reverse);
@@ -75,34 +81,44 @@ const soundPanel=audioPanel(type=>type==='phone'?sound.call():sound.previewBroad
 let broadcasting=false;
 let receivingBroadcast=false;
 let connectedCall:PhoneHandoff|undefined;
+const hand=new HeldProp();
+let takingCall=false;
 function playPhoneLine(role:PhoneRole){
   if(role==='investigator'){
     deskTerminal.showOpening({command:puzzle.labPhone,reply:'',description:roomScript.connected},false);
     dirty=true;
-  }else if(role==='investigator-return'){
-    const description=callbackLines;
-    deskTerminal.showOpening({command:puzzle.roomPhone,reply:'',description},false);
-    dirty=true;
   }
-  return sound.phoneLine(role);
+  const plan=sceneBus!.workshop.conversation;
+  if(plan.short)return sound.phoneLine(role);
+  const before=role==='investigator'||role==='researcher-return';
+  return sound.dialogue(before?plan.before:plan.after);
 }
 let departingArt:ReturnType<ScenePropController['leaveWithPainting']>;
 let ending=false;
 let ended=false;
 let loss:SignalLoss|undefined;
+let deleted=false;
 let opening:Opening|undefined;
 // A fast second command can arrive while the previous object is descending.
 // Wait for the original transform and its baked material before starting it.
 let afterReturn:string|undefined;
 function syncCommandLock(){
-  terminal.setExecuting(ending||!!connectedCall||receivingBroadcast||!!sceneBus?.readingDvd||!!sceneBus?.painting||!!afterReturn||stage?.id!==requested||!!walk||!!signal?.active||!!stage?.shelf?.moving||
+  terminal.setExecuting(ending||takingCall||keyOnArrival||hand.moving||!!connectedCall||receivingBroadcast||!!sceneBus?.readingDvd||!!sceneBus?.painting||!!afterReturn||stage?.id!==requested||!!walk||!!signal?.active||!!stage?.shelf?.moving||
     ((!sceneBus?.awaitingAnswer||sceneBus.choosingDiary)&&sceneProps.executing));
 }
-const sessionCommand=(line:string)=>/^(sleep|reset)$/i.test(line.trim());
+const sessionCommand=(line:string)=>/^(sleep|forever|reset)$/i.test(line.trim());
 function submitScene(line:string){
   if(ending||menuOpen()||countdown?.checkElapsed())return true;
   if(sessionCommand(line))return sceneBus!.handle(line);
   const cmd=line.trim().split(/\s+/,1)[0].toLowerCase();
+  if(takingCall)return true;
+  if(cmd==='mv'&&sceneProps.openBook&&sceneProps.openBook.endsWith('/sketchbook')&&sceneKey(current)==='Room'){
+    // Finish withdrawing the print before borrowing the drawer rails.
+    sceneProps.handleAction({kind:'quit',scene:'Room',cwd:sceneBus!.cwd});
+    afterReturn=line;
+    syncCommandLock();
+    return true;
+  }
   if(cmd==='q'||cmd==='quit')afterReturn=undefined;
   else if(sceneProps.autoReturning&&!waitingForProps&&sceneBus?.suggestions().includes(cmd)){
     afterReturn=line;
@@ -113,6 +129,10 @@ function submitScene(line:string){
   // frame cover it after Enter clears the draft. Sleep remains resumable.
   if(movie.active&&terminal===labTerminal&&line.trim()&&!/^run\s+(?:dvd|cd-player)\/?$/i.test(line.trim()))closeDvd();
   const accepted=sceneBus?.handle(line)??false;
+  if(stage&&sceneBus){
+    hand.sync(sceneBus.carried,stage,playNow());
+    if(hand.moving)syncShelfFiles();
+  }
   // Enter can arrive twice before the next frame (especially on a cold
   // renderer). Publish the new animation lock before returning to the event
   // loop. Questions still accept their second line immediately.
@@ -124,7 +144,7 @@ const completeAt:DirectoryLookup=(scope,mode)=>sceneBus?.completionEntries(scope
 const deskTerminal=new TerminalScreen(line=>
   (!sessionCommand(line)&&opening?.handle(line))||submitScene(line),'Room',completeAt);
 const atelierTerminal=new TerminalScreen(submitScene,'Studio',completeAt);
-const note=labNote(initialNote,preview);
+const note=labNote(initialNote);
 const transport=labAudio(sceneProps.turntable,message=>{status.value=message},active=>sound.externalMedia(active));
 mix.media(transport.audio);
 const movie=new DvdScreen(document.createElement('video'));
@@ -358,9 +378,10 @@ function select(i:number){
   if(ending)return;
   if(!preview&&current>=0)return;
   broadcasting=false;
+  keyOnArrival=false;
   requested=(i+shots.length)%shots.length;
   sceneBus?.visit(requested);
-  selectView(requested);
+  selectView(requested,undefined,true);
 }
 function stopWalk(){
   if(!walk)return;
@@ -368,9 +389,11 @@ function stopWalk(){
   walk=undefined;
   dirty=true;
 }
-function selectView(i:number,transition?:SceneTransition){
+function selectView(i:number,transition?:SceneTransition,fromGallery=false){
   if(ending)return;
   stopWalk();
+  if(terminal.travelling)terminal.endTravel();
+  if(!fromGallery&&!transition&&route(current,i))terminal.beginTravel();
   if(signal?.active)dirty=true;
   signal?.cancel();
   optics?.release();
@@ -411,8 +434,14 @@ function sceneKey(id:number):SceneKey{
 }
 
 function sceneAction(action:SceneAction):SceneActionResult|void{
+  if(action.scene==='Room'&&action.kind==='run'&&action.target==='key'&&stage?.id===0){
+    // Wait for the shared Room camera to face the drawers before the lift.
+    keyOnArrival=!!stage.padlock&&!sceneProps.executing&&!sceneProps.viewing&&!sceneProps.receiverOut;
+    if(keyOnArrival&&sceneBus?.carried?.name==='key.obj')hand.reset();
+    return {handled:keyOnArrival};
+  }
   const shelf=stage?.id===requested?stage.shelf:undefined;
-  if(shelf&&(action.kind==='mount'||action.kind==='unmount'||action.kind==='change-directory')){
+  if(shelf&&(action.kind==='change-directory'||action.target==='computer'&&(action.kind==='mount'||action.kind==='unmount'))){
     reset(true);
     if(action.kind==='mount')shelf.mount(action.cwd);
     else if(action.kind==='unmount')shelf.putBack();
@@ -422,17 +451,23 @@ function sceneAction(action:SceneAction):SceneActionResult|void{
   // A direct Room cd can also start a camera turn. Apply its destination
   // once to the arriving view, never to the departing camera.
   const deferred=action.scene==='Room'&&action.kind==='change-directory'&&current!==requested;
+  const readingAgain=action.kind==='read'&&sceneProps.volumeDir===action.cwd;
   if(!deferred&&action.kind==='change-directory'&&action.cwd===archiveDiaryPath)syncShelfFiles();
   const animated=deferred?undefined:sceneProps.handleAction(action);
   if(animated)dirty=true;
   if(animated?.handled!==false){
+    if(action.kind==='run'&&action.target==='key'&&sceneBus?.carried?.name==='key.obj')hand.reset();
     if(action.kind==='quit'&&!action.target&&movie.active&&!shelf)sceneProps.dvd.stop();
     if(action.kind==='quit'&&action.target==='radio')stage?.portableRadio?.reset();
     if(action.kind==='radio'&&action.target&&action.args?.length){
       if(action.scene==='Studio')stage?.portableRadio?.submit(playNow(),action.target,action.args[0]==='tuned',action.band);
       else tuning.submit(playNow(),action.target,action.band);
     }
-    const audio=sound.action(action);
+    // A second cat first returns the old binding. The new one makes its
+    // own sound when it leaves the shelf, unless the player cancelled it.
+    const audio=readingAgain
+      ?sceneProps.returning?sound.action({kind:'quit',scene:action.scene,cwd:action.cwd}):undefined
+      :sound.action(action);
     if(action.kind==='mic'&&action.args?.[0]==='rejected')micSwitch.holdThrough(audio);
     if(connectedCall&&audio)connectedCall.waitFor(audio);
     if(!action.media?.caseOnly&&action.media?.device==='dvd')transport.audio.pause();
@@ -476,6 +511,7 @@ function retireView(old:Stage){
     parkedLab=old;
   }else old.dispose();
 }
+const originalPictures=Object.keys(rooms.files[folioPath]).filter(isPicture);
 // Coalesce repeated arrow presses. At most one replacement is decoded alongside
 // the live scene, and the old buffers are released only when the next is ready.
 async function change(){
@@ -493,8 +529,13 @@ async function change(){
         let covered=broadcasting?undefined:cut?.begin();
         // The archive can reuse the desk's stage without calling loadStage.
         // Use the packaged originals, never the player's mutable inventory.
+        if(id===0&&titleTransition()){
+          // Overlap the first archive decode with the opening credit. A
+          // missing page is retried by loadPrint on the actual visit.
+          void loadPortfolio(originalPictures).catch(()=>{});
+        }
         if(id===cabinetId||id===atelierId){
-          await loadPortfolio(Object.keys(rooms.files[folioPath]).filter(isPicture));
+          await loadPortfolio(originalPictures);
           if(requested!==id)continue;
         }
         const sameRoom=stage&&(inRoom(stage.id)&&inRoom(id)||labTable(stage.id)&&labTable(id));
@@ -533,6 +574,7 @@ async function change(){
         }
         const lastStage=sameRoom?undefined:stage;
         if(connectedCall)connectedCall.arrived=true;
+        if(stage!==next)hand.detach();
         stage=next;
         stage.id=id;
         sceneProps.attach(stage);
@@ -583,14 +625,13 @@ async function change(){
         replace.title=labDesk(id)?'更换图纸':'更换画作';
         replace.setAttribute('aria-label',replace.title);
         button('keyboard').hidden=!acceptsInput(id)||!!stage.shelf?.wide;
-        titleLoaded();
         canvas.classList.toggle('fixed-view',acceptsInput(id));
         if(terminal!==nextTerminal)terminal.mount(false);
         terminal=nextTerminal;
         terminal.mount(acceptsInput(id));
         if(connectedCall||passage||departingArt||receivingBroadcast||signal?.active)terminal.setExecuting(true);
         if(stage.shelf?.wide)terminal.release();
-        else if(acceptsInput(id))terminal.focus();
+        else if(acceptsInput(id)&&!menuOpen())terminal.focus();
         next.invalidateScreen();
         if(id===0&&opening?.phase==='tutorial'){
           if(current<0){
@@ -608,7 +649,8 @@ async function change(){
           const previewFile=sceneBus?.studioFiles.preview;
           const name=previewFile?.name??'';
           const page=previewFile?.from===folioPath?(sceneBus?.entries().indexOf(name)??-1):-1;
-          sceneProps.arriveWithPainting(departingArt,value=>optics?.crossfade(value),page,page<0?'':name);
+          sceneProps.arriveWithPainting(departingArt,value=>optics?.crossfade(value),page,page<0?'':name,
+            ()=>sceneBus?.workshop.returned(name));
           // The Room input has just been re-mounted. Lock it synchronously:
           // a quit between the swap and the first RAF would precede activeRead.
           syncCommandLock();
@@ -630,13 +672,19 @@ async function change(){
         aspect=still.naturalWidth/still.naturalHeight;
         still.alt=shots[id];
         still.hidden=false;
-        titleLoaded();
         status.value='WebGL 2 不可用，当前显示 Blender 静帧';
         fit();
       }
       current=id;
       prepareShelf();
+      const entrance=titleTransition();
+      if(entrance)await entrance.credit;
       if(sound.viewId!==id)sound.enter(id);
+      if(entrance){
+        await entrance.reveal();
+        titleLoaded();
+        if(renderer&&acceptsInput(id))terminal.focus();
+      }
       broadcasting=false;
       if(preview&&!ending){
         const url=new URL(location.href);
@@ -845,11 +893,23 @@ canvas.addEventListener('webglcontextrestored',()=>{if(!loss)location.reload()})
 let entryKey='';
 const endingInput=endingCommand(()=>sceneBus?.handle('reset'));
 window.onkeyup=e=>{if((e.code||e.key)===entryKey)entryKey=''};
+window.addEventListener('keydown',e=>{
+  if(!sceneProps.awaitingPaintingKey||menuOpen()||ending||e.isComposing||
+     e.altKey||e.ctrlKey||e.metaKey||['Shift','Alt','Control','Meta','CapsLock'].includes(e.key))return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  if(e.repeat)return;
+  entryKey=e.code||e.key;
+  sound.unlock();
+  sceneProps.advancePainting();
+  syncCommandLock();
+  dirty=true;
+},true);
 window.onkeydown=e=>{
   if(menuOpen())return;
-  // The failed round has no terminal, including the 404 screen's reset
+  // The failed round has no terminal, including the final screen's reset
   // shortcut. Leave the browser and operating system shortcuts alone.
-  if(loss)return;
+  if(loss&&!deleted)return;
   if(e.repeat&&entryKey&&(e.code||e.key)===entryKey){e.preventDefault();return}
   lastInputAt=playNow();
   cat.onUserKeyActivity();
@@ -868,7 +928,7 @@ window.onkeydown=e=>{
     }
     return;
   }
-  if(e.key==='Escape'&&(departingArt||connectedCall||broadcasting)){e.preventDefault();return}
+  if(e.key==='Escape'&&(takingCall||departingArt||connectedCall||broadcasting)){e.preventDefault();return}
   if(e.key==='Escape'&&!e.isComposing&&gallery.hidden&&terminal===labTerminal&&!stage?.shelf&&
      (movie.active||sceneBus?.readingDvd)){
     e.preventDefault();
@@ -877,7 +937,7 @@ window.onkeydown=e=>{
     return;
   }
   if(e.key==='Escape'&&!e.isComposing&&gallery.hidden&&!opening?.locked&&
-      (sceneProps.viewing||sceneProps.receiverOut||(terminal.capturing&&(terminal.readingLongText||sceneBus?.viewingBoard)))){
+      (sceneProps.viewing||sceneProps.receiverOut||(terminal.capturing&&terminal.readingLongText))){
     e.preventDefault();
     if(!opening?.handle('quit'))submitScene('quit');
     focusTerminal();
@@ -892,6 +952,14 @@ window.onkeydown=e=>{
     }
     if(!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.isComposing&&!e.repeat&&
        (e.key.length===1||e.key==='Backspace'||e.key==='Enter'))typing(e.key==='Enter',stage?.id===atelierId ? .32 : stage?.id===0 ? .15 : 0);
+    if(!opening?.active&&!e.ctrlKey&&!e.shiftKey&&!e.altKey&&!e.metaKey&&!e.isComposing&&terminal.canNavigate&&e.key.startsWith('Arrow')){
+      const command=sceneBus?.neighbor(e.key);
+      if(command!==undefined){
+        e.preventDefault();
+        if(command&&!e.repeat)submitScene(command);
+        return;
+      }
+    }
     terminal.key(e);
     if(e.key==='Escape'&&!terminal.capturing)leaveScreen();
     return;
@@ -941,11 +1009,15 @@ function draw(time:number){
       mix.clear();
       mix.pause(true);
       ended=true;
+      if(deleted)fadeOut();
     }
     return;
   }
   const spoken=sound.subtitle;
   if(subtitle.textContent!==spoken)subtitle.textContent=spoken;
+  const guide=sceneBus?.workshop;
+  const hint=ending||opening?.active||connectedCall||takingCall||signal?.active||busy||walk||terminal.travelling||broadcasting?'':guide?.ringing?'run phone':guide?.hint??'';
+  if(direction.textContent!==hint)direction.textContent=hint;
   if(ended)return;
   if(!stage||!optics||document.hidden)return;
   if(signal?.cached){
@@ -956,10 +1028,17 @@ function draw(time:number){
     }
     return;
   }
+  if(keyOnArrival&&!busy&&!walk&&stage.id===cabinetId&&sceneProps.releaseLock(true)){
+    keyOnArrival=false;
+    syncShelfFiles();
+  }
   const propMoving=sceneProps.update(time);
   if(receivingBroadcast&&!busy&&!signal?.active&&stage.id===atelierId){
     receivingBroadcast=false;
-    const received=sound.receive(sceneBus?.transmission);
+    const guide=sceneBus?.workshop;
+    const received=sound.receive(sceneBus?.transmission,()=>{
+      if(!ending&&requested===atelierId&&sceneBus?.workshop===guide&&sceneBus?.cwd==='Studio:/')guide?.studio();
+    });
     micSwitch.holdThrough(received);
     void sceneBus?.showBroadcastUntil(received);
   }
@@ -974,7 +1053,7 @@ function draw(time:number){
   // Even an immediately pasted number must play the whole pickup. Keep the
   // live handset at the ear through the last tone and the next scene's load.
   if(connectedCall?.arrived&&!busy&&!signal?.active&&connectedCall.settle(time,playPhoneLine)){
-    if(!connectedCall.outbound)sceneBus?.finishCallback();
+    sceneBus?.finishCallback();
     connectedCall=undefined;
   }
   const callReady=!connectedCall||(!connectedCall.arrived&&connectedCall.canLeave(time,sceneProps.receiverRaised,playPhoneLine));
@@ -995,8 +1074,9 @@ function draw(time:number){
     const line=afterReturn;
     afterReturn=undefined;
     sceneBus?.handle(line);
+    hand.sync(sceneBus?.carried,stage,time);
   }
-  if(!propMoving&&opening?.phase==='returning')opening.returned(time);
+  if(!propMoving&&!menuOpen()&&opening?.phase==='returning')opening.returned(time);
   if(propMoving)dirty=true;
   if(stage.rack?.update(transport,time,sceneBus?.controllerActive,sceneProps.dvd))dirty=true;
   const press=micSwitch.update(time,!!sceneBus?.microphoneActive||broadcasting,reduced.matches);
@@ -1018,6 +1098,10 @@ function draw(time:number){
     if(stage.id===0||!!walk)dirty=true;
   }
   const activeScreen=acceptsInput(stage.id);
+  if(terminal.travelling&&stage.id===requested&&!waitingForProps&&!busy&&!walk&&!stage.shelf?.moving){
+    terminal.endTravel();
+    dirty=true;
+  }
   syncCommandLock();
   cat.onCountdownTick(countdown?.remaining??Infinity);
   cat.onWaitLockChange(terminal.waiting);
@@ -1036,6 +1120,7 @@ function draw(time:number){
       clock.value=time/1000;
       if(screenChanged&&pass.stage!==stage)pass.stage.invalidateScreen();
       if(screenChanged&&pass.other&&pass.other!==stage)pass.other.invalidateScreen();
+      hand.frame(pass.stage,time,reduced.matches);
       optics.render(pass.stage,true,pass.other,pass.blend,pass.blur,pass.light);
       return;
     }
@@ -1060,7 +1145,7 @@ function draw(time:number){
     view[k]=Math.abs(remain)<.00001?target[k]:view[k]+remain*a;
   }
   clock.value=reduced.matches?0:time/1000;
-  const redraw=dirty||moving||(!reduced.matches&&stage.id===atelierId)||(activeScreen&&time-lastTube>1000/(inRoom(stage.id)?30:17));
+  const redraw=dirty||moving||hand.moving||(!reduced.matches&&stage.id===atelierId)||(activeScreen&&time-lastTube>1000/(inRoom(stage.id)?30:17));
   if(redraw){
     if(inspection())stage.frame(view.yaw,view.pitch,view.zoom,view.u,view.v,heading);
     else{
@@ -1075,6 +1160,9 @@ function draw(time:number){
         terminal.positionIME(rect.x+p.x*rect.width,rect.y+p.y*rect.height);
       }
     }
+    const dropping=hand.dropping;
+    hand.frame(stage,time,reduced.matches);
+    if(dropping&&!hand.dropping)syncShelfFiles();
     lastTube=time;
   }
   optics.render(stage,redraw);
@@ -1095,14 +1183,21 @@ function animate(time:number){
 // build only mutates this instance, never the installation or author files.
 const storage=new MemoryRoomStorage(rooms);
 function syncShelfFiles(external=false){
-  if(!stage||(!stage.shelf&&!stage.album))return;
+  if(!stage)return;
+  const carrying=sceneBus?.carried?.name??hand.dropping;
+  const card=carrying==='card.txt';
+  if(inRoom(stage.id))stage.carriedDeskProp(carrying);
+  if(inRoom(stage.id))stage.locateCard(!card&&!!sceneBus?.entries('Room:/').includes('card.txt'),
+    !card&&!!sceneBus?.entries(linkRoom).includes('card.txt'));
+  dirty=true;
+  if(!stage.shelf&&!stage.album)return; // No additional file-backed props in this shot.
   const key=stage.interactive.get('key')?.[0];
   stage.notebook?.sync(storage.snapshot.files[bookshelf]??{});
   if(stage.journal&&sceneBus?.cwd===archiveDiaryPath)
     stage.journal.sync(diaryEntries(storage.snapshot.files[archiveDiaryPath]));
   const has=(dir:string,file:string)=>Object.keys(storage.snapshot.files[dir]??{}).some(name=>name.toLowerCase()===file);
-  if(key&&stage.shelf)key.visible=has(binderPath,'key.obj');
-  if(stage.padlock){
+  if(key&&stage.shelf)key.visible=has(binderPath,'key.obj')&&sceneBus?.carried?.name!=='key.obj';
+  if(stage.padlock&&!keyOnArrival){
     const open=!!sceneBus?.cabinetUnlocked;
     if(external&&open&&stage.padlock.closed&&stage.id===cabinetId&&!busy)sceneProps.releaseLock(false);
     stage.padlock.sync({open,inLink:sceneBus?.entries(linkRoom).includes('key.obj')??false,inDrawer:has(lockDrawer,'key.obj'),hasLock:has(lockDrawer,'lock.obj')});
@@ -1121,7 +1216,31 @@ sceneBus=new SceneCommandBus({
   },
   getScene:()=>sceneKey(requested),
   select:selectView,
+  userName:()=>window.terminalFiles?.userName?.()||'player',
+  guide:{
+    heard:sound.heard,
+    speaking:()=>sound.speaking||!!connectedCall||takingCall||receivingBroadcast||terminal.travelling,
+    speak:(lines,mode)=>{
+      if(ending)return;
+      if(mode==='voice'){
+        void sound.dialogue(lines);
+        return;
+      }
+      const owner=sceneBus?.workshop;
+      const pickup=mode==='incoming';
+      if(pickup)takingCall=true;
+      void sound.caller(lines,!pickup).finally(()=>{
+        if(!pickup||ending||!takingCall||sceneBus?.workshop!==owner)return;
+        takingCall=false;
+        sceneProps.handleAction({kind:'quit',scene:sceneKey(current),cwd:sceneBus!.cwd,target:'phone'});
+        effect('hang',.29,.23,.48);
+        syncCommandLock();
+      });
+    },
+    ring:active=>active?sound.ring():sound.stopRing()
+  },
   onSleep:pauseGame,
+  onForever:()=>countdown?.toggleFreeze(),
   onReset:()=>{
     ending=true;
     ended=false;
@@ -1138,6 +1257,7 @@ sceneBus=new SceneCommandBus({
   dvdPlaying:()=>sceneProps.dvd.playing,
   onDvdReady:playDvd,
   openBook:()=>sceneProps.openBook,
+  volumeDir:()=>sceneProps.volumeDir,
   holdingStudioBook:()=>sceneProps.holdingStudioBook,
   deferLockFeedback:true,
   onLocked:()=>effect('lock',.25,.14,0,.83),
@@ -1147,7 +1267,6 @@ sceneBus=new SceneCommandBus({
   onCommandError:()=>cat.onCommandError(),
   action:sceneAction,
   present:frame=>terminals[frame.scene].present(frame,!!opening?.active),
-  initialNote:preview?note.initial:undefined,
   writeNote:(value,origin)=>{
     if(origin==='reset')note.reset(value);
     else note.write(value);
@@ -1166,6 +1285,9 @@ sceneBus=new SceneCommandBus({
     dirty=true;
   },
   onFilesReset:()=>{
+    keyOnArrival=false;
+    hand.reset();
+    takingCall=false;
     receivingBroadcast=false;
     afterReturn=undefined;
     connectedCall=undefined;
@@ -1201,7 +1323,7 @@ function stopRound(expired:boolean){
   transport.audio.pause();
   movie.stop();
   sound.end(expired);
-  subtitle.textContent='';
+  subtitle.textContent=direction.textContent='';
   terminal.release();
 }
 function expireRound(){
@@ -1224,22 +1346,31 @@ function expireRound(){
 }
 function finishRound(address:string){
   if(ending)return;
-  stopRound(false);
-  const playing=opening?.phase==='playing';
-  if(playing){
+  if(opening?.phase==='playing'){
     history.replaceState(null,'','#01');
+    try{recordFinish(localStorage,address)}catch{/* Storage may be disabled. */}
   }
-  const exitTime=cat.onEndingDeleteTriggered();
-  dirty=true;
-  window.setTimeout(()=>{
-    ended=true;
-    const overlay=document.createElement('div');
-    overlay.className='terminal-ending';
-    overlay.textContent='404 not found';
-    if(playing)try{recordFinish(localStorage,address)}catch{/* Storage may be disabled. */}
-    document.body.append(overlay);
-    // The web build keeps the final frame on screen for reload.
-  },exitTime);
+  const visible=stage;
+  deleted=true;
+  cat.onEndingDeleteTriggered();
+  if(visible&&signal&&optics){
+    loss=signal.lose(()=>optics!.replay(visible),reduced.matches,true);
+    canvas.classList.remove('over-device','over-crt');
+  }
+  stopRound(false);
+  if(!loss){ended=true;fadeOut()}
+}
+function fadeOut(){
+  const overlay=document.createElement('div');
+  overlay.className='terminal-ending';
+  document.body.append(overlay);
+  const fade=overlay.animate([{opacity:0},{opacity:1}],{
+    delay:650,duration:reduced.matches?650:1850,easing:'ease-in-out',fill:'both'
+  });
+  void fade.finished.then(async()=>{
+    // Only the packaged game can close its own window. Web tabs stay open.
+    try{await mirror?.flush()}finally{window.terminalFiles?.closeGame?.()}
+  });
 }
 sceneProps.dvd.syncSlot(!!sceneBus.dvdDisc);
 function syncStudio(){
@@ -1250,7 +1381,10 @@ function syncStudio(){
 }
 // Register after the bus so the active image has already followed the edit.
 // The command bus must consume each revision before the physical inventories.
-storage.subscribe(change=>syncShelfFiles(change.origin==='external'));
+storage.subscribe(change=>{
+  if(stage&&change.origin!=='reset')hand.sync(sceneBus?.carried,stage,playNow());
+  syncShelfFiles(change.origin==='external');
+});
 storage.subscribe(syncStudio);
 if(window.terminalFiles){
   mirror=attachDesktop(storage,window.terminalFiles);
@@ -1276,6 +1410,7 @@ if(renderer&&!preview){
     },
     ring:()=>sound.ring(),
     answer:index=>{
+      sceneBus!.workshop.opening(index);
       sceneProps.handleAction({kind:'phone',scene:'Room',cwd:'Room:/',target:'phone',args:['incoming']});
       return sound.answer(index);
     },

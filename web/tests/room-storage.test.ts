@@ -34,12 +34,12 @@ function session(){
 
 test('external changes update live cat, listing and completion without a second command or feedback',()=>{
   const {bus,storage,frames,changes,ink,actions,send,incoming}=session();
-  send('cat card');
-  const original=rooms.files['Room:/']['card.txt'];
-  incoming({type:'write',path:'Room:/card.txt',text:'100'});
+  send('cat fileroom/cb2-2/card.txt');
+  const original=rooms.files['Room:/fileroom/cb2-2']['card.txt'];
+  incoming({type:'write',path:'Room:/fileroom/cb2-2/card.txt',text:'100'});
   assert.equal(frames.at(-1)?.description,'100');
   assert.deepEqual(actions,['read']);
-  assert.equal(rooms.files['Room:/']['card.txt'],original);
+  assert.equal(rooms.files['Room:/fileroom/cb2-2']['card.txt'],original);
   assert.ok(Object.isFrozen(storage.snapshot.files['Room:/']));
   send('ls');
   incoming({type:'mkdir',path:'Room:/temp'},{type:'write',path:'Room:/temp/new.txt',text:'new'});
@@ -61,9 +61,9 @@ test('external changes update live cat, listing and completion without a second 
   assert.equal(frames.at(-1)?.description,'cat: note: Permission denied');
   assert.ok(changes.every(e=>e.origin==='external'));
   send('echo 82460 > note');
-  assert.equal(storage.snapshot.files['Lab:/']['note.txt'],'82460');
-  assert.equal(changes.at(-1)?.origin,'game');
-  assert.equal(ink.at(-1),'82460');
+  assert.equal(storage.snapshot.files['Lab:/']['note.txt'],'008');
+  assert.equal(changes.at(-1)?.origin,'external');
+  assert.equal(ink.at(-1),'008');
   const count=frames.length;
   bus.dispose();
   incoming({type:'remove',path:'Lab:/note.txt'});
@@ -113,7 +113,7 @@ test('420 elapsed seconds restore all rooms exactly once including locks, device
   assert.equal(send('cd ../cb3-2').entries[0],'diary/');
   send('run phone','11098','run radio','FM97.5','run mic','draw ur dream','run easel','061231.txt','mv hometown.png sketchbook','cat easel');
   assert.equal(bus.awaitingAnswer,true);
-  incoming({type:'write',path:'Lab:/added.txt',text:'new'},{type:'remove',path:'Room:/card.txt'});
+  incoming({type:'write',path:'Lab:/added.txt',text:'new'},{type:'remove',path:'Room:/fileroom/cb2-2/card.txt'});
   const saved=storage.snapshot;
   now=419999;
   assert.equal(clock.checkElapsed(),false);
@@ -130,7 +130,10 @@ test('420 elapsed seconds restore all rooms exactly once including locks, device
   assert.equal(changes.filter(e=>e.origin==='reset').length,1);
   assert.deepEqual(storage.snapshot.files,initial.files);
   assert.deepEqual(send('cd sketchbook').entries,puzzle.portfolio);
-  assert.deepEqual(send('cat easel','y').entries,puzzle.portfolio);
+  assert.deepEqual(send('cat easel').entries,puzzle.portfolio);
+  assert.equal(bus.awaitingAnswer,false);
+  send('q','run easel','061225','cat easel');
+  bus.update(performance.now()+5500);
   assert.equal(send('q').cwd,'Room:/fileroom/cb4-1/sketchbook');
   assert.equal(send('cd ..').cwd,'Room:/fileroom/cb4-1');
   assert.equal(send('cd ../cb3-2').reply,'permission denied');
@@ -162,7 +165,7 @@ test('desktop port receives committed changes and resets, never its own watcher 
     enqueue:change=>writes.push(change),
     watch:receive=>{notify=receive;return ()=>{notify=undefined}}
   });
-  send('run phone','11098','echo 123 > note');
+  send('run phone','11098','mv key.obj bookshelf/x02-y02/cb2-2');
   assert.equal(writes.length,1);
   const revision=writes[0].after.revision;
   assert.equal(notify!(revision,[{type:'write',path:'Lab:/note.txt',text:'456'}]),true);
@@ -174,7 +177,7 @@ test('desktop port receives committed changes and resets, never its own watcher 
   assert.equal(writes[1].after.files['Lab:/']['note.txt'],rooms.files['Lab:/']['note.txt']);
   assert.equal(notify!(revision,[{type:'remove',path:'Lab:/note.txt'}]),false);
   disconnect();
-  send('echo 7 > note');
+  send('mv key.obj bookshelf/x02-y02/cb2-2');
   assert.equal(notify,undefined);
   assert.equal(writes.length,2);
 });
@@ -182,7 +185,7 @@ test('desktop port receives committed changes and resets, never its own watcher 
 test('reject out-of-root paths, metadata and incomplete batches with no partial effects',()=>{
   const {storage,initial,incoming}=session();
   for(const path of ['Room:/../Lab/note.txt','C:/note.txt','Room:/','Lab:/_rules.json','Studio:/dir\\name','Room:/con.txt','Lab:/note.txt:alt']){
-    assert.throws(()=>incoming({type:'remove',path:'Room:/card.txt'},{type:'write',path,text:'bad'}));
+    assert.throws(()=>incoming({type:'remove',path:'Room:/fileroom/cb2-2/card.txt'},{type:'write',path,text:'bad'}));
     assert.equal(storage.snapshot,initial);
   }
 });

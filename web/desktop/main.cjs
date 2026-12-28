@@ -75,6 +75,28 @@ async function start(){
   let expired=false;
   const fromGame=event=>event.sender===content&&event.senderFrame===content.mainFrame&&
     event.senderFrame.url.split(/[?#]/)[0]===game;
+  // Settings and F11 operate the same native window. The renderer still
+  // gets no Chromium permissions, including HTML fullscreen.
+  const toggleFullscreen=()=>win.setFullScreen(!win.isFullScreen());
+  const syncFullscreen=()=>{
+    if(!content.isDestroyed())content.send('window:fullscreen',win.isFullScreen());
+  };
+  win.on('enter-full-screen',syncFullscreen);
+  win.on('leave-full-screen',syncFullscreen);
+  ipcMain.on('window:fullscreen', (event,action)=>{
+    if(!fromGame(event)||win.isDestroyed())return;
+    if(action==='toggle')toggleFullscreen();
+    else if(action==='read')syncFullscreen();
+  });
+  ipcMain.on('player:name',event=>{
+    // Local, read on explicit whoami only. No directory or account metadata.
+    let name='player';
+    if(fromGame(event)){
+      try{name=require('node:os').userInfo().username||'player'}catch{}
+    }
+    event.returnValue=name;
+  });
+  ipcMain.on('round:complete',event=>{if(fromGame(event)&&!win.isDestroyed())win.close()});
   ipcMain.on('round:expired',event=>{if(fromGame(event))expired=true});
   content.setWindowOpenHandler(()=>({action:'deny'}));
   // Returning to the title reloads the exact packaged entry in this window.
@@ -89,7 +111,7 @@ async function start(){
     const reload=(input.control||input.meta)&&input.key.toLowerCase()==='r';
     if(expired&&(reload||input.key==='F5')){event.preventDefault();return}
     if(input.isAutoRepeat)return;
-    if(input.key==='F11')win.setFullScreen(!win.isFullScreen());
+    if(input.key==='F11'){event.preventDefault();toggleFullscreen();return}
     if(reload){
       event.preventDefault();
       try{mirror.reset();content.reload()}

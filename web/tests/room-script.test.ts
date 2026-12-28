@@ -42,13 +42,14 @@ test('Room descriptions override old prop defaults, while the timer reads the ra
 
 test('Room closes the inspected object or file, even after a busy command, without changing quit for a call',()=>{
   let viewing=false;
-  const {read,bus}=desk({viewing:()=>viewing,action:a=>{
+  const {read,bus}=desk({viewing:()=>viewing,openBook:()=>viewing?'Room:/fileroom/cb4-1/sketchbook':undefined,action:a=>{
     if(a.kind==='read')viewing=true;
     if(a.kind==='quit'&&viewing){
       viewing=false;
       return {description:'old return animation'};
     }
   }});
+  read('cd cb2-2','mount card.txt','cd /','umount card.txt');
   assert.equal(read('cat card'),'这是谁的名片？研究员？\nSakura Selected Repetitive\n'+puzzle.labPhone);
   assert.equal(read('cat cup'),'请放回当前物品');
   assert.equal(read('q'),'放回原位');
@@ -59,7 +60,9 @@ test('Room closes the inspected object or file, even after a busy command, witho
   assert.equal(read('cat fileroom/cb1-2/note020501.txt','q'),'合上');
   assert.equal(read('cat missing.txt','quit'),'');
   assert.equal(read('run phone','q'),'');
-  assert.equal(read('cd fileroom/cb4-1/sketchbook','quit'),'合上');
+  assert.equal(read('cd fileroom/cb4-1/sketchbook','quit'),room.book);
+  assert.equal(read('cat road','cat tree','cat forest','quit'),'放回原位');
+  assert.equal(read('cd ..','cd sketchbook','quit'),'合上');
   read('cd /','cat card','q');
   bus.visit(1);
   assert.equal(read('q'),'');
@@ -67,7 +70,7 @@ test('Room closes the inspected object or file, even after a busy command, witho
 
 test('Room ls distinguishes the archive, its 20 drawers, nested books and locked paths',()=>{
   const {read}=desk();
-  assert.equal(read('cd fileroom','ls'),'面前有四个金属档案柜，金属抽屉上各自贴着编号标签。\n中间是控制终端');
+  assert.equal(read('cd fileroom','ls'),'面前有四个金属档案柜，金属抽屉上各自贴着编号标签；\nreadme.txt放在cb1-1，cb2-2是特殊的抽屉；\n而cb3-2则挂着一把锁，看来必须找到钥匙\n中间是控制终端。');
   assert.equal(read('cd cb3-2'),'上锁了...');
   assert.equal(read('cd cb1-2','ls'),'在抽屉中翻找资料');
   assert.equal(read('cd ../cb1-3','ls'),'在抽屉中翻找资料');
@@ -75,6 +78,7 @@ test('Room ls distinguishes the archive, its 20 drawers, nested books and locked
   assert.equal(read('ls ../cb4-1/sketchbook'),'这里放着许多画作');
   assert.equal(read('cd ../cb4-1/sketchbook'),room.book);
   assert.equal(read('ls'),'这里放着许多画作');
+  read('cat forest','cat tree','cat road');
   assert.equal(read('cd ..','ls'),'在抽屉中翻找资料');
 });
 
@@ -83,6 +87,7 @@ test('successful Room and Lab moves use the shared authored line and preserve th
   const {read}=desk({action:a=>{
     if(a.kind==='move')return blocked?{handled:false,description:'busy'}:{description:'old arrow'};
   }});
+  read('cd cb2-2','mount card.txt','cd /','umount card.txt');
   assert.equal(read('mv card.txt abc'),"mv: cannot move 'card.txt' to 'abc': No such file or directory");
   blocked=true;
   assert.equal(read('mv card.txt fileroom/cb1-3'),'busy');
@@ -98,7 +103,8 @@ test('successful Room and Lab moves use the shared authored line and preserve th
   assert.equal(read('ls diary'),'这里有许多随笔日记');
   assert.equal(read('cd diary'),room.book);
   assert.equal(read('ls'),'这里有许多随笔日记');
-  assert.equal(read('cat 061225.txt','q'),'合上');
+  assert.equal(read('cat 061225.txt','q'),room.book);
+  assert.equal(read('cat 061231.txt','q'),'合上');
   assert.equal(read('ls'),'这里有许多随笔日记');
 });
 
@@ -133,8 +139,9 @@ test('cat cup changes after 1 s, run cup waits for return, and later inputs canc
   assert.equal(read(),'');
 });
 
-test('shell diagnostics reach the visible body, preserve case, and do not introduce rm',()=>{
+test('shell diagnostics reach the visible body, preserve case, and treat rm as read-only',()=>{
   const {bus,read}=desk();
+  read('cd cb2-2','mount card.txt','cd /','umount card.txt');
   for(const [line,body] of [
     ['Oops','bash: Oops: command not found'],
     ['cat None.txt','cat: None.txt: No such file or directory'],
@@ -150,14 +157,14 @@ test('shell diagnostics reach the visible body, preserve case, and do not introd
     ['run MyRadio','run: MyRadio: No such device'],
     ['mv Card.txt NoSuch/$&',"mv: cannot move 'Card.txt' to 'NoSuch/$&': No such file or directory"],
     ['cat fileroom/cb3-2/diary/061225','cat: fileroom/cb3-2/diary/061225: Permission denied'],
-    ['rm card.txt','bash: rm: command not found'],
+    ['rm card.txt','权限不足，请在运行世界的电脑上进行此操作'],
   ])assert.equal(read(line),body,line);
   for(const cmd of ['cat','cd','run','mv'])assert.equal(read(cmd),cmd+': missing file operand');
   assert.ok(!bus.suggestions().includes('rm'));
   assert.match(read('cat card'),/11098/);
 });
 
-test('malformed echo is a normal typo, valid echo without a sticky note never changes the Lab note',()=>{
+test('echo is retired in every room and never changes the Lab note',()=>{
   let typos=0;
   const {read,bus}=desk({onCommandError:()=>typos++});
   for(const line of ['echo','echo 123','echo 123 > other','echo 123 >> note']){
@@ -165,18 +172,18 @@ test('malformed echo is a normal typo, valid echo without a sticky note never ch
   }
   assert.equal(read('EchO 123'),'bash: EchO: command not found');
   assert.equal(read('ehco 123 > note'),'bash: ehco: command not found');
-  assert.equal(read('echo 123 > note'),'no note here');
-  assert.equal(typos,6);
+  assert.equal(read('echo 123 > note'),'bash: echo: command not found');
+  assert.equal(typos,7);
   read('run phone',puzzle.labPhone);
-  assert.equal(read('echo 2712 > note'),'在便签上记下了2712');
+  assert.equal(read('echo 2712 > note'),'bash: echo: command not found');
   assert.equal(read('echo 9000 > wrong'),'bash: echo: command not found');
   assert.equal(read('cat note'),'cat: note: Permission denied');
   read('run phone',puzzle.roomPhone);
-  assert.equal(read('echo 1111 > note.txt'),'no note here');
+  assert.equal(read('echo 1111 > note.txt'),'bash: echo: command not found');
   assert.equal(read('run phone',puzzle.labPhone,'cat note'),'cat: note: Permission denied');
   assert.equal(bus.awaitingAnswer,false);
   const studio=desk({getScene:()=>'Studio'});
-  assert.equal(studio.read('echo 123 > note'),'no note here');
+  assert.equal(studio.read('echo 123 > note'),'bash: echo: command not found');
   assert.equal(studio.read('echo 123'),'bash: echo: command not found');
 });
 
@@ -198,7 +205,7 @@ test('regular sudo keeps the existing help and does not enter a prompt',()=>{
   const {bus,read}=desk();
   assert.equal(read('sudo'),'sudo并非万能的，你才是呀^-^');
   assert.equal(bus.awaitingAnswer,false);
-  assert.match(read('help'),/Ctrl\+U \/ Ctrl\+D \(or PgUp \/ PgDn\)  -  目录翻页$/);
+  assert.equal(read('help'),'sudo并非万能的，你才是呀^-^');
 });
 
 test('both errors keep the phone off hook, only the callback clue and authored replay print on the CRT',()=>{
@@ -211,10 +218,10 @@ test('both errors keep the phone off hook, only the callback clue and authored r
   assert.equal(read(puzzle.labPhone),'Lab:/ · 调查员号码：82460');
   assert.equal(bus.awaitingAnswer,false);
   assert.equal(read('run phone','0','q','pwd'),'Lab:/');
-  assert.equal(read('run phone',puzzle.roomPhone),'now its your turn\n欢迎回来，看看还剩多少时间');
+  assert.equal(read('run phone',puzzle.roomPhone),'欢迎回来，看看还剩多少时间');
   bus.finishCallback();
-  assert.equal(read(),'now its your turn\n欢迎回来，看看还剩多少时间');
-  assert.equal(read('run phone',puzzle.roomPhone),'Room:/');
+  assert.equal(read(),'欢迎回来，看看还剩多少时间');
+  assert.equal(read('run phone',puzzle.roomPhone),room.returnCall);
   assert.equal(read('run phone','0','quit','pwd'),'Room:/');
 });
 

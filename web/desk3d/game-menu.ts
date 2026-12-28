@@ -1,6 +1,9 @@
 import { assetRoot } from './asset-root.ts';
 import { motionKey, readMotion, systemMotion } from './reduced-motion.ts';
 import { busLabels, mix, type Bus } from './sound-mix.ts';
+import { actions, desks, menuStudy, type Desk } from './title/layout.ts';
+import { beginIntro } from './title/intro.ts';
+import type { Player, Session } from './title/player.ts';
 import './game-menu.css';
 
 let lowMotion=readMotion();
@@ -12,16 +15,42 @@ document.body.append(menu);
 const byId=(id:string)=>menu.querySelector<HTMLButtonElement>('#'+id)!;
 export const menuOpen=()=>menu.open;
 
+declare global {
+  interface Window {
+    terminalWindow?:{
+      toggleFullscreen():void;
+      onFullscreenChange(listen:(active:boolean)=>void):void;
+    };
+  }
+}
+const desktopWindow=window.terminalWindow;
+let fullscreen=!!document.fullscreenElement;
+function showFullscreen(active:boolean){
+  fullscreen=active;
+  if(menu.open&&menu.dataset.page==='settings')
+    byId('toggle-screen').setAttribute('aria-pressed',String(active));
+}
+// Subscribe once per document, not on each visit to either settings screen.
+if(desktopWindow)desktopWindow.onFullscreenChange(showFullscreen);
+else document.addEventListener('fullscreenchange',()=>showFullscreen(!!document.fullscreenElement));
+
 type Actions={resume:()=>void;home:()=>void};
 let pauseActions:Actions|undefined;
 let startGame:()=>void;
 let loading=false;
+let cleared=false;
+let intro:ReturnType<typeof beginIntro>|undefined;
+let player:Promise<Player>|undefined;
+let session:Session|undefined;
+let keyboard:Desk|undefined;
 
-// The title is a close view of the Room CRT. Start just before a pair of
-// piano notes. SceneSound.enter reuses both loops and fades to desk levels.
+// Room takes over the music slot at the end of the credit. The quiet
+// apartment bed is already in place, so there is no second attack.
 function titleMusic(){
-  mix.bed('score','room',.56,'music',.55,0,24);
+  mix.bed('score','title',.56,'music',.8);
+  if(cleared)return;
   mix.bed('space','flat',.13,'space',1.1);
+  void mix.prepare('approach','room');
 }
 function wakeTitle(){
   if(pauseActions||loading||mix.clockRunning)return;
@@ -45,13 +74,23 @@ function feedback(action:'move'|'adjust'|'switch'|'back'|'start'){
   }
 }
 function moveTo(item:HTMLElement,pointer=false){
+  if(!pointer&&item.dataset.desk){
+    keyboard=item.dataset.desk as Desk;
+    session?.focus(keyboard);
+  }
   if(document.activeElement===item)return;
   item.focus({preventScroll:pointer});
   // Hover can't grant autoplay. Don't queue a burst for the first real click.
   if(document.activeElement===item&&(!pointer||mix.clockRunning))feedback('move');
 }
 
+function leaveOrbit(){
+  session?.stop();
+  session=undefined;
+  keyboard=undefined;
+}
 function close(){
+  leaveOrbit();
   menu.close();
   menu.replaceChildren();
 }
@@ -66,19 +105,53 @@ function exit(){
     window.setTimeout(()=>{if(!window.closed)location.replace('./library.html')},180);
   }
 }
+function orbit(host:HTMLElement,paused:boolean,preserve:boolean){
+  const study=menuStudy(paused);
+  const buttons={} as Record<Desk,HTMLButtonElement>;
+  for(const id of desks){
+    const button=host.querySelector<HTMLButtonElement>('[data-desk="'+id+'"]')!;
+    buttons[id]=button;
+  }
+  // Keep the ordinary opening light. Only the cleared menu and sleep need
+  // the three orbiting CRTs, and settings can reuse the same renderer.
+  player??=import('./title/player.ts').then(m=>m.createPlayer(study));
+  void player.then(show=>{
+    // Keyboard navigation can leave the page before the GLB finishes loading.
+    if(!host.isConnected||!menu.open)return;
+    session=show(host,study,{
+      buttons,keyboard,preserve,
+      still:()=>reduced.matches,
+      busy:()=>loading,
+      select(id){if(id)moveTo(buttons[id],true)},
+      activate(id){if(!loading&&host.isConnected)buttons[id].click()}
+    });
+  }).catch(error=>{
+    if(!host.isConnected)return;
+    // Keep the same native buttons usable if the GPU or asset is unavailable.
+    host.dataset.scene='fallback';
+    console.warn('Orbital menu unavailable',error);
+  });
+}
 function choices(focus?:string){
   const paused=!!pauseActions;
+  const orbital=paused||cleared;
+  const first=paused?'resume-game':cleared?'enter-room':'start-game';
   menu.classList.toggle('still',reduced.matches);
-  menu.dataset.page=paused?'pause':'title';
-  menu.setAttribute('aria-label',paused?'暂停':document.title);
-  menu.innerHTML='<div class="menu-room"><div class="menu-glass">'+
-    (paused?'<h1>暂停</h1>':'<h1 class="wordmark"></h1>')+
+  menu.dataset.page=paused?'pause':cleared?'cleared':'title';
+  menu.setAttribute('aria-label',paused?actions.pauseHeading:document.title);
+  menu.innerHTML='<div class="menu-room"'+(orbital?' data-scene="pending"':'')+'><div class="menu-glass">'+
+    (paused?'<h1></h1>':'<h1 class="wordmark"></h1>')+
     '<div class="menu-options">'+
-    (paused?'<button id="resume-game">继续游戏</button>':'<button id="start-game">开始游戏</button>')+
-    '<button id="open-settings">设置</button>'+
-    (paused?'<button id="return-home">回到主页面</button>':'<button id="exit-game">退出</button>')+
+    '<button data-desk="room" id="'+first+'"></button>'+
+    '<button data-desk="lab" id="open-settings"></button>'+
+    '<button data-desk="studio" id="'+(paused?'return-home':'exit-game')+'"></button>'+
     '</div></div></div>';
+  const host=menu.querySelector<HTMLElement>('.menu-room')!;
+  const labels=orbital?menuStudy(paused).words:actions.title;
+  for(const id of desks)host.querySelector('[data-desk="'+id+'"]')!.textContent=labels[id];
+  if(!orbital)host.style.backgroundImage='url("'+assetRoot+'sets/01/main.webp")';
   if(paused){
+    host.querySelector('h1')!.textContent=actions.pauseHeading;
     byId('resume-game').onclick=()=>{
       close();
       pauseActions!.resume();
@@ -90,41 +163,61 @@ function choices(focus?:string){
     };
   }else{
     menu.querySelector('.wordmark')!.setAttribute('aria-label',document.title);
-    const room=menu.querySelector<HTMLElement>('.menu-room')!;
-    room.style.backgroundImage='url("'+assetRoot+'sets/01/main.webp")';
-    byId('start-game').onclick=()=>{
+    byId(first).onclick=()=>{
       if(loading)return;
       feedback('start');
       loading=true;
       menu.dataset.loading='';
+      if(cleared)session?.focus('room');
+      else intro=beginIntro(menu,reduced.matches);
       startGame();
     };
     byId('exit-game').onclick=()=>{feedback('back');exit()};
   }
   byId('open-settings').onclick=()=>{feedback('switch');settings()};
-  present(focus??(paused?'resume-game':'start-game'));
+  if(orbital){
+    if(focus)keyboard=byId(focus).dataset.desk as Desk;
+    orbit(host,paused,!!focus);
+  }
+  present(focus??first);
 }
 
-export function showTitle(start:()=>void){
+export function showTitle(start:()=>void,postgame=false){
+  cleared=postgame;
   startGame=start;
   choices();
   titleMusic();
 }
 
+export const titleTransition=()=>intro;
+
 export function titleLoaded(){
-  if(!loading||menu.dataset.page!=='title')return;
+  if(!loading||pauseActions)return;
   loading=false;
   delete menu.dataset.loading;
+  intro?.dispose();
+  intro=undefined;
   close();
+  mix.release('title','approach');
+  if(cleared){
+    // No return from the cat room without a fresh document. Release even
+    // a still-loading GLB when Enter arrived before its first frame.
+    void player?.then(show=>show.dispose(),()=>{});
+    player=undefined;
+  }
 }
 
 export function showPause(actions:Actions){
   if(menu.open)return;
+  // Let resume() restore the editable caret. Chromium's automatic dialog
+  // restore can leave the input focused but unable to insert typed text.
+  if(document.activeElement instanceof HTMLInputElement)document.activeElement.blur();
   pauseActions=actions;
   choices();
 }
 
 function settings(){
+  leaveOrbit();
   menu.dataset.page='settings';
   menu.setAttribute('aria-label','设置');
   menu.innerHTML='<div class="menu-settings"><h1>设置</h1>'+
@@ -134,7 +227,6 @@ function settings(){
     '<button id="settings-back">返回</button></div>';
   const full=byId('toggle-screen'),motion=byId('toggle-motion'),mute=byId('toggle-mute');
   const refresh=()=>{
-    full.setAttribute('aria-pressed',String(!!document.fullscreenElement));
     motion.setAttribute('aria-pressed',String(reduced.matches));
     motion.disabled=systemMotion.matches;
     mute.setAttribute('aria-pressed',String(mix.isMuted));
@@ -162,14 +254,15 @@ function settings(){
     menu.querySelector('.volume-controls')!.append(label);
   }
   mute.onclick=()=>{mix.mute(!mix.isMuted);refresh();feedback('switch')};
-  full.disabled=!document.fullscreenEnabled;
+  full.setAttribute('aria-pressed',String(fullscreen));
+  full.disabled=!desktopWindow&&!document.fullscreenEnabled;
   full.onclick=async()=>{
     feedback('switch');
+    if(desktopWindow){desktopWindow.toggleFullscreen();return}
     try{
       if(document.fullscreenElement)await document.exitFullscreen();
       else await document.documentElement.requestFullscreen();
-    }catch{full.disabled=true}
-    refresh();
+    }catch{showFullscreen(!!document.fullscreenElement)}
   };
   motion.onclick=()=>{
     feedback('switch');
@@ -182,27 +275,37 @@ function settings(){
   present('volume-master');
 }
 
-document.addEventListener('fullscreenchange',()=>{
-  if(menu.open&&menu.dataset.page==='settings')
-    byId('toggle-screen').setAttribute('aria-pressed',String(!!document.fullscreenElement));
-});
 menu.oncancel=e=>e.preventDefault();
 menu.onpointerdown=e=>{
   wakeTitle();
-  if(e.target instanceof Element&&!e.target.closest('button,label,input,.menu-settings'))e.preventDefault();
+  if(e.target instanceof Element&&(e.target.closest('[data-scene="live"]')||
+    !e.target.closest('button,label,input,.menu-settings')))e.preventDefault();
 };
 menu.addEventListener('pointerup',wakeTitle);
 menu.addEventListener('pointermove',event=>{
   if(loading||event.buttons||!(event.target instanceof HTMLButtonElement))return;
+  if(event.pointerType&&event.target.closest('[data-scene="live"]'))return;
   moveTo(event.target,true);
 });
 menu.addEventListener('click',e=>{
-  if(loading){e.preventDefault();e.stopImmediatePropagation();return}
+  // Native pointer clicks can still follow a drag. The live scene already
+  // validated pointerup. Keep keyboard and assistive button activation.
+  const nativePointer=e.detail>0||e instanceof PointerEvent&&!!e.pointerType;
+  if(loading||nativePointer&&e.target instanceof Element&&e.target.closest('[data-scene="live"]')){
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    return;
+  }
   wakeTitle();
 },true);
 menu.onkeydown=e=>{
   e.stopPropagation();
   if(loading){e.preventDefault();return}
+  if(session?.pressing){
+    if(e.key==='Escape')session.cancel();
+    e.preventDefault();
+    return;
+  }
   wakeTitle();
   const controls=Array.from(menu.querySelectorAll<HTMLElement>('button:enabled,input:enabled'));
   const index=controls.indexOf(document.activeElement as HTMLElement);

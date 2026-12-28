@@ -11,6 +11,23 @@ playwright-report/
 .env.*
 !.env.example
 
+# Local reference material and the original presentation stay on this machine.
+/examples/
+/worka/
+# Local auditions include third-party media. Keep their provenance in Git.
+/docs/mp7/index.html
+/docs/mp7/mp3/
+/docs/mp7/mp4/
+
+# Generated authoring files. Keep source .blend files and 文案.json visible.
+__pycache__/
+*.pyc
+*.blend[0-9]
+/docs/TerminalOK_文案工作台/app/desk-test-*/
+/docs/TerminalOK_文案工作台/工作台数据/上一次.json
+/docs/TerminalOK_文案工作台/工作台数据/自动备份/
+/docs/TerminalOK_文案工作台/工作台数据/旧媒体/
+
 # Unity generated caches, local preferences and build outputs
 /unity/[Ll]ibrary/
 /unity/[Tt]emp/

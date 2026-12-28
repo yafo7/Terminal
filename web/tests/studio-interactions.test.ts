@@ -55,16 +55,17 @@ test('Studio uses resolved paper paths, previews the filed drawing, and clears i
     {name:'hometown.png',from:easelPath,to:folioPath});
   assert.equal(bus.studioFiles.canvas,undefined);
   assert.deepEqual(send('cat easel').paper,{name:'hometown.png',from:folioPath});
-  bus.update(performance.now()+99999);
+  bus.update(performance.now()+puzzle.observePaintingMs-500);
   assert.equal(bus.awaitingAnswer,true);
-  send('n');
+  send('q');
   assert.deepEqual(visits,[]);
   assert.equal(send('cat ../sketchbook/forest.png').paper?.name,'forest.png');
   assert.equal(bus.awaitingAnswer,false);
   assert.deepEqual(send('q','mv /sketchbook/forest.png .').paper,
     {name:'forest.png',from:folioPath,to:easelPath});
   assert.equal(send('cat easel').paper?.name,'forest.png');
-  send('quit','mv forest.png sketchbook','cat easel','yes');
+  send('quit','mv forest.png sketchbook','cat easel');
+  bus.update(performance.now()+puzzle.observePaintingMs+1);
   assert.deepEqual(visits,[[1,'painting']]);
   bus.resetFiles();
   assert.equal(bus.studioFiles.preview,undefined);
@@ -279,6 +280,10 @@ test('locked diary uses its own entries, closes exactly in hand and docks before
   assert.deepEqual(cues.slice(-3),['page','cover','settle']);
   match(holder.matrix,home);
   action('cd diary');action('cat 061231');
+  action('cd ..');
+  assert.equal(bus.cwd,archiveDiaryPath);
+  assert.ok(journal.holding&&!controller.viewing);
+  action('cat 061223');
   bus.handle('cat 061225');step(150);
   controller.returnToRest();step(2300);
   assert.ok(controller.returning&&journal.holding);
@@ -591,18 +596,30 @@ test('a page turn can close in hand, leave while open, or be reset without a str
   assert.equal(cover.rotation.z,0);
 });
 
-test('archive arrival holds open until quit, closes in hand and cancels cleanly on reset',t=>{
+test('archive arrival holds the print centred until input, then settles once and cancels cleanly on reset',t=>{
   let now=0;
   t.mock.method(performance,'now',()=>now);
   const {album,controller,cues,cmd,cover,drawer}=archiveFixture();
   const art={canvas:{} as HTMLCanvasElement,pigment:1};
   const blend:number[]=[];
-  const start=()=>controller.arriveWithPainting(art,value=>blend.push(value));
+  let settled=0;
+  const start=()=>controller.arriveWithPainting(art,value=>blend.push(value),0,'hometown.png',()=>settled++);
   start();
   controller.update(now+=600);
+  assert.equal(controller.advancePainting(),false);
   assert.ok(blend[0]>0&&blend[0]<1&&cover.rotation.z>3);
   controller.update(now+=3000);
+  const centred=album.insert.getWorldPosition(new T.Vector3());
   controller.update(now+=30000);
+  assert.ok(controller.executing&&controller.awaitingPaintingKey&&!controller.viewing);
+  assert.equal(settled,0);
+  assert.ok(album.insert.getWorldPosition(new T.Vector3()).distanceTo(centred)<1e-5);
+  assert.ok(controller.advancePainting());
+  assert.equal(controller.advancePainting(),false);
+  controller.update(now+=SETTLE_MS-1);
+  assert.equal(settled,0);
+  controller.update(++now);
+  assert.equal(settled,1);
   assert.ok(controller.viewing&&!controller.executing&&album.progress===1);
   assert.equal(cues.length,0);
   cmd('quit');
@@ -620,6 +637,12 @@ test('archive arrival holds open until quit, closes in hand and cancels cleanly 
   assert.ok(!controller.viewing&&!album.holding&&!cover.rotation.z);
   assert.equal(drawer.position.z,-5.516);
   assert.deepEqual(cues,['page','cover','settle']);
+  start();
+  controller.update(now+=DISSOLVE_MS+10);
+  assert.ok(controller.awaitingPaintingKey);
+  controller.resetFiles();
+  assert.ok(!controller.advancePainting()&&!controller.executing&&!album.holding);
+  assert.equal(settled,1);
 });
 
 test('only the portrait sheet moves on cat easel, including reversal during lift',()=>{
@@ -716,11 +739,16 @@ test('the animation starts the brush, bindings and paper sounds exactly once per
 });
 
 test('replacing one painting is isolated from other files and reset clears all images',()=>{
-  const {desk}=fixture();
+  const {desk,sheet}=fixture();
+  const shader={uniforms:{},vertexShader:'',fragmentShader:''};
+  (sheet.children[0] as T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>).material.onBeforeCompile(shader as never,{} as never);
+  const pigment=()=> (shader.uniforms as {pigment:{value:number}}).pigment.value;
   const first={} as HTMLCanvasElement,second={} as HTMLCanvasElement;
   const empty={canvas:undefined,folio:'coast_v03.png',preview:undefined,diary:[]};
   desk.sync(empty);
+  assert.equal(pigment(),0);
   desk.replace(first);
+  assert.equal(pigment(),1);
   desk.sync({...empty,canvas:'hometown.png'});
   assert.equal(drawing('hometown.png'),first);
   assert.equal(drawing(''),undefined);
@@ -729,6 +757,7 @@ test('replacing one painting is isolated from other files and reset clears all i
   assert.equal(drawing('hometown.png'),first);
   assert.equal(drawing('041225.png'),second);
   clearDrawings();desk.reset();desk.sync(empty);
+  assert.equal(pigment(),0);
   assert.equal(drawing('hometown.png'),undefined);
   assert.equal(drawing('041225.png'),undefined);
 });

@@ -6,7 +6,7 @@ import {encodeBars,frameCrop,plates,methods} from '../desk3d/print-plates.ts';
 import {readColumns} from '../desk3d/print-read.ts';
 import {roomPackage} from '../scripts/room-index.ts';
 
-test('the comparison uses the four original prints, including the unmodified game QR registration',()=>{
+test('the comparison uses the four original prints, including the preserved alternate QR registration',()=>{
   const files=roomPackage();
   const images=plates.map(entry=>entry.src.startsWith('Studio/')?files.get(entry.src):
     readFileSync(new URL('../desk3d/public/'+entry.src,import.meta.url)));

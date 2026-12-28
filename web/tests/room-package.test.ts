@@ -27,7 +27,7 @@ test('published rooms reflect real paths, including empty cells, without dev not
       assert.ok(output.has(folder+name+(name.endsWith('/')?'_ls.txt':'')),folder+name);
     }
   }
-  assert.deepEqual(fs.names(linkRoom),[]);
+  assert.deepEqual(fs.names(linkRoom),['card.txt']);
   assert.equal(linkLab,'Lab:/bookshelf/x02-y02/cb2-2');
   const bay='Lab:/bookshelf/x02-y02';
   assert.ok(fs.names(bay).includes('cb2-2/'));
@@ -60,12 +60,12 @@ test('published rooms reflect real paths, including empty cells, without dev not
 
 test('edited package text, location, bindings and links actually drive the in-game tree',async()=>{
   const output=roomPackage();
-  output.set('Room/card.txt','12345');
+  output.set('Room/fileroom/cb2-2/card.txt','12345');
   output.set('Room/_ls.txt','测试');
   output.set('Room/phone.device','{"run":false}');
   output.set('Room/_rules.json','{}');
   const fs=new RoomFiles(await load(output));
-  assert.equal(fs.lookup(roots.Room,'card')?.text,'12345');
+  assert.equal(fs.lookup(linkRoom,'card')?.text,'12345');
   assert.equal(fs.describe(roots.Room),'测试');
   assert.equal(fs.canRun('Room','phone'),false);
   assert.equal(fs.transfer(linkRoom),linkRoom);
@@ -92,7 +92,7 @@ test('one complete frame per command, including moves and both directions of a c
     return frame;
   }
   const first=send('ls');
-  assert.equal(first.description,'环顾四周：在暖黄色的房间里，桌上摆着一台电视机和其他物品；另一侧是档案室。');
+  assert.equal(first.description,'环顾四周：在暖黄色的房间里，桌上摆着一台电视机和其他物品；另一侧是档案室，里面有许多重要的资料。');
   assert.deepEqual(send('ls'),first);
   assert.equal(send('pwd').description,'Room:/');
   assert.equal(send('wrong').description,'bash: wrong: command not found');
@@ -117,5 +117,7 @@ test('one complete frame per command, including moves and both directions of a c
   assert.equal(drawer.description,'在抽屉中翻找资料');
   scene='Studio';
   bus.visit(5);
-  assert.match(send('ls').description,/画室/);
+  assert.match(send('ls').description,/日记本/);
+  bus.update(performance.now()+10000);
+  assert.match(frames.at(-1)!.description,/画室/);
 });

@@ -1,4 +1,6 @@
 export type Pose='sit'|'loaf'|'sleep'|'run'|'bat'|'pounce';
+export const pawClips=['cats-tap','cats-bat','cats-hop','cats-kiss'] as const;
+export type PawClip=typeof pawClips[number];
 export type Kitten={
   x:number;y:number;fur:string;face:string;dir:number;pose:Pose;
   step:number;lift:number;tilt:number;reach:number;size:number;
@@ -70,4 +72,15 @@ export function catFrame(t:number){
   cat(1375,270,white,'loaf',-1,'-.-',0,0,.035*Math.sin(t*1.4),0,.83);
   cat(795,795,white,'sleep',-1,'-.-',0,0,0,0,.92);
   return {cats,ball,moth,cuddle};
+}
+
+// Edges on the same frame as the animation. A hidden or still room has
+// no ticks, so a long pause cannot leave a backlog of effects to play.
+export function pawContacts(before:ReturnType<typeof catFrame>,now:ReturnType<typeof catFrame>,
+                           play:(clip:PawClip,level:number,pan:number,pitch:number)=>void){
+  if(!before.ball.moving&&now.ball.moving)
+    play('cats-bat',.12,-now.ball.dir*.24,now.ball.dir>0?1.07:.94);
+  if(before.cuddle<.86&&now.cuddle>=.86)play('cats-kiss',.092,0,1.04);
+  const height=(s:typeof now)=>s.cats.find(c=>c.pose==='pounce')!.lift;
+  if(height(before)>1.5&&height(now)<=1.5)play('cats-hop',.095,.55,.96);
 }

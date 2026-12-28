@@ -1,9 +1,27 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {catFrame} from '../desk3d/cat-play.ts';
+import {catFrame,pawContacts} from '../desk3d/cat-play.ts';
 import {glass,roomSize} from '../desk3d/cat-ink.ts';
 import {isResetLine,restartClean} from '../desk3d/postgame.ts';
 import {PUZZLE_CONFIG as puzzle} from '../desk3d/puzzleConfig.ts';
+
+test('cat foley triggers once per contact at different frame rates',()=>{
+  for(const rate of [15,30,60]){
+    let prev=catFrame(0);
+    const counts=new Map<string,number>();
+    for(let i=1;i<=rate*42;i++){
+      const next=catFrame(i/rate);
+      pawContacts(prev,next,(clip,level,pan)=>{
+        assert.ok(level>0&&level<.2&&Math.abs(pan)<1);
+        counts.set(clip,(counts.get(clip)??0)+1);
+      });
+      prev=next;
+    }
+    assert.equal(counts.get('cats-bat'),20);
+    assert.equal(counts.get('cats-kiss'),6);
+    assert.equal(counts.get('cats-hop'),11);
+  }
+});
 
 test('the cat computer accepts a standalone reset and no other command',()=>{
   for(const line of ['reset','  RESET ','rEsEt'])assert.equal(isResetLine(line),true);
@@ -15,7 +33,7 @@ test('desktop cat reset waits for GameFiles, drops only progress, then closes',a
   const events:string[]=[];
   let ack!:()=>void;
   const write=new Promise<void>(done=>{ack=done});
-  const slots=new Set([puzzle.clearedKey,puzzle.openingCallKey,'terminal-ok.reduced-motion','sound']);
+  const slots=new Set([puzzle.clearedKey,puzzle.openingCallKey,puzzle.heardLinesKey,'terminal-ok.reduced-motion','sound']);
   const globals={
     window:{
       terminalFiles:{exchange:(request:unknown)=>{
@@ -39,7 +57,7 @@ test('desktop cat reset waits for GameFiles, drops only progress, then closes',a
   assert.deepEqual(events,['files']);
   ack();
   await reset;
-  assert.deepEqual(events,['files',puzzle.clearedKey,puzzle.openingCallKey,'closed']);
+  assert.deepEqual(events,['files',puzzle.clearedKey,puzzle.openingCallKey,puzzle.heardLinesKey,'closed']);
   assert.deepEqual([...slots],['terminal-ok.reduced-motion','sound']);
 });
 

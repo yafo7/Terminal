@@ -16,8 +16,8 @@ try{
   const widths=[960,1024,1280,1366,1600,1920];
   if(cwd!=='Lab:/workbench/drafting-board'||results.length!==widths.length)throw Error(output.textContent);
   for(const [i,width] of widths.entries()){
-    const expected=dark?['—']:[puzzle.qrDecodeText,'contrast '+puzzle.qrDecodeText];
-    if(!expected.some(hit=>results[i]===width+' '+hit))throw Error('Unexpected '+(dark?'dark':'lit')+' read: '+results[i]);
+    const expected=dark?'—':puzzle.qrDecodeText;
+    if(results[i]!==width+' '+expected)throw Error('Unexpected '+(dark?'dark':'lit')+' read: '+output.textContent);
   }
   await report({event:dark?'pass':'lit',dark,results,done:dark});
   // A fresh page follows the exact same game route with its backlight off.

@@ -1,4 +1,6 @@
 import { assetRoot } from './asset-root.ts';
+import type {LineId} from './workshop.ts';
+import type {PawClip} from './cat-play.ts';
 import { cues, type Cue } from './sound-cues.ts';
 import { PUZZLE_CONFIG as puzzle } from './puzzleConfig.ts';
 
@@ -6,7 +8,7 @@ export const defaults = { master: .68, music: .65, space: .75, effects: .7, spee
 export type Bus = keyof typeof defaults;
 export type CallTrack = typeof puzzle.openingAudio[number]['file']|keyof typeof puzzle.phoneLineMs;
 export type PainterTrack=keyof typeof puzzle.painterLineMs;
-type Track = 'room'|'lab'|'studio'|'flat'|'hum'|'rain'|'station'|'record'|'reverseRecord'|CallTrack|PainterTrack|'send'|'receive';
+type Track = 'title'|'approach'|'room'|'lab'|'studio'|'flat'|'hum'|'rain'|'station'|'record'|'reverseRecord'|CallTrack|PainterTrack|'send'|'receive'|'cats'|PawClip|`workshop/${LineId}`;
 type Clip = Track|Cue;
 type Voice = {
   clip: Clip;
@@ -44,7 +46,9 @@ function readSettings(){
   return settings;
 }
 function ramp(param:AudioParam,target:number,duration:number,now:number){
-  param.cancelScheduledValues(now);
+  // Changing scenes during a fade must keep the gain already reached.
+  if(param.cancelAndHoldAtTime)param.cancelAndHoldAtTime(now);
+  else param.cancelScheduledValues(now);
   param.setTargetAtTime(target,now,Math.max(.003,duration/4));
 }
 
@@ -156,7 +160,7 @@ export class SoundMix {
       this.buffers.set(file,pending);
       return pending;
     }
-    const wav=['foley','send','receive'].includes(file)||Object.hasOwn(puzzle.phoneLineMs,file)||
+    const wav=['foley','approach','send','receive'].includes(file)||file.startsWith('cats-')||Object.hasOwn(puzzle.phoneLineMs,file)||
       Object.hasOwn(puzzle.painterLineMs,file)||puzzle.openingAudio.some(t=>t.file===file);
     const ext=wav?'wav':'mp3';
     const pending=fetch(assetRoot+'audio/'+file+'.'+ext).then(r=>{
@@ -171,6 +175,9 @@ export class SoundMix {
     return pending;
   }
   async prepare(...names:Track[]){if(this.ctx)await Promise.all(names.map(name=>this.load(name)))}
+  // Already-playing sources own their buffers through the end of the fade.
+  // Dropping the cache here avoids pinning an entire decoded title loop.
+  release(...names:Track[]){for(const name of names)this.buffers.delete(name)}
   play(clip:Clip,options:Options):Voice|undefined{
     if(!this.start())return;
     const c=this.ctx!, channel=this.channels![options.bus??'effects'];

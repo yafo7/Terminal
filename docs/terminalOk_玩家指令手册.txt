@@ -1,0 +1,165 @@
+﻿terminalOk    /    玩家指令手册                              01  正面
+────────────────────────────────
+第一次坐到桌前
+一通神秘来电打进房间——世界将在 7 分钟后毁灭。
+
+每次输入一行，按 Enter 执行。第一次玩，跟着屏幕下方的提示操作。开场电话结束后，七分钟
+才开始倒数。
+
+  ls    环顾四周
+      小写的 L 和 S。到新地方先敲一次，读上方的描述，再看中间列出的物品。
+
+  help    不知道该做什么？
+      开场通话结束后，输入 help 重听最近的语音提示。漏听了一句也不用重来。
+
+【照着做一遍】
+这是首次进入时的教学顺序，听到铃声再接电话。
+  run computer      启动电脑。
+  ls                环顾四周。
+  cd fileroom       转向档案柜。
+  cd ..             回到电脑桌前。
+  run light         关掉台灯。
+  run light         再输一次，重新开灯。
+  cat photo1.png    拿起合照，读屏幕上的文字。
+  quit              放回合照。也可以输入 q。
+  run phone         接听电话，留意对方说了什么。
+
+【看懂屏幕】
+上方读描述和正文，中间看目录，最下方输入指令。1/5 表示正在看第 1 页，共 5 页。
+Room:/fileroom$ 表示当前位置。只输入 $ 后面的内容。浅色的补全预览要按 Tab 才会填入。
+名字末尾有 / 的可以用 cd 打开。用半角空格隔开指令和名称，把表里的中文换成实际名称。后
+缀通常可省，比如 cat photo1。
+.txt 文字　.png 图片　.obj 物品
+.device 设备　.mp3 音频　.mp4 视频
+
+【找路与阅读】
+  pwd           查看自己所在的完整路径。
+  ls 或 ls .    列出当前位置的内容。
+  ls 目录名     先看里面有什么，自己留在原处。试试 ls fileroom。
+  cd 目录名     进入地点，打开抽屉、本子或画册。
+  cd ..         退回上一级。两个点前有空格。
+  cd /          回到当前房间的桌前。
+  cat 文件名    读文字、看图片或检查物品。
+  q 或 quit     退出查看，或取消当前的设备问答。
+可以连写路径，如 cd /fileroom/cb1-2。也可从抽屉里输入 cd ../cb1-1 去同级抽屉。输入 cd
+加当前房间名可回到桌前，例如 cd Room。
+
+【把东西带走】
+  mount 物品名          拿在手里，带着它去别处。
+  umount 物品名         放下手中物品。也可写 unmount。
+  mv 物品名 目标目录    移动物品。先写物品，再写目标。
+找到名片后，输入 mount card.txt，回桌前用 umount card.txt 放下。也可直接输入 umount。
+一次只能拿一件，有些东西只能放回原处。
+
+【常用按键】
+  Enter                   执行指令，或提交刚才的回答。
+  Tab                     补全名称，连按切换候选。
+  Ctrl+C                  未选中文字时清空输入。
+  ←  →                  输入时移动光标。
+  ↑  ↓  ←  →          空行时切到相邻抽屉或书格。
+  PgUp / PgDn             上下翻页。有长文先翻正文，退出阅读后翻目录。
+  Ctrl+U / Ctrl+D         同样向上或向下翻页。
+  Ctrl+Home / Ctrl+End    跳到长文开头或末尾。
+  Esc                     退出查看、拨号或 DVD 播放。
+滚轮也能读长文。菜单用 ↑ ↓、Tab 或 Shift+Tab 选择，Enter 或空格确认，Esc 返回。
+
+【想慢慢看？】
+  forever    停住倒计时，仍能继续调查。再次输入恢复。开场电话结束后可用。
+  sleep      暂停整场游戏，打开菜单。可继续、调整设置或回到主页。
+  reset      立即清空进度和已听记录，保留设置。Windows 版会退出，重开后从头玩。
+想慢慢读，用 forever。离开座位，用 sleep。
+
+【记下你听到的线索】
+
+＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿
+
+＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿
+
+
+────────────────────────────────
+第一次玩，先看这一面。翻到背面可以按地点查设备、报错和进阶指令。
+
+
+terminalOk    /    玩家指令手册                              02  背面
+────────────────────────────────
+设备与进阶指令
+
+输入 run 设备名，按 Enter。若屏幕提问，再另起一行回答。比如先输 run phone，看到拨号提
+示再输号码。
+
+【电脑桌与档案室】  Room
+  run computer         启动电脑或查看运行状态。
+  run phone            接听或拨号。研究员也能打电话。
+  run clock            查看倒计时。
+  run light            开关台灯。
+  cat card.txt         读名片。cat key 可检查钥匙。
+  run key              拿到可用的钥匙后打开挂锁。
+  cat cup / run cup    前者看杯子，后者喝水。
+  run keyboard         试试眼前的键盘。
+柜子从左往右、抽屉从上往下。cd cb1-2 是第一柜第二层。拨错号直接重输，用 q 取消。
+
+【无线电台与图书墙】  Lab
+  run radio          输入波段和频率，写法如 fm 106.1 或 am 1070。
+  run mic            按提示打出想说的话，按回车。
+  cd bookshelf       到书墙。全景时按任意键或点电脑所在格，靠近终端。
+  cat note67         查看书墙终端旁的便签。
+  mount computer     带上终端。也可只输 mount。
+  umount computer    离开书墙前把终端放回去。
+  cd x01-y01         进入第 01 列、第 01 层。
+  cat 1.txt          在书格内读第 1 本书。
+  cat x01-y01-1      按列、层、书号读指定书。
+  cd box             在有文件盒的书格里打开盒子。
+  cd folder1         翻开文件夹，再用 ls 看内容。
+坐标要保留 0。同格用 cat 换书。cat box、cat papers 查看盒子和资料。电脑上的便签只可看，
+不能用 echo 改写。
+
+【工作台与播放器】  Lab
+  cd workbench              来到工作台。
+  cd board                  查看拓图板上的文件。
+  run board                 放画后开灯，再输一次关灯。
+  cd cd-rack                查看唱片和光盘。
+  cd player / cd dvd        查看机器里的唱片或光盘。
+  mv lp1.mp3 player         把音频放进唱片机。
+  run player                播放唱片，再输一次停止。
+  run controller            启动功放，再选一项输入。
+  play / stop               播放或停止。pause 同 stop。
+  reverse                   倒放唱片。
+  mv rain_window.mp4 dvd    把影片放进 DVD 机。
+  run dvd                   有影片时播放，按 Esc 退出。
+用 mv 画名.png board 把当前目录里的画放上拓图板。换盘可直接放下一张。退盘用
+mv player cd-rack 或 mv dvd cd-rack。
+
+【画室】  Studio
+  cd diary         翻开日记，用 ls 看日期。
+  cat 日期.txt     阅读那天的日记，保留六位数字。
+  cd sketchbook    打开画册，用 cat 加画名查看。
+  cd easel         查看画架上有哪些画。
+  run easel        等提示后输入六位日期、日记文件名或 draw 日期。
+  cat easel        仔细观察画架上的画。
+cat diary、cat sketchbook 看外观。翻开后可用 cat 换页。画停在正中时，再按一下键继续。
+要把画收进画册，输入 mv 画名.png sketchbook。画室也能用 run radio。
+
+【目录名的其他写法】
+fileroom 可写 file-cabinet 或 filecabinet。sketchbook 可写 sketch。cd-rack 可写 cdrack。
+drafting-board 可写 board。dvd 可写 cd-player 或 cdplayer。
+
+【卡住时先看这里】
+command not found 先检查指令拼写和空格。
+No such file or directory 表示没找到。用 pwd 确认位置，再用 ls 看拼写。
+Is a directory 用 cd 打开。Not a directory 试试用 cat 查看文件。
+提示放回物品时，查看中的用 q，带在手上的用 umount。书页合不上，看看还有哪些没读。
+看到 << WAIT >>，等动作结束。拨号、调频和选择日期时都能用 q 取消。
+
+【其他指令与彩蛋】
+  whoami    看看现在的自己是谁。
+  date      查看电脑当前日期和时间。
+以下彩蛋一次试一条，别忘了看屏幕上的小猫。
+meow　 dog　 touch　 mkdir　 rm　 sudo
+rm -rf　　sudo rm -rf
+
+【最后再看】
+sudo del all 物理地址    在有权限的电脑上，把「物理地址」换成完整地址。保留 0x，整行输
+                           完再按 Enter。
+
+────────────────────────────────
+请只在游戏内输入。一行列出两种写法时，任选一种。频率、坐标仅为格式示例。

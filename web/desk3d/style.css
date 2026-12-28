@@ -5,15 +5,20 @@ body { color: var(--ink); font: 14px/1.5 "Microsoft YaHei UI",system-ui,sans-ser
 [hidden] { display: none !important }
 body:not(.preview) :is(nav,#sound-panel,#clock-panel) {display:none!important}
 main { position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden }
-#voice-subtitle {
+#captions {
   position: absolute; left: 50%; transform: translateX(-50%); bottom: max(6.5vh, env(safe-area-inset-bottom));
   width: min(90vw, 32em); text-align: center; text-wrap: balance; overflow-wrap: anywhere;
   color: #fff; font-size: clamp(17px, min(2vw, 3.2vh), 40px); font-weight: 500; line-height: 1.45;
   letter-spacing: .04em; text-shadow: 0 1px 3px #000, 0 0 .18em #000, 0 0 .5em #000a;
   pointer-events: none;
 }
-#voice-subtitle:empty { display: none }
-body.preview:not(.clean) #voice-subtitle { bottom: max(6.5vh, calc(var(--rail) + 8px)) }
+#voice-subtitle:empty, #voice-direction:empty {display:none}
+#voice-direction {
+  font: 500 .76em/1.45 Consolas, "Microsoft YaHei UI", monospace;
+  color:#ffdda5; letter-spacing:.02em; margin-top:.25em;
+  text-shadow:0 1px 3px #000,0 0 .24em #000,0 0 .48em #000;
+}
+body.preview:not(.clean) #captions { bottom: max(6.5vh, calc(var(--rail) + 8px)) }
 canvas, #still { grid-area: 1 / 1; display: block; touch-action: none; cursor: grab; max-width: 100vw; max-height: 100vh }
 canvas:active { cursor: grabbing }
 body:not(.preview) canvas, canvas.fixed-view { cursor: default }
@@ -89,16 +94,7 @@ body.clean nav { opacity: 0 !important; visibility: hidden }
 #gallery button[aria-current="true"] :is(b,span) { color: var(--accent) }
 output { position: fixed; left: 50%; transform: translateX(-50%); top: 3%; color: var(--ink); background: #0009; font-size: 13px; padding: 4px 10px }
 output:empty { display: none }
-.terminal-ending {
-  position: fixed;
-  inset: 0;
-  z-index: 10000;
-  display: grid;
-  place-items: center;
-  background: #fff;
-  color: #111;
-  font: 24px/1.4 Consolas, monospace;
-}
+.terminal-ending {position:fixed; inset:0; z-index:10000; background:#000; cursor:none}
 @media(max-width: 920px) { #gallery { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 18px 12px } }
 @media(max-width: 570px) {
   #gallery { grid-template-columns: repeat(2,minmax(0,1fr)) }

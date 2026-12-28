@@ -5,6 +5,7 @@ from zipfile import ZipFile
 import json
 import re
 import wave
+import workshop
 
 HOME = Path(__file__).resolve().parents[1]
 ROOT = HOME.parents[1]
@@ -73,8 +74,8 @@ TITLES = {
 }
 EXTRA = [
     ("画05","06","画作放入画册","画作已加入画册，可使用 cat easel 或 cat 画作阅读。","scene-props.ts","P1"),
-    ("页01","通用","主菜单","开始游戏\n设置\n退出","game-menu.ts","P3"),
-    ("页02","通用","暂停菜单","暂停\n继续游戏\n设置\n回到主页面","game-menu.ts","P3"),
+    ("页01","通用","主菜单","开始游戏\n设置\n退出","menu-words.json","P3"),
+    ("页02","通用","暂停菜单","暂停\n继续游戏\n设置\n回到主页面","menu-words.json","P3"),
     ("页03","通用","设置菜单","设置\n声音\n显示\n全屏\n减少动态效果\n返回","game-menu.ts","P3"),
 ]
 TUTORIAL = "教00 教01 教02 教03 教04 教05 教06 教07 教08 话01 话02 话03".split()
@@ -418,7 +419,7 @@ def lab_rows(rows, files, destinations):
         ("画12","看向画架","cd easel / ls easel","easel"),("画02","准备作画","run easel","prepare"),
         ("错09","日记文件名不对","输入为空或找不到日记","noIdea"),("画10","开始作画","选择已有的日记","painting"),
         ("画11","完成作画","5 秒后恢复输入","finished"),("画03","触碰画作","cat easel","touch"),
-        ("错11","留在画室","n / no · 自动放回","stay"),("错12","触碰画作时输错","没有输入 y、yes、n 或 no","invalidChoice"),
+        ("错11","留在画室","观察画作的 5 秒内按 q / quit / Esc","stay"),
         ("画13","拿起日记本","cd diary","openDiary"),("画14","看日记本","ls diary","diary"),
         ("画15","读日记","cat 日记文件名 · xxx 是日期","page"),("画16","换一天","cat 另一篇日记","nextPage"),
         ("画17","合上日记本","cd .. / cd /","closeDiary"),("画18","拿起画册","cd sketchbook","openFolio"),
@@ -427,7 +428,6 @@ def lab_rows(rows, files, destinations):
         ("画05","把画收进画册","mv xxx sketchbook","filePicture"),
     ):
         item(k,studio,title,cmd,field,script="studio")
-    byid["错12"].update(state="待核定")
     item("话08",studio,"画家低声重复","频道正确，听到指定句子","echo",script="studio",category="配音")
     item("话12",studio,"画家听到其他内容","频道正确，听到其他句子","puzzled",script="studio",category="配音")
     for key,sound,file,role in (("话09","声17","researcher-return.wav","研究员"),
@@ -530,7 +530,9 @@ def archive_catalog(rows, examples):
             continue
         directory=inside(examples/location.replace(":/","/"),root)
         if location.endswith("/cb2-2"):
-            folder.update(listing="双向互通柜",pages=[])
+            bykey["线01"].update(source="docs/example/Room/fileroom/cb2-2/card.txt",
+                body=paper(read(directory/"card.txt")))
+            folder.update(listing="card.txt  线01",pages=["线01"])
             continue
         lines=[]
         pages=[]
@@ -579,7 +581,7 @@ def archive_catalog(rows, examples):
 # Defaults from the older spreadsheet can lag the shipped script. Keep this
 # list explicit so new rows and the author's saved decisions stay independent.
 REUSED_1228 = frozenset((
-    "线02 线06 终04 错12 错16 稿07 稿10 系14 系15 系16 系17 系18 "
+    "线02 线06 错16 稿07 稿10 系14 系15 系16 系17 系18 "
     "字话01 字话02 字话03 字话04 字话05 字话09 字话11 字播04 字播05 字话08 字话12 "
     "猫01 猫02 猫03 猫04 猫05 猫06 猫07 界01 界02 界03 界04 界05 界06 界07 页01 页02 页03"
 ).split())
@@ -591,8 +593,6 @@ def sync_reviewed_copy(rows):
             continue
         if r["id"]=="界01":
             r["source"]="web/desk3d/sound-mix.ts"
-        if r["id"]=="终04":
-            r["check"]="地址匹配后的白屏保留小写。超时白屏没有文字。"
         path=inside(ROOT/r["source"],ROOT)
         if not path.is_file():
             continue
@@ -784,11 +784,12 @@ def build():
         rows.append(make(key,"fx",r["C"],"通用",r["D"],r["E"],r["I"],"foley.wav","",type="音效片段",
                          state="待审听",listen=file,seconds=r["H"],detail="起点 "+r["G"]+" s"))
     sync_reviewed_copy(rows)
+    flow=workshop.supplement(rows,files,destinations,captions,make,SCENES,WEB,HOME,read)
     byid={r["id"]:r for r in rows}
     assert len(byid)==len(rows)
     for r in rows:
         key=r["id"]
-        links=[]
+        links=list(r.pop('paired',[]))
         for group in LINKS:
             if key in group.split():
                 links+=group.split()
@@ -809,5 +810,7 @@ def build():
     for scene,number in SETS.items():
         for size in ("main","thumb"):
             files["scene/"+scene+"/"+size]=WEB/"public/sets"/number/(size+".webp")
-    return dict(items=rows,sources=sources,pins=PINS,scenes=SCENES,params=params,
-                directories=directories,tutorial=TUTORIAL,room=ROOM,lab=LAB,studio=STUDIO,captions=captions,states=STATES,done=DONE),files,destinations
+    pins={sid:[(name,x,y," ".join(workshop.active(keys.split()))) for name,x,y,keys in group]
+          for sid,group in PINS.items()}
+    return dict(items=rows,sources=sources,pins=pins,scenes=SCENES,params=params,
+                directories=directories,tutorial=TUTORIAL,workshop=flow,room=workshop.active(ROOM),lab=workshop.active(LAB),studio=workshop.active(STUDIO),captions=captions,states=STATES,done=DONE),files,destinations

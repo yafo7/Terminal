@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Countdown } from '../desk3d/countdown.ts';
 import { cues } from '../desk3d/sound-cues.ts';
+import { introTiming } from '../desk3d/title/intro.ts';
 import { loopOffset, mix, reverseRecord, SoundMix } from '../desk3d/sound-mix.ts';
 import { SceneSound, soundView, clockCue } from '../desk3d/scene-sound.ts';
 import { shots } from '../desk3d/shots.ts';
@@ -37,8 +38,8 @@ test('every cut in the mechanical atlas is audible and has a silent guard interv
 
 test('spoken phrases have headroom and no silent replacement takes',()=>{
   for(const [name,lo,hi] of [['call',7,8],['call2',6,7],['call3',5,6],['investigator',2.58,2.60],
-    ['researcher',1.61,1.62],['researcher-return',1.38,1.40],['painter-echo',2.51,2.53],
-    ['painter-puzzled',2.48,2.50],['investigator-return',1.52,1.54],['send',1.5,1.51],['receive',1.5,1.51]] as const){
+    ['researcher',1.61,1.62],['researcher-return',1.38,1.40],['painter-echo',1.53,1.55],
+    ['painter-puzzled',1.62,1.64],['investigator-return',1.52,1.54],['send',1.5,1.51],['receive',1.5,1.51]] as const){
     const samples=mono(name);
     assert.ok(samples.length/48000>lo&&samples.length/48000<hi);
     const peak=samples.reduce((p,x)=>Math.max(p,Math.abs(x)),0);
@@ -52,8 +53,26 @@ test('all shots have packaged beds and camera changes retain the same score',()=
   assert.deepEqual(views.slice(0,6).map(v=>v.score),['room','room','lab','lab','lab','studio']);
   assert.deepEqual(views.slice(0,6).map(v=>v.air),['flat','flat','hum','hum','hum','rain']);
   assert.ok(views[4].space<views[3].space);
-  const files=new Set(['station','record',...views.flatMap(v=>[v.score,v.air])]);
+  assert.ok(views.slice(2,5).every(v=>v.music>=.4));
+  const files=new Set(['title','station','record',...views.flatMap(v=>[v.score,v.air])]);
   for(const name of files)assert.ok(asset(name+'.mp3').length>350000,name);
+});
+
+test('the approach stays below clipping and the clock stops before the credit',()=>{
+  const wav=asset('approach.wav');
+  assert.equal(wav.readUInt32LE(24),48000);
+  assert.equal(wav.readUInt16LE(22),2);
+  const pcm=new Int16Array(wav.buffer,wav.byteOffset+44,(wav.length-44)/2);
+  const peak=pcm.reduce((n,x)=>Math.max(n,Math.abs(x)),0);
+  assert.ok(peak>4000&&peak<28000);
+  assert.ok(pcm.slice(0,2).every(v=>!v)&&pcm.slice(-2).every(v=>!v));
+  const full=introTiming(false),still=introTiming(true);
+  assert.ok(full.dark+full.credit>pcm.length/96);
+  assert.ok(still.dark<full.dark&&still.light<full.light);
+  for(const {beeps,dark,credit} of [full,still]){
+    assert.ok(beeps.length>=2&&credit>1000);
+    assert.ok(beeps.every((t,i)=>t>(beeps[i-1]??-.25)+cues.beep[1]&&t+cues.beep[1]<dark/1000));
+  }
 });
 
 test('last minute gives two ticks a second, one long tone, no catch-up bursts',()=>{

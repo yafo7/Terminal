@@ -25,6 +25,7 @@ import type { Stage } from './stage';
 import type { SceneAction, SceneActionResult } from './scene-command-bus';
 import {
   angle,
+  cardTiming,
   present,
   ramp,
   slide,
@@ -49,6 +50,7 @@ type ActiveRead = {
   returnAt:number;
   finish?:()=>void;
   onDock?:()=>void;
+  volumeDir?:string;
   book?:{dir:string;page:number;name:string;turn:TurnPage;close?:()=>StudioSequence};
   rest?:number;
 };
@@ -73,6 +75,7 @@ export class ScenePropController {
   private pageTurn?:{sequence:StudioSequence;closeAfter?:()=>void};
   private drawers = new Map<T.Object3D,{motion:Motion,amount:number,time:number}>();
   private selectedDrawer?:T.Object3D;
+  private unlocking=false;
   readonly turntable = new Turntable();
   private receiver = 0;
   private receiverTarget = 0;
@@ -80,10 +83,13 @@ export class ScenePropController {
   private darkSince?:number;
   private refreshStart?:number;
   onReturn?:(key:string)=>void;
+  onVolumeLift?:(action:SceneAction)=>void;
   onLockCue?:(cue:LockCue)=>void;
+  onDrawerOpened?:()=>void;
 
   get viewing(){return !!this.activeRead}
   get openBook(){return this.activeRead?.book?.dir}
+  get volumeDir(){return this.activeRead?.volumeDir}
   get holdingStudioBook(){
     const key=this.activeRead?.key;
     return !!this.stage?.studio&&(key==='diary'||key==='sketchbook');
@@ -93,7 +99,7 @@ export class ScenePropController {
   get returning(){return !!this.filing?.leaving||!!this.activeRead?.returning || (this.receiver>0&&!this.receiverTarget)}
   // Continuous playback and a held inspection leave the prompt available.
   get executing(){
-    return !!this.animation||this.returning||this.refreshStart!==undefined||
+    return !!this.animation||this.awaitingPaintingKey||this.returning||this.refreshStart!==undefined||
       this.dvd.busy||this.turntable.swapping||!!this.shelf;
   }
   get autoReturning(){return this.returning||!!this.activeRead?.auto}
@@ -194,7 +200,33 @@ export class ScenePropController {
     }else return this.moveDrawer(action.target);
   }
 
-  private showPrint(stage:Stage,art:CarriedPainting,blend?:(amount:number)=>void){
+  private resumeArrival?:()=>void;
+  private cancelArrival?:()=>void;
+  get awaitingPaintingKey(){return !!this.resumeArrival}
+  advancePainting(){
+    const advance=this.resumeArrival;
+    if(!advance)return false;
+    this.resumeArrival=undefined;
+    advance();
+    return true;
+  }
+  private centrePainting(blend:Motion,pose:Motion,finish:()=>void,reset:()=>void){
+    pose(0);
+    this.animate(DISSOLVE_MS,t=>blend(ramp(t)),()=>{
+      // Remain at the outgoing Studio framing until a fresh keypress.
+      this.resumeArrival=()=>this.animate(SETTLE_MS,pose,()=>{
+        this.cancelArrival=undefined;
+        finish();
+      });
+    });
+    this.cancelArrival=()=>{
+      this.resumeArrival=undefined;
+      blend(1);
+      reset();
+    };
+  }
+
+  private showPrint(stage:Stage,art:CarriedPainting,blend?:Motion,settled?:()=>void){
     const x=stage.shelf?.readingPosition??(stage.id===shotIndex(14)?-.49:.55);
     const print=loosePrint(stage.scene,stage.camera,art,x);
     if(!blend){
@@ -202,42 +234,27 @@ export class ScenePropController {
       this.activeRead!.frame=print.frame;
       return result;
     }
-    const duration=DISSOLVE_MS+SETTLE_MS;
-    print.arrive(0);
-    this.animate(duration,t=>{
-      blend(ramp(t*duration,0,DISSOLVE_MS));
-      print.arrive(ramp(t*duration,DISSOLVE_MS,duration));
-    },()=>{
-      this.cancelArrival=undefined;
+    this.centrePainting(blend,t=>print.arrive(ramp(t)),()=>{
       this.activeRead={key:'print',motion:print.step,progress:1,returning:false,auto:false,
         duration:print.duration,returnAt:Infinity,finish:print.finish,frame:print.frame};
-    });
-    this.cancelArrival=()=>{blend(1);print.finish()};
+      settled?.();
+    },print.finish);
   }
 
-  arriveWithPainting(art:CarriedPainting,blend:(amount:number)=>void,page=0,name=''){
+  arriveWithPainting(art:CarriedPainting,blend:Motion,page=0,name='',settled?:()=>void){
     const stage=this.stage,album=stage?.album;
-    if(!stage||!album){blend(1);return}
+    if(!stage||!album){blend(1);settled?.();return}
     this.selectDrawer(album.drawer);
     if(page<0){
-      this.showPrint(stage,art,blend);
+      this.showPrint(stage,art,blend,settled);
       return;
     }
     album.display(art);
-    album.arrive(0);
-    const duration=DISSOLVE_MS+SETTLE_MS;
-    // Match the painting on the right page from the very first archive
-    // frame. Don't replay a pickup or open the cover during the dissolve.
-    this.animate(duration,t=>{
-      blend(ramp(t*duration,0,DISSOLVE_MS));
-      album.arrive(t*duration);
-    },()=>{
-      this.cancelArrival=undefined;
+    this.centrePainting(blend,t=>album.arrive(DISSOLVE_MS+t*SETTLE_MS),()=>{
       this.activeRead=this.albumRead(album,page,name);
-    });
-    this.cancelArrival=()=>{blend(1);album.reset()};
+      settled?.();
+    },album.reset);
   }
-  private cancelArrival?:()=>void;
 
   private filing?:{cancel:()=>void;leaving:boolean};
   private filePicture(stage:Stage,album:NonNullable<Stage['album']>,action:SceneAction){
@@ -294,6 +311,7 @@ export class ScenePropController {
   private shelf?:{route:CaseTransfer,start:number};
 
   resetFiles(){
+    this.unlocking=false;
     this.endTurn();
     this.cancelFiling();
     if(this.cancelArrival){this.cancelArrival();this.animation=undefined}
@@ -329,6 +347,7 @@ export class ScenePropController {
   }
 
   attach(stage: Stage) {
+    this.unlocking=false;
     this.endTurn();
     this.cancelFiling();
     this.cancelArrival?.();
@@ -388,6 +407,8 @@ export class ScenePropController {
     }
     let sliding=false;
     for(const [node,drawer] of this.drawers){
+      const lock=this.stage?.padlock;
+      if(this.unlocking&&(node===lock?.source||node===lock?.drawer))continue;
       const target=node===this.selectedDrawer?1:0;
       if(target&&drawer.amount===1)continue;
       const step=Math.max(0,now-drawer.time)/650;
@@ -474,16 +495,16 @@ export class ScenePropController {
     if(this.animation||this.activeRead)return {handled:false,reply:'[busy]',description:room.putBackFirst};
     const isCup=key==='cup';
     // Lift the wide frame above the handle of the mug before moving left.
-    const lift=key==='card'?.225:key==='photo1'?.286:key==='photo2'?.242:(key==='key'&&stage.album ? .31 : 0);
+    const lift=key==='filed-card'?.24:key==='card'?.225:key==='photo1'?.286:key==='photo2'?.242:(key==='key'&&stage.album ? .31 : 0);
     const side=key==='photo2'||key==='card'?-1:1;
     const pose=angle('z',.027*side).multiply(angle('y',-.119*side))
       .multiply(angle('x',-.056)).multiply(orientation);
     book?.take(key,body??'');
-    const offset=stage.album&&(key==='lock'||key==='key')?.55:stage.shelf?.readingPosition;
+    const offset=stage.album&&(key==='lock'||key==='key'||key==='filed-card')?.55:stage.shelf?.readingPosition;
     const motion=isCup&&auto?drink(object,stage.camera):present(object,stage.camera,pose,book?.open,true,.74,true,lift,offset,
       key==='key'&&(stage.shelf?.boxOpen||stage.album)?'key':undefined);
-    if(!book)stage.setInteractiveLive(true,object);
-    const duration=isCup&&auto?2020:book?1650:1340;
+    if(!book&&key!=='filed-card')stage.setInteractiveLive(true,object);
+    const duration=isCup&&auto?2020:book?1650:key==='card'||key==='filed-card'?cardTiming.inspect:1340;
     const read:ActiveRead={key,motion,progress:0,returning:false,auto,duration,returnAt:Infinity,finish:book?.restore};
     this.activeRead=read;
     this.animate(duration,t=>{read.progress=t;motion(t)},now=>{if(auto)read.returnAt=now+(isCup?puzzle.cupHoldMs:3000)});
@@ -596,15 +617,45 @@ export class ScenePropController {
   releaseLock(withKey:boolean){
     const lock=this.stage?.padlock;
     if(!lock||this.executing||this.viewing||this.receiverOut)return false;
-    const previous=this.selectedDrawer;
-    const wait=withKey?this.drawerWait(lock.source):0;
-    const seq=lock.release(withKey,cue=>this.onLockCue?.(cue));
+    const play=(cue:LockCue)=>this.onLockCue?.(cue);
+    if(!withKey){
+      const seq=lock.release(false,play);
+      this.animate(seq.duration,seq.step,seq.finish);
+      return true;
+    }
+    // Reuse the tracks' original closed transforms, even on a half-open
+    // cb2-2. A reset can therefore rewind either rail at any point.
+    const wait=this.drawerWait(lock.source);
+    const source=this.drawers.get(lock.source)!;
+    const initial=source.amount;
+    this.selectDrawer(lock.drawer);
+    const target=this.drawers.get(lock.drawer)!;
+    this.unlocking=true;
+    let entered=false,started=false;
+    const seq=lock.release(true,play,(a,b)=>{
+      source.motion(source.amount=a);
+      target.motion(target.amount=b);
+      this.stage?.journal?.reveal(b>0);
+      // State changes must not depend on audio cues, which can be skipped.
+      if(b===1&&!entered){
+        entered=true;
+        this.onDrawerOpened?.();
+      }
+    });
     const total=wait+seq.duration;
     this.animate(total,t=>{
-      if(t*total>=wait)seq.step((t*total-wait)/seq.duration);
+      const elapsed=t*total;
+      if(elapsed<wait){
+        source.amount=initial+elapsed/650;
+        source.motion(ramp(source.amount));
+      }else{
+        if(!started){source.motion(1);started=true}
+        seq.step((elapsed-wait)/seq.duration);
+      }
     },()=>{
       seq.finish?.();
-      if(withKey)this.selectDrawer(previous);
+      this.unlocking=false;
+      this.drawers.delete(lock.source);
     });
     return true;
   }
@@ -671,7 +722,24 @@ export class ScenePropController {
         return;
       }
       if (action.target) return;
+      if(this.activeRead?.volumeDir)this.activeRead.onDock=undefined;
       return this.closeRead();
+    }
+    if(action.kind==='change-directory'&&action.args?.[0]==='reopen'){
+      const reopen={...action,args:[]};
+      if(stage.album?.holding&&action.cwd===archive+'/sketchbook'){
+        this.stowAlbum(()=>this.cabinetDirectory(stage,reopen));
+        return;
+      }
+      if(stage.journal?.holding){
+        this.stowDiary(()=>this.cabinetDirectory(stage,reopen));
+        return;
+      }
+      if(stage.studio&&this.activeRead?.book){
+        this.activeRead.onDock=()=>this.studioAction(reopen,stage.studio!);
+        this.closeRead();
+        return;
+      }
     }
     if(stage.studio&&action.scene==='Studio'&&(
       action.kind==='read'||action.kind==='move'||action.kind==='change-directory'||
@@ -697,18 +765,31 @@ export class ScenePropController {
       }
       if (/^photo1(?:\.(?:png|txt))?$/i.test(target)) return this.present('photo1');
       if (/^photo2(?:\.(?:png|txt))?$/i.test(target)) return this.present('photo2');
-      if (target === 'card' || target === 'card.txt') return this.present('card', 0, angle('x', Math.PI/2));
+      if (target === 'card' || target === 'card.txt') return this.present(action.cwd===linkRoom?'filed-card':'card',0,angle('x',Math.PI/2));
       if(target==='cup')return this.present('cup');
       if (target === 'easel' && action.args?.[0]==='close') return this.closeRead();
       if(action.scene==='Studio'&&action.cwd===folioPath&&/\.(?:png|jpe?g|webp)$/i.test(target)){
         return this.present('sketchbook',0,angle('x',.18));
       }
       if(stage.volumes&&/^x\d\d-y\d\d-\d+$/i.test(target)){
+        const previous=this.activeRead;
+        if(previous&&previous.volumeDir===action.cwd&&!this.animation&&!previous.returning){
+          // The batched shelf has only one vacant slot at a time. Fill the old
+          // slot and release its geometry before lifting the next binding.
+          if(previous.key!==target){
+            previous.onDock=()=>{
+              this.handleAction(action);
+              if(this.activeRead?.key===target)this.onVolumeLift?.(action);
+            };
+            this.closeRead();
+          }
+          return {handled:true};
+        }
         if(this.animation||this.activeRead)return {handled:false,reply:'[busy]',description:room.putBackFirst};
         const lifted=stage.volumes.take(target,stage.camera,stage.shelf!.readingPosition);
         if(!lifted)return; // An externally added text can lack a physical counterpart.
         const {motion,restore}=lifted,duration=1530;
-        const read:ActiveRead={key:target,motion,progress:0,returning:false,auto:false,
+        const read:ActiveRead={key:target,volumeDir:action.cwd,motion,progress:0,returning:false,auto:false,
           duration,returnAt:Infinity,finish:restore};
         this.activeRead=read;
         this.animate(duration,t=>{read.progress=t;motion(t)});

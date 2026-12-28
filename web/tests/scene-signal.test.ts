@@ -19,15 +19,18 @@ function renderer(){
   return {signal:new SceneSignal(gpu),count};
 }
 
-test('expiry holds individual fields, rolls the torn plate, then locks at an angle',()=>{
-  assert.deepEqual(lossFrame(0),{field:0,strength:0,roll:0,done:false});
+test('expiry holds fields and advects individual fragments while deletion develops more slowly',()=>{
+  assert.deepEqual(lossFrame(0),{field:0,strength:0,drift:0,done:false});
   for(const [a,b] of [[1320,1410],[3400,3650],[5160,5600],[7480,7620]])
     assert.deepEqual(lossFrame(a),lossFrame(b));
   assert.ok(lossFrame(1300).strength<lossFrame(3000).strength);
   assert.ok(lossFrame(3000).strength<lossFrame(5200).strength);
-  assert.equal(lossFrame(4800).roll,0);
-  assert.ok(lossFrame(6500).roll>0);
-  assert.ok(lossFrame(lossDuration).roll>2*Math.PI);
+  assert.equal(lossFrame(100).drift,0);
+  assert.ok(lossFrame(6500).drift>0);
+  assert.equal(lossFrame(lossDuration).drift,1);
+  assert.ok(lossFrame(3700,false,true).strength<lossFrame(3700).strength);
+  assert.equal(lossFrame(7999,false,true).done,false);
+  assert.equal(lossFrame(8000,false,true).done,true);
   assert.ok(lossFrame(lossDuration).strength>.45);
   assert.equal(lossFrame(lossDuration-1).done,false);
   assert.equal(lossFrame(lossDuration).done,true);
@@ -36,7 +39,7 @@ test('expiry holds individual fields, rolls the torn plate, then locks at an ang
   for(let t=0;t<=lossDuration;t+=10){
     const frame=lossFrame(t,true);
     assert.equal(frame.field,0);
-    assert.ok(frame.roll<.2&&frame.strength>=previous);
+    assert.ok(frame.drift===0&&frame.strength>=previous);
     previous=frame.strength;
   }
 });

@@ -23,7 +23,7 @@ export function parent(path:string){
 }
 const aliases:Record<string,string>={
   'file-cabinet':'fileroom',filecabinet:'fileroom',cdrack:'cd-rack',
-  'cd-player':'dvd',cdplayer:'dvd',board:'drafting-board'
+  'cd-player':'dvd',cdplayer:'dvd',board:'drafting-board',sketch:'sketchbook'
 };
 const targetName=(value:string)=>Object.hasOwn(aliases,value)?aliases[value]:value;
 export const initialNote=source.files[roots.Lab]?.['note.txt']??'';

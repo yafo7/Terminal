@@ -9,10 +9,11 @@ export type { SceneKey } from './room-files.ts';
 import { bayIn, binderPath, bookshelf, onBookshelf, shelfDrawer, shelfHint, shelfNote } from './shelf-path.ts';
 import { loadedName, slots, validName, type RoomStorage, type RoomChange } from './room-storage.ts';
 import { caseIndex, mediaDevice, type MediaMove, type Slot } from './media-slot.ts';
-import { directoryCols, directoryRows, pagingHelp, type CompletionMode } from './directory-index.ts';
+import { directoryCols, directoryRows, type CompletionMode } from './directory-index.ts';
 import { sudoReply } from '../src/tok/sudo.ts';
-import { noteCapacity, noteText } from './lab-note.ts';
-import { studioFiles, diaryPath, easelPath, folioPath, isPicture, diaryOperand, pictureForEntry, paintingCaption, type Paper } from './studio-files.ts';
+import { Workshop, type Guidance } from './workshop.ts';
+import { bayName } from './shelf-path.ts';
+import { studioFiles, diaryPath, easelPath, folioPath, isPicture, diaryOperand, pictureForEntry, paintingCaption, paintingTitle, type Paper } from './studio-files.ts';
 import { INITIAL_CHANNEL, TUNING_MS, type RadioBand, type Reception } from './radio-signal.ts';
 import { isBroadcast, tuneChannel, type Station, type Transmission } from './mainline.ts';
 import radio from './radio-script.json' with {type:'json'};
@@ -81,7 +82,10 @@ export interface SceneCommandBusOptions {
   };
   getScene: () => SceneKey;
   select: (id: number, transition?: SceneTransition) => void;
+  guide?:Guidance;
+  userName?:()=>string;
   onSleep?:()=>void;
+  onForever?:()=>void;
   onReset?:()=>void;
   action?: (action: SceneAction) => void | SceneActionResult;
   onLocked?: () => void;
@@ -95,6 +99,7 @@ export interface SceneCommandBusOptions {
   dvdPlaying?: () => boolean;
   onDvdReady?: () => void;
   openBook?: () => string|undefined;
+  volumeDir?: () => string|undefined;
   holdingStudioBook?: () => boolean;
   present: (frame: TerminalFrame) => void;
   storage?: RoomStorage;
@@ -115,8 +120,9 @@ type Pending =
   | { kind: 'mic-content' }
   | { kind: 'controller-choice' }
   | { kind: 'easel-choice' }
-  | { kind: 'easel-return';paper?:Paper }
-  | { kind: 'board-choice' };
+  | { kind: 'easel-return';paper:Paper;at:number };
+
+export type HeldItem={dir:string;name:string;fixed:boolean};
 
 function clean(value: string): string {
   return value.trim().replace(/^['"]|['"]$/g, '');
@@ -153,6 +159,10 @@ export class SceneCommandBus {
     Studio: SCENE_ROOT.Studio,
   };
   private pending?: Pending;
+  private practicing=false;
+  private held?:HeldItem;
+  get carried(){return this.held}
+  workshop:Workshop;
   private resetAt=Infinity;
   private lampOff=false;
   private cupLine?:{at:number;afterReturn:boolean};
@@ -167,7 +177,7 @@ export class SceneCommandBus {
   }
   private listedPath?:string;
   private lastPage?:{dir:string;name:string};
-  private beat?:{start:number;parts:string[];shown:number};
+  private beat?:{start:number;parts:string[];shown:number;title?:string};
   private work?:{name:string;finishAt:number};
   private relay?:Transmission;
   // The two directories share a disk inventory. Track which side sent each
@@ -178,6 +188,8 @@ export class SceneCommandBus {
 
   private presentResult(){
     const result=this.lastResult;
+    const title=result.accepted&&this.readingFile&&/^cat\s/i.test(result.command)?
+      paintingTitle(this.readingFile.name):undefined;
     if(this.scene()==='Studio'&&result.accepted){
       const text=result.description;
       const diary=this.readingFile?.dir===diaryPath;
@@ -188,10 +200,11 @@ export class SceneCommandBus {
       if(staged&&separator>=0){
         // The diary itself is a single manuscript, including all paragraphs.
         const parts=diary?[text.slice(0,separator),text.slice(separator+1)]:text.split('\n');
-        this.beat={start:playNow(),parts,shown:1};
+        this.beat={start:playNow(),parts,shown:1,title};
         return this.present({...result,description:parts[0]});
       }
     }
+    if(title)this.beat={start:playNow(),parts:[result.description],shown:1,title};
     this.present(result);
   }
 
@@ -203,13 +216,33 @@ export class SceneCommandBus {
   /** Only transient device feedback expires. Never clear a subsequent
    * command, a held inspection, an input draft or an active media device. */
   update(now:number){
+    this.workshop.update(now);
+    if(this.pending?.kind==='easel-return'&&now>=this.pending.at){
+      const {paper}=this.pending;
+      this.pending=undefined;
+      const sheet=this.files.lookup(paper.from,paper.name);
+      if(sheet&&this.files.exists(folioPath)&&this.files.exists(this.album)){
+        // Filing and mirroring use the same transaction as a manual move.
+        if(sheet.dir===easelPath)this.files.move(sheet,folioPath);
+        this.paths.Room=this.album;
+        this.beat=undefined;
+        this.options.select(this.options.ids.cabinet,'painting');
+        this.emit('cat easel','[ok] 返回调查员房间',room.returnPainting);
+        this.presentResult();
+      }else this.handle('quit');
+      return;
+    }
     const beat=this.beat;
     if(beat){
       const shown=Math.min(beat.parts.length,1+Math.floor((now-beat.start)/puzzle.studioBeatMs));
-      if(shown>beat.shown){
+      const titleAt=beat.start+(beat.parts.length-1)*puzzle.studioBeatMs+puzzle.paintingTitleDelayMs;
+      if(beat.title&&now>=titleAt){
+        this.present({...this.lastResult,description:[...beat.parts,beat.title].join('\n')});
+        this.beat=undefined;
+      }else if(shown>beat.shown){
         beat.shown=shown;
         this.present({...this.lastResult,description:beat.parts.slice(0,shown).join('\n')});
-        if(shown===beat.parts.length)this.beat=undefined;
+        if(shown===beat.parts.length&&!beat.title)this.beat=undefined;
       }
     }
     if(this.work&&now>=this.work.finishAt){
@@ -220,6 +253,7 @@ export class SceneCommandBus {
       if(this.scene()==='Studio'&&this.files.exists(easelPath)){
         this.files.put(easelPath,name,paintingCaption(name));
         this.present({...this.lastResult,description:studio.finished});
+        this.workshop.painted();
       }
     }
     const read=this.dvdRead;
@@ -268,7 +302,6 @@ export class SceneCommandBus {
   get boardActive(){return this.boardLit}
   get boardDrawing(){return this.boardItem&&isPicture(this.boardItem)?this.boardItem:undefined}
   get revealingCode(){return this.boardLit&&this.boardDrawing===puzzle.dreamPaintingFile}
-  get viewingBoard(){return this.pending?.kind==='board-choice'||(!this.pending&&this.boardLit)}
   private readonly files:RoomFiles;
   private readonly unsubscribe:()=>void;
   private current?:TerminalFrame;
@@ -282,7 +315,9 @@ export class SceneCommandBus {
 
   constructor(options: SceneCommandBusOptions) {
     this.options = options;
+    this.workshop=new Workshop(options.guide);
     this.files=new RoomFiles(undefined,options.storage);
+    this.seedDrawer();
     if(options.initialNote!==undefined&&options.initialNote!==this.files.lookup(SCENE_ROOT.Lab,'note.txt')?.text){
       this.files.put(SCENE_ROOT.Lab,'note.txt',options.initialNote);
     }
@@ -293,6 +328,10 @@ export class SceneCommandBus {
   dispose(){this.unsubscribe()}
   resetFiles(){this.files.storage.reset()}
 
+  private seedDrawer(){
+    // The two paths share storage. The opening delivery faces only Room.
+    if(this.files.lookup(linkRoom,'card.txt'))this.sent.set('card.txt',shelfDrawer);
+  }
   private filesChanged({origin,before,after,edits}:RoomChange){
     const note=(snapshot:typeof before)=>snapshot.files[SCENE_ROOT.Lab]?.['note.txt'];
     if(origin==='reset'||note(before)!==note(after)){
@@ -312,10 +351,15 @@ export class SceneCommandBus {
       if(edit.type==='move'&&edit.path.startsWith(easelPath+'/')&&path.startsWith(folioPath+'/')&&isPicture(path))
         this.easelItem=basename(path);
     }
+    if(this.held&&!this.held.fixed&&!this.files.lookup(this.held.dir,this.held.name))this.held=undefined;
     if(origin==='game')return;
     if(origin==='reset'){
       const old=this.cwd;
       this.sent.clear();
+      this.seedDrawer();
+      this.held=undefined;
+      this.workshop.clearCall();
+      this.workshop=new Workshop(this.options.guide);
       this.clearStudio();
       Object.assign(this.paths,SCENE_ROOT);
       // Retain the current camera but leave any now closed drawer or book.
@@ -362,7 +406,6 @@ export class SceneCommandBus {
     }
     if(this.boardItem&&!this.files.lookup(board,this.boardItem)){
       this.boardItem='';
-      this.boardLit=false;
     }
     if(this.easelItem&&!this.files.lookup('Studio:/easel',this.easelItem)&&
        !this.files.lookup('Studio:/sketchbook',this.easelItem))this.easelItem='';
@@ -408,7 +451,7 @@ export class SceneCommandBus {
   private drawerArrival(path:string){
     const visible=this.entries(path);
     if(visible.length)return lab.openDrawerWithFiles.replace('xxx',()=>visible.join('、'));
-    const gone=[...this.sent].filter(([,sender])=>sender===path).map(([name])=>name);
+    const gone=[...this.sent].filter(([name,sender])=>sender===path&&!(name==='card.txt'&&path===shelfDrawer)).map(([name])=>name);
     return gone.length?lab.openDrawerSent.replace('xxx',()=>gone.join('、')):lab.openDrawer;
   }
 
@@ -436,9 +479,15 @@ export class SceneCommandBus {
     this.unlockedCb32 = true;
   }
   get cabinetUnlocked(){return this.unlockedCb32}
+  private enterUnlockedDrawer(){
+    this.paths.Room=lockDrawer;
+    this.lastPage=this.listedPath=undefined;
+    this.workshop.enter(lockDrawer,n=>this.entries().includes(n),this.held?.name);
+  }
   lockReleased(){
     if(!this.awaitingRelease)return;
     this.awaitingRelease=false;
+    this.enterUnlockedDrawer();
     this.lastResult.description=room.key;
     this.present(this.lastResult);
   }
@@ -452,7 +501,6 @@ export class SceneCommandBus {
     this.radioAt=Infinity;
     this.micAt=Infinity;
     this.cupLine=undefined;
-    this.boardLit=false;
     this.resetAt=Infinity;
     this.pending = undefined;
     if (id === this.options.ids.room) this.paths.Room = SCENE_ROOT.Room;
@@ -465,23 +513,25 @@ export class SceneCommandBus {
   }
 
   suggestions(): string[] {
-    const names=['ls', 'pwd', 'cd', 'cat', 'quit', 'run', 'mv', 'echo', deletePrefix, 'help', 'sleep', 'reset'];
-    if(onBookshelf(this.cwd))names.push('mount','umount','unmount');
-    return names;
+    return ['ls','pwd','cd','cat','quit','run','mv','mount','umount','unmount',deletePrefix,'help','sleep','forever','reset','date','whoami'];
   }
 
   /** Tutorial commands use the regular parser, path and scene actions. */
   practice(line:string){
-    this.handle(line);
-    return this.lastResult;
+    this.practicing=true;
+    try{this.handle(line);return this.lastResult}finally{this.practicing=false}
   }
 
   handle(rawLine: string): boolean {
     const line = rawLine.trim();
-    if (!line&&this.pending?.kind!=='board-choice'&&this.pending?.kind!=='controller-choice'&&this.pending?.kind!=='easel-choice') return false;
+    if (!line&&this.pending?.kind!=='controller-choice'&&this.pending?.kind!=='easel-choice') return false;
     // Pausing must not consume an answer, replace a page or cancel its timer.
     if (line.toLowerCase()==='sleep') {
       this.options.onSleep?.();
+      return true;
+    }
+    if (line.toLowerCase()==='forever') {
+      this.options.onForever?.();
       return true;
     }
     // Unlike expiry or returning to the title, this explicit command also
@@ -492,7 +542,13 @@ export class SceneCommandBus {
       return true;
     }
 
-    if(this.painting)return false;
+    if(/^help$/i.test(line)){
+      // A replay never consumes a dialled number, selected date, held item,
+      // working directory, open manuscript, or the deadline for a drawing.
+      this.workshop.help();
+      return true;
+    }
+    if(this.painting||this.awaitingRelease)return false;
     // A move can still change a directory after its animation is accepted.
     // Publish only the final state, including the target location of a call.
     this.dvdRead=undefined;
@@ -513,18 +569,26 @@ export class SceneCommandBus {
     const exit = /^(?:q|quit)$/i.test(line);
     if (this.pending && exit) {
       const pending = this.pending.kind;
-      if(pending==='board-choice'){
-        this.pending=undefined;
-        this.boardLit=false;
-        if(this.cwd!==board)return this.cd(line,board);
-        return this.emit(line,'',this.locationText(board));
-      }
       if (pending === 'easel-return'||pending==='easel-choice') return this.quit(line);
       const device = pending === 'phone-number' ? 'phone' : pending === 'radio-frequency' ? 'radio' : pending === 'mic-content' ? 'mic' : '';
       if (device) {
         this.pending = undefined;
         return this.emit(line, '[ok] ' + device, '', this.action('quit', device));
       }
+    }
+    if(this.pending?.kind==='easel-return')return false;
+    // An incoming call can arrive between a device prompt and its answer.
+    // Do not interpret the displayed pickup command as a number or frequency.
+    if(this.pending&&this.workshop.ringing&&/^run\s+phone$/i.test(line)){
+      const saved=this.pending;
+      this.pending=undefined;
+      const result=this.run(line,['phone']);
+      if(this.workshop.ringing)this.pending=saved;
+      return result;
+    }
+    if(this.pending&&this.pending.kind==='phone-number'&&this.scene()!=='Room'&&
+      line.toLowerCase().startsWith(puzzle.finalDeleteCommand+' ')){
+      return this.emit(line,'permission denied','del: permission denied');
     }
     if (this.pending) return this.handlePending(line);
     if (exit) {
@@ -549,7 +613,7 @@ export class SceneCommandBus {
     if(this.lastResult.typo)this.options.onCommandError?.();
     else if(this.lastResult.accepted){
       const empty=(cmd==='cd'||cmd==='ls')&&!this.entries().length?this.cwd:undefined;
-      this.options.onCommandSuccess?.(cmd,commandName(basename(clean(args[0]??''))).replace(/^keyboar$/,'keyboard'),empty);
+      this.options.onCommandSuccess?.(/^(?:sudo\s+)?rm\s+-rf(?:\s|$)/i.test(line)?'panic':cmd,commandName(basename(clean(args[0]??''))).replace(/^keyboar$/,'keyboard'),empty);
     }
     return handled;
   }
@@ -562,6 +626,14 @@ export class SceneCommandBus {
   // Only an open directory book can accept another page. Ordinary floating
   // objects, including a loose print from the easel, keep their inspection lock.
   private browsing(cmd:string,args:string[]){
+    const cell=this.options.volumeDir?.();
+    if(cell){
+      if(cmd!=='cat'||cell!==this.cwd)return false;
+      const raw=clean(args.join(' '));
+      const hit=this.catFile(raw);
+      return hit?hit.dir===cell&&/^\d+\.txt$/i.test(hit.name):/^\d+(?:\.txt)?$/i.test(raw);
+    }
+    if(cmd==='mv'&&this.options.openBook?.()===this.album&&isPicture(args[0]??''))return true;
     if(cmd==='run'&&this.scene()==='Studio'&&commandName(basename(clean(args[0]??'').toLowerCase()))==='easel'
       &&(this.options.holdingStudioBook?.()||[diaryPath,folioPath].includes(this.options.openBook?.()??'')))return true;
     if(this.options.openBook?.()!==this.cwd)return false;
@@ -573,23 +645,18 @@ export class SceneCommandBus {
   }
 
   private execute(line:string,cmd:string,raw:string,args:string[]){
-    if (cmd === 'help'){
-      const commands=this.suggestions();
-      const rows=[];
-      for(let i=0;i<commands.length;i+=5)rows.push(commands.slice(i,i+5).join('   '));
-      const help=[...rows,pagingHelp].join('\n');
-      return this.emit(line,help,help);
+    if(cmd==='whoami'||cmd==='date'){
+      const value=cmd==='date'?new Date().toLocaleString():
+        this.scene()==='Lab'?'研究员':this.scene()==='Studio'?'画家':this.options.userName?.()||'player';
+      return this.emit(line,value,value);
     }
+    if(/^(?:sudo\s+)?rm\s+-rf(?:\s|$)/i.test(line)){
+      return this.emit(line,'','在这里简化为了del all <物理地址>');
+    }
+    if(['touch','mkdir','rm'].includes(cmd))return this.emit(line,'permission denied','权限不足，请在运行世界的电脑上进行此操作');
+    if(cmd==='meow'||cmd==='dog')return this.emit(line,'','');
     if (cmd === 'sudo') return this.emit(line,'',sudoReply);
-    if (cmd==='mount'||cmd==='umount'||cmd==='unmount'){
-      const target=clean(args.join(' ')).toLowerCase();
-      if(!onBookshelf(this.cwd)||!this.files.lookup(bookshelf,'computer.device')||
-        (target!=='computer'&&target!=='')){
-        return this.typo(line,cmd+': No such device',cmd+': No such device');
-      }
-      const kind=cmd==='mount'?'mount':'unmount';
-      return this.emit(line,'[ok] '+kind+' computer',lab[kind],this.action(kind,'computer',[],lab[kind]));
-    }
+    if (cmd==='mount'||cmd==='umount'||cmd==='unmount')return this.mount(line,cmd,clean(args.join(' ')));
     if (cmd === 'cd') return this.cd(line, args.join(' '));
     if (cmd === 'ls') return this.ls(line,args.join(' '));
     if (cmd === 'pwd') return this.pwd(line);
@@ -597,9 +664,90 @@ export class SceneCommandBus {
     if (cmd === 'quit') return this.quit(line);
     if (cmd === 'run') return this.run(line, args);
     if (cmd === 'mv') return this.mv(line, args);
-    if (cmd === 'echo') return this.echo(line,raw);
 
     return this.shellError(line,'unknown',raw);
+  }
+
+  // Directional shortcuts are ordinary cd requests, including lock checks,
+  // help cues, the drawer rails and the mounted wall terminal.
+  neighbor(key:string){
+    if(this.pending||this.painting||this.options.viewing?.())return;
+    const shift:Record<string,[number,number]>={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
+    if(!Object.hasOwn(shift,key))return;
+    const [dx,dy]=shift[key];
+    const cell=/^Lab:\/bookshelf\/x0([1-7])-y0([1-8])$/.exec(this.cwd);
+    const drawer=/^Room:\/fileroom\/cb([1-4])-([1-5])$/.exec(this.cwd);
+    const pair=cell??drawer;
+    if(!pair)return;
+    const x=Number(pair[1])+dx,y=Number(pair[2])+dy;
+    if(x<1||y<1||x>(cell?7:4)||y>(cell?8:5))return '';
+    return 'cd '+(cell?bayName(x,y):'cb'+x+'-'+y);
+  }
+
+  private reopenBook(line:string){
+    this.lastPage=undefined;
+    return this.emit(line,'','',this.action('change-directory',basename(this.cwd),['reopen'],this.cwd===diaryPath?studio.openDiary:room.book));
+  }
+
+  private isHandProp(value:string){
+    const key=basename(value.replace(/\/+$/,'')).toLowerCase();
+    return /^(?:cup|box|papers|diary|sketchbook|sketch|key|card|photo[1-4]|note67|folder\d*|lock)$/.test(key)||
+      (/^(?!note\.txt$).+\.(?:obj|png|jpe?g|webp|txt|mp3|mp4)$/i.test(key))||/^x\d\d-y\d\d-\d+$/.test(key);
+  }
+
+  private mount(line:string,cmd:string,target:string){
+    const up=cmd==='mount',name=target.replace(/\/+$/,'').toLowerCase();
+    const kind=up?'mount':'unmount';
+    const holding=this.held;
+    const fail=()=>this.typo(line,cmd+': No such device',cmd+': No such device');
+    // The library CRT has its own mount. A bare umount releases the hand
+    // first when both are in use, and "umount computer" is unambiguous.
+    if((name==='computer'||name==='computer.device'||!name&&(up||!holding))&&onBookshelf(this.cwd)){
+      if(!this.files.lookup(bookshelf,'computer.device'))return fail();
+      return this.emit(line,'[ok] '+kind+' computer',lab[kind],this.action(kind,'computer',[],lab[kind]));
+    }
+    if(up){
+      if(holding)return this.emit(line,'[busy]',room.putBackFirst);
+      const scene=this.scene();
+      const dir=this.files.directory(this.cwd,name);
+      const address=name.replace(/^x(\d{2})-y(\d{2})-(\d+)$/,'/bookshelf/x$1-y$2/$3.txt');
+      const file=this.files.lookup(this.cwd,address)??(!name.includes('/')?this.files.lookup(SCENE_ROOT[scene],name):undefined);
+      if(file&&this.locked(file.dir)||dir&&this.locked(dir))return this.denied(line);
+      if(file&&this.hidden(file))return fail();
+      const loose=scene==='Room'&&name==='cup'||scene==='Lab'&&name==='papers';
+      if(!this.isHandProp(file?.name??name)||(!file&&!dir&&!loose))return fail();
+      const actual=file?.name??(dir?basename(dir):name);
+      const source=file?.dir??dir??this.cwd;
+      // Keep the source intact until the drop. This prevents duplication and
+      // avoids deleting content on interruption, reset or external removal.
+      const fixed=!file||!['card.txt','key.obj'].includes(actual)&&!paintingCaption(actual);
+      const held={dir:source,name:actual,fixed};
+      const action=this.action('mount',actual,[source],file?this.body(file):'');
+      const result=this.emit(line,'[ok] '+kind+' '+actual,'',action);
+      if(this.lastResult.accepted){
+        this.held=held;
+        if(source===board&&this.boardItem===actual)this.boardItem='';
+        this.workshop.pickup(actual,source);
+      }
+      return result;
+    }
+    if(!holding||name&&commandName(name)!==commandName(holding.name))return fail();
+    const file=this.files.lookup(holding.dir,holding.name);
+    if(!holding.fixed&&!file){this.held=undefined;return fail()}
+    const picture=!!paintingCaption(holding.name);
+    const place=picture&&(this.cwd===bench||this.cwd===board)?board:
+      holding.name==='card.txt'&&this.cwd===SCENE_ROOT.Room?this.cwd:
+      holding.name==='key.obj'&&isLink(this.cwd)&&this.cwd!==holding.dir?this.files.transfer(this.cwd):holding.dir;
+    if(!this.files.exists(place))return fail();
+    const description=place===holding.dir?room.putBack:moved(holding.name,place,place);
+    const result=this.emit(line,'[ok] '+kind+' '+holding.name,description,this.action('unmount',holding.name,[place],description));
+    if(this.lastResult.accepted){
+      this.held=undefined;
+      if(file&&!holding.fixed&&file.dir!==place)this.files.move(file,place);
+      if(place===board&&picture)this.boardItem=holding.name;
+      this.workshop.move(holding.name,place,this.boardLit);
+    }
+    return result;
   }
 
   private scene(): SceneKey {
@@ -615,7 +763,7 @@ export class SceneCommandBus {
     }
     this.current={scene,cwd,entries:this.displayEntries(),command,reply,description};
     if(this.choosingDiary)this.current.listing=diaryPath+'#select';
-    else if(this.listedPath)this.current.listing=this.listedPath+(this.pending?.kind==='board-choice'?'#select':'');
+    else if(this.listedPath)this.current.listing=this.listedPath;
     if(quiet)this.current.quiet=true;
     if(lockedBy)this.current.lockedBy=lockedBy;
     this.options.present(this.current);
@@ -689,13 +837,13 @@ export class SceneCommandBus {
       return this.shellError(line,file?'notDirectory':'missingDirectory',value);
     }
     if(this.locked(next))return this.shellError(line,'lockedDirectory',value);
+    if(old!==next&&!this.workshop.canLeaveBook(old,this.entries(old)))return this.reopenBook(line);
     if(old===next)return isLink(next)?this.emit(line,'[ok] cb2-2',this.drawerArrival(next)):this.pwd(line);
     this.lastPage=undefined;
     const {ids}=this.options;
     const camera=(path:string)=>path.startsWith(fileRoom)?ids.cabinet:
       path.startsWith(bench)?ids.workbench:onBookshelf(path)?ids.bookshelf:
       path.startsWith('Lab:/')?ids.lab:path.startsWith('Studio:/')?ids.studio:ids.room;
-    if(old===board||camera(next)!==camera(old))this.boardLit=false;
     this.paths[this.scene()]=next;
     if(camera(next)!==camera(old))this.options.select(camera(next));
     const leaf=basename(next).toLowerCase()||'/';
@@ -714,20 +862,23 @@ export class SceneCommandBus {
       const returning=(next===bench||next===bookshelf)&&old.startsWith(next+'/');
       action.description=returning?this.locationText(next):this.labArrival(next);
     }
-    return this.emit(line,'[ok] '+(leaf==='/'?next:leaf),'',action);
+    const result=this.emit(line,'[ok] '+(leaf==='/'?next:leaf),'',action);
+    if(!this.practicing&&this.lastResult.accepted)this.workshop.enter(next,n=>this.entries().includes(n),this.held?.name);
+    return result;
   }
 
   completionEntries(scope:string,mode:CompletionMode='local'){
     if(this.pending){
       if(this.choosingDiary&&!diaryOperand(scope))return this.displayEntries();
-      if(this.pending.kind==='board-choice'&&!scope)return this.displayEntries();
       return [];
     }
+    if(mode==='unmount'&&!scope)return [...(onBookshelf(this.cwd)?['computer']:[]),...(this.held?[this.held.name]:[])];
     if(scope){
       const path=this.files.directory(this.cwd,scope,false);
       return path?this.entries(path):[];
     }
     const names=this.entries();
+    if(mode==='mount')return [...new Set([...(onBookshelf(this.cwd)?['computer']:[]),...names.filter(n=>this.isHandProp(n))])];
     if(this.scene()==='Studio'){
       if(mode==='move-source')return [...new Set([...names,...this.entries(easelPath).filter(isPicture),
         ...this.entries(folioPath).filter(isPicture)])];
@@ -747,15 +898,15 @@ export class SceneCommandBus {
   entries(path=this.cwd){
     if(this.locked(path))return [];
     const names=this.files.names(path);
-    return isLink(path)?names.filter(name=>this.sent.get(name)!==path):names;
+    return names.filter(name=>(!isLink(path)||this.sent.get(name)!==path)&&
+      !(this.held&&!this.held.fixed&&this.held.dir===path&&this.held.name===name));
   }
 
   private displayEntries(){
     // Keep the working directory and its page intact. The chooser lists the
     // entire diary, without disclosing which dates are paintable.
     if(this.choosingDiary)return this.entries(diaryPath).filter(name=>/\.txt$/i.test(name));
-    const names=this.entries(this.listedPath);
-    return this.pending?.kind==='board-choice'?names.filter(isDrawing):names;
+    return this.entries(this.listedPath);
   }
 
   private pwd(line:string){return this.emit(line,this.cwd,this.cwd)}
@@ -796,15 +947,20 @@ export class SceneCommandBus {
     return this.emit(line,this.listing(this.entries(path)),this.locationText(path));
   }
 
+  private catFile(raw:string){
+    const coordinate=/^x(\d{2})-y(\d{2})-(\d+)$/.exec(commandName(basename(raw)));
+    const value=coordinate?'/bookshelf/x'+coordinate[1]+'-y'+coordinate[2]+'/'+coordinate[3]+'.txt':raw;
+    return this.files.lookup(this.cwd,value)??(!raw.includes('/')?this.files.lookup(SCENE_ROOT[this.scene()],raw):undefined);
+  }
+
   private cat(line:string,target:string){
     const raw=clean(target);
     if(!raw)return this.shellError(line,'missingOperand','cat');
     const key=commandName(basename(raw));
     const scene=this.scene();
-    const coordinate=/^x(\d{2})-y(\d{2})-(\d+)$/.exec(key);
-    const value=coordinate?'/bookshelf/x'+coordinate[1]+'-y'+coordinate[2]+'/'+coordinate[3]+'.txt':raw;
-    const hit=this.files.lookup(this.cwd,value)??(!raw.includes('/')?this.files.lookup(SCENE_ROOT[scene],raw):undefined);
+    const hit=this.catFile(raw);
     if(hit&&this.hidden(hit))return this.shellError(line,'missingFile',raw);
+    if(this.held&&this.isHandProp(hit?.name??raw))return this.emit(line,'[busy]',room.putBackFirst);
     if(hit?.dir===SCENE_ROOT.Lab&&hit.name==='note.txt'){
       const denied=room.errors.lockedFile.replace('<file>',()=>raw);
       return this.typo(line,denied,denied);
@@ -818,10 +974,13 @@ export class SceneCommandBus {
     }
     if(scene==='Studio'&&hit?.name==='easel.device'){
       const paper=this.studioFiles.preview;
-      this.pending={kind:'easel-return',paper};
-      const [observe,question]=studio.touch.split('\n');
-      const body=[observe,paintingCaption(paper?.name??puzzle.dreamPaintingFile),question].filter(Boolean).join('\n');
-      return this.emit(line,'[ok] 已读取画架',body,{...this.action('read','easel',[],body),paper});
+      const body=[studio.touch,paintingCaption(paper?.name??'')].filter(Boolean).join('\n');
+      const result=this.emit(line,'[ok] 已读取画架',body,{...this.action('read','easel',[],body),paper});
+      if(paper&&this.lastResult.accepted){
+        this.workshop.painting();
+        this.pending={kind:'easel-return',paper,at:playNow()+puzzle.observePaintingMs};
+      }
+      return result;
     }
     if(!hit||/\.device$/i.test(hit.name)){
       const prop=!/[\\/:]/.test(raw)&&((scene==='Room'&&key==='cup')||(scene==='Lab'&&['box','papers'].includes(key))||
@@ -865,15 +1024,16 @@ export class SceneCommandBus {
       action.paper={name:hit.name,from:hit.dir};
     }
     const handled=this.emit(line,'[ok] 已读取文件',body,action);
+    if(this.lastResult.accepted)this.workshop.read(hit.dir,hit.name,hit.dir===this.cwd);
     if(page&&this.lastResult.accepted)this.lastPage={dir:hit.dir,name:hit.name};
     return handled;
   }
 
   private quit(line: string): boolean {
     this.lastPage=undefined;
+    if(!this.pending&&!this.workshop.canLeaveBook(this.cwd,this.entries()))return this.reopenBook(line);
     const restore=this.choosingDiary;
     const caption=this.pending?.kind==='easel-return'?studio.stay:!this.pending?this.roomClose:undefined;
-    this.boardLit=false;
     this.pending = undefined;
     return this.emit(line, '[ok] 已退出阅读', '', this.action('quit',restore?'easel':undefined,[],caption));
   }
@@ -906,6 +1066,12 @@ export class SceneCommandBus {
     };
 
     if (normalized === 'phone') {
+      if(this.workshop.ringing){
+        const result=this.emit(line,'[phone] 已接听',this.workshop.conversation.final?puzzle.finalDeleteAddress:'',
+          this.action('phone','phone',['incoming']));
+        if(this.lastResult.accepted)this.workshop.answer();
+        return result;
+      }
       this.pending = { kind: 'phone-number' };
       return this.emit(line, '[ok] 听筒已拿起 /', room.phone, this.action('phone', 'phone',[],room.phone));
     }
@@ -946,19 +1112,32 @@ export class SceneCommandBus {
       return this.emit(line,'',controller.prompt);
     }
     if (normalized === 'easel') {
+      if(this.cwd===diaryPath&&!this.workshop.canLeaveBook(this.cwd,this.entries()))return this.reopenBook(line);
       this.lastPage=undefined;
       this.pending = { kind: 'easel-choice' };
       return this.emit(line, '[ok] 画架已准备', studio.prepare, this.action('run', 'easel',[],studio.prepare));
     }
     if (normalized === 'board') {
-      this.boardLit=false;
-      this.pending = {kind:'board-choice'};
-      this.listedPath=board;
-      return this.emit(line,'',lab.boardPrompt,this.action('run','board'));
+      if(this.boardLit){
+        const result=this.emit(line,'[ok]','',this.action('run','board',['off'],''));
+        if(this.lastResult.accepted)this.boardLit=false;
+        return result;
+      }
+      const drawing=this.boardItem||this.entries(board).find(isDrawing);
+      if(!drawing||!this.files.lookup(board,drawing))return this.emit(line,'board: No such file or directory',lab.boardInvalid);
+      const result=this.emit(line,'[ok] 图纸已放置',lab.boardPlaced,
+        {...this.action('run','board',[drawing],lab.boardPlaced),placingDrawing:true});
+      if(this.lastResult.accepted){
+        this.boardItem=drawing;
+        this.boardLit=true;
+        if(this.revealingCode)this.workshop.backlit();
+      }
+      return result;
     }
     if (normalized === 'key') {
       if(scene!=='Room')return this.denied(line);
-      const key=this.files.lookup(this.cwd,'key.obj')??this.files.lookup(linkRoom,'key.obj');
+      const key=this.files.lookup(this.cwd,'key.obj')??this.files.lookup(linkRoom,'key.obj')??
+        (this.held?.name==='key.obj'?this.files.lookup(this.held.dir,'key.obj'):undefined);
       if(!key||this.hidden(key))return this.denied(line);
       if(this.cabinetUnlocked)return this.emit(line,'[ok]','');
       if(!this.files.exists(lockDrawer))return this.denied(line);
@@ -966,9 +1145,13 @@ export class SceneCommandBus {
       const description=deferred?'':room.key;
       const handled=this.emit(line,'[ok] 钥匙已使用',description,this.action('run','key',[],description));
       if(this.lastResult.accepted){
+        const atDesk=!this.cwd.startsWith(fileRoom);
         this.awaitingRelease=deferred;
         this.unlockCb32();
+        this.workshop.unlock();
         this.files.move(key,lockDrawer);
+        if(!deferred)this.enterUnlockedDrawer();
+        if(atDesk)this.options.select(this.options.ids.cabinet);
       }
       return handled;
     }
@@ -1009,7 +1192,9 @@ export class SceneCommandBus {
     const scoped=/[\\/]/.test(source)&&!bareDevice;
     // Resolve the actual name before type checks, case selection and ejection.
     // A relative path never falls back to a different copy elsewhere in Lab.
-    const named=bareDevice?undefined:this.files.lookup(this.cwd,source,slot);
+    const carried=!scoped&&this.held&&!this.held.fixed&&commandName(this.held.name)===commandName(source)&&
+      this.held.dir.startsWith(SCENE_ROOT[this.scene()])?this.files.lookup(this.held.dir,this.held.name):undefined;
+    const named=bareDevice?undefined:carried??this.files.lookup(this.cwd,source,slot);
     const base=this.scene();
     const anchored=!scoped&&!bareDevice?this.files.lookup(SCENE_ROOT[base],source):undefined;
     const fixed=named??anchored;
@@ -1106,33 +1291,17 @@ export class SceneCommandBus {
     const result=this.emit(line,'[ok] 已移动对象',source+' → '+target,action);
     if(this.lastResult.accepted){
       this.files.move(sourceFile,dest);
+      this.workshop.move(name,dest,this.boardLit);
       this.lastResult.description=scene==='Studio'&&isPicture(name)&&dest===folioPath?studio.filePicture:
         moved(source,target,location);
       if(sourceFile.dir===board&&this.boardItem===name&&dest!==board){
         this.boardItem='';
-        this.boardLit=false;
       }
       if(dest===board&&sourceFile.dir!==board){
         this.boardItem=name;
-        this.boardLit=false;
       }
     }
     return result;
-  }
-
-  private echo(line: string,command:string): boolean {
-    const literal = noteText(line);
-    if (literal === undefined) return this.shellError(line,'unknown',command);
-    if (this.scene() !== 'Lab') {
-      return this.emit(line, 'echo: note: No such file or directory', room.noNote);
-    }
-    if(!/^(?:\d+|0x[0-9a-f]+)$/i.test(literal))return this.shellError(line,'unknown',command);
-    if(literal.length>noteCapacity){
-      const size='note: '+literal.length+'/'+noteCapacity;
-      return this.typo(line,size,size);
-    }
-    this.files.put(SCENE_ROOT.Lab,'note.txt',literal);
-    return this.emit(line, '[ok] note 已写入',lab.note.replace('xxx',()=>literal));
   }
 
   private checkAddress(line:string,answer:string){
@@ -1141,12 +1310,13 @@ export class SceneCommandBus {
     if(answer!==expected)return this.emit(line,'del: address mismatch',room.wrongAddress);
     this.pending=undefined;
     this.options.onDelete?.(answer);
-    return this.emit(line,'[ok] 404 Not Found','',this.action('delete',answer));
+    return this.emit(line,'[ok]','',this.action('delete',answer));
   }
 
   finishCallback(){
+    this.workshop.arrive();
     if(this.scene()==='Room'&&this.current?.command===puzzle.roomPhone){
-      this.present({...this.current,description:callbackLines});
+      this.present({...this.current,description:this.workshop.conversation.final?puzzle.finalDeleteAddress:room.returnCall});
     }
   }
 
@@ -1173,17 +1343,17 @@ export class SceneCommandBus {
         return this.emit(line, 'phone: invalid number', room.unanswered);
       }
       if (answer === puzzle.labPhone) {
+        this.workshop.dial(true,this.cabinetUnlocked);
         const call=this.action('phone',answer,['connected']);
-        this.boardLit=false;
         this.paths.Lab = SCENE_ROOT.Lab;
         this.options.select(this.options.ids.lab,'phone');
         const number='Lab:/ · 调查员号码：'+puzzle.roomPhone;
         return this.emit(line, '[ok] 已接通研究员', number,call);
       }
       if (answer === puzzle.roomPhone) {
-        const body=this.scene()==='Lab'?callbackLines:SCENE_ROOT.Room;
+        this.workshop.dial(false,this.cabinetUnlocked);
+        const body=this.workshop.conversation.final?puzzle.finalDeleteAddress:room.returnCall;
         const call=this.action('phone',answer,['connected'],body);
-        this.boardLit=false;
         this.paths.Room = SCENE_ROOT.Room;
         this.options.select(this.options.ids.room,'phone');
         return this.emit(line, '[ok] 已接通调查员', body,call);
@@ -1199,6 +1369,7 @@ export class SceneCommandBus {
         return this.typo(line,'[error] 频道格式错误',radio.invalid);
       }
       this.stations[this.scene()]=station;
+      if(station.tuned&&this.scene()==='Lab')this.workshop.tuned();
       this.radioAt=playNow()+TUNING_MS;
       const action=this.action('radio',station.channel,[station.tuned?'tuned':'noise']);
       action.band=station.band;
@@ -1209,9 +1380,9 @@ export class SceneCommandBus {
       if (!this.stations.Lab?.tuned) {
         return this.emit(line, '[error] 频道错误', lab.offChannel, this.action('mic', answer, ['rejected']));
       }
+      this.workshop.onAir();
       this.relay={text:line,matched:isBroadcast(line,this.options.expectedMicContent)};
       delete this.stations.Lab;
-      this.boardLit=false;
       this.paths.Studio=SCENE_ROOT.Studio;
       this.options.select(this.options.ids.studio, 'broadcast');
       return this.emit(
@@ -1227,6 +1398,7 @@ export class SceneCommandBus {
       if(!mode)return this.emit(line,'','');
       const handled=this.emit(line,'[ok] '+controller[mode],controller[mode],this.action('run','controller',[mode]));
       if(this.lastResult.accepted)this.playingRecord=mode!=='stop';
+      if(mode==='reverse'&&this.lastResult.accepted)this.options.onCommandSuccess?.('reverse','');
       return handled;
     }
 
@@ -1241,47 +1413,9 @@ export class SceneCommandBus {
       const action=this.action('run','easel',[entry.name],text);
       action.paper={name:output,from:easelPath};
       const result=this.emit(line,'[ok] 作画开始',text,action);
-      if(this.lastResult.accepted)this.work={name:output,finishAt:playNow()+puzzle.paintMs};
+      if(this.lastResult.accepted){this.workshop.painting();this.work={name:output,finishAt:playNow()+puzzle.paintMs}}
       else this.pending=pending;
       return result;
-    }
-
-    if (pending.kind === 'board-choice') {
-      this.listedPath=board;
-      if (!answer) {
-        this.pending = pending;
-        return this.emit(line, 'board: missing drawing',lab.boardEmpty);
-      }
-      const drawing=this.files.lookup(board,answer);
-      if(!drawing||drawing.dir!==board||!isDrawing(drawing.name)){
-        this.pending=pending;
-        return this.emit(line,'board: No such file or directory',lab.boardInvalid);
-      }
-      this.listedPath=undefined;
-      this.boardItem = drawing.name;
-      this.boardLit=true;
-      return this.emit(
-        line,
-        '[ok] 图纸已放置',
-        lab.boardPlaced,
-        {...this.action('run', 'board', [drawing.name],lab.boardPlaced),placingDrawing:true},
-      );
-    }
-
-    if (pending.kind === 'easel-return') {
-      const yes = /^(y|yes)$/i.test(answer);
-      if (!yes && !/^(n|no)$/i.test(answer)) {
-        this.pending = pending;
-        return this.emit(line, 'expected y/n',studio.invalidChoice);
-      }
-      if (yes) {
-        // Looking at an unfiled work must not copy it to the mirrored inventory.
-        this.paths.Room=this.album;
-        this.options.select(this.options.ids.cabinet,'painting');
-      }
-      const body=yes?room.returnPainting:studio.stay;
-      return this.emit(line,yes?'[ok] 返回调查员房间':'[ok] 阅读结束',body,
-        this.action('read','easel',[yes?'return-room':'close'],body));
     }
 
     return false;

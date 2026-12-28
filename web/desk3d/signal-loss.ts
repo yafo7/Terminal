@@ -10,24 +10,18 @@ const smooth=(x:number)=>{
   return t*t*(3-2*t);
 };
 
-export function lossFrame(elapsed:number,reduced=false){
-  const time=Math.max(0,Math.min(elapsed,lossDuration));
-  // Catch up after each held field and accelerate into the hard stop.
+export const deletionDuration=8000;
+export function lossFrame(elapsed:number,reduced=false,deleting=false){
+  const duration=deleting?deletionDuration:lossDuration;
+  const time=Math.max(0,Math.min(elapsed,duration));
+  const done=time===duration;
+  if(reduced)return {field:0,strength:.72*smooth(time/duration),drift:0,done};
   let field=time;
-  if(!reduced){
-    for(const [at,length] of holds){
-      if(time>=at&&time<at+length){field=at;break}
-    }
+  for(const [at,length] of holds){
+    if(time>=at&&time<at+length){field=at;break}
   }
-  const tearing=smooth(field/5600);
-  const turn=Math.max(0,(field-5560)/(lossDuration-5560));
-  const done=time===lossDuration;
-  if(reduced){
-    // Keep the damage and final tilt without a full spin or abrupt jumps.
-    return {field:0,strength:.63*smooth(time/6600),roll:.14*smooth(turn),done};
-  }
-  const pulse=Math.sin(field*.006)*.048+Math.sin(field*.014)*.026;
-  const strength=(.24*smooth(field/1400)+tearing*(.64+pulse))*(1-.32*smooth(turn));
-  const roll=(Math.PI*2+.67)*turn*turn;
-  return {field,strength,roll,done};
+  const t=field/duration;
+  const strength=smooth(t*(deleting?1.05:1.56))*.82+.16*smooth(t*(deleting?3:7));
+  const drift=smooth((t-(deleting?.30:.14))/(deleting?.70:.86));
+  return {field,strength,drift,done};
 }

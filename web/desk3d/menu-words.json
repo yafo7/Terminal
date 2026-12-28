@@ -1,0 +1,6 @@
+{
+  "pauseHeading": "暂停",
+  "title": {"room":"开始游戏","lab":"设置","studio":"退出"},
+  "cleared": {"room":"进入房间","lab":"设置","studio":"退出"},
+  "sleep": {"room":"继续游戏","lab":"设置","studio":"回到主页面"}
+}

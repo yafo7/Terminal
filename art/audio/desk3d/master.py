@@ -144,11 +144,53 @@ def studio_lines():
     reply=np.concatenate([fades(speaker[n(1.12):n(1.82)],.02,.05),
                           fades(speaker[n(2.30):n(3.13)],.02,.08)])
     export('investigator-return',reply,.14)
-    painter=source('evening-painter-1227','highpass=f=110,lowpass=f=13500')
-    export('painter-echo',painter[n(.48):n(3.00)],.094)
-    export('painter-puzzled',painter[n(4.35):n(6.84)],.103)
+    painter_lines()
 
 
+def painter_lines():
+    # Return visits use the same quiet performance as the full conversation.
+    painter=source('wk1228-soft','highpass=f=85,lowpass=f=10100,equalizer=f=400:t=q:w=0.8:g=3,equalizer=f=6200:t=q:w=1:g=-3')
+    for name,start,end in [('echo',.28,1.82),('puzzled',20.01,21.64)]:
+        line=painter[n(start):n(end)]
+        write(OUT/('painter-'+name+'.wav'),norm(fades(line,.018,.07),.077))
+
+
+def title_and_lab():
+    # The title take ends on a hard stop at 60 s. Exclude the silent tail.
+    title = source('title-1229','highpass=f=48',2)[:n(60)]
+    loop('title',join(title,1))
+
+    # Three 8-bar phrases at 72 bpm. Preserve the clock across the seam.
+    # The plucked bass is nearly sinusoidal: parallel saturation gives it
+    # a little presence even on small notebook speakers.
+    take = source('lab-1229','highpass=f=76,equalizer=f=380:t=q:w=.7:g=2.5',2)
+    a = norm(join(take[:n(84)],4),.19)
+    warm = np.tanh(4*a+.28)
+    a += .092*(warm-warm.mean(axis=0))
+    a += .095*np.roll(a[:,::-1],n(60/72/4),axis=0)
+    loop('lab',a)
+    for key in ('title','lab'):
+        write(SRC/(key+'-master-1229.wav'),tracks[key])
+
+    # Bring up the quiet rush separately from the relay transient. The
+    # clock beeps are sampled from the game's clock on the Web Audio bus.
+    raw = source('fly-in-1229','highpass=f=90,lowpass=f=6800',2)
+    rush = raw[:n(1.54)]
+    x = np.linspace(0,len(rush)-1,n(2))
+    fx = np.zeros((n(2.24),2))
+    air = np.column_stack([np.interp(x,np.arange(len(ch)),ch) for ch in rush.T])
+    add(fx,norm(fades(air,.25,.16),.082,.50))
+    add(fx,norm(fades(raw[n(1.55):n(1.77)],.009,.075),.07,.42),1.97)
+    write(OUT/'approach.wav',fx)
+
+
+tracks = {}
+if '--title-only' in sys.argv:
+    title_and_lab()
+    sys.exit(0)
+if '--painter-only' in sys.argv:
+    painter_lines()
+    sys.exit(0)
 if '--studio-only' in sys.argv:
     studio_lines()
     sys.exit(0)
@@ -163,8 +205,8 @@ if '--calls-only' in sys.argv:
     sys.exit(0)
 handoff_calls()
 
-tracks = {}
-for name, overlap in [('room',4),('studio',4.5),('lab',4),('flat',2),('hum',2),('rain',2.5)]:
+title_and_lab()
+for name, overlap in [('room',4),('studio',4.5),('flat',2),('hum',2),('rain',2.5)]:
     a = source(name,'highpass=f=45',2)
     if name == 'rain':
         # A scattered high layer of droplets follows the fine animated window rain.

@@ -23,7 +23,7 @@ function lab(){
     action:a=>{log.push(a)}
   });
   const send=(s:string)=>{bus.handle(s);return reply};
-  const complete=(s:string)=>index.complete(s,s.length,path=>bus.completionEntries(path))?.value;
+  const complete=(s:string)=>index.complete(s,s.length,(path,mode)=>bus.completionEntries(path,mode))?.value;
   return {send,complete,log,index,views,storage};
 }
 
@@ -74,12 +74,12 @@ test('the computer bay has one guide before and after reset and no obsolete comp
   }
 });
 
-test('only the existing shelf computer can mount, with correct aliases and scene boundaries',()=>{
+test('wall terminal and hand props mount independently, with correct aliases and scene boundaries',()=>{
   const {send,views,log,complete}=lab();
   assert.equal(complete('mount c'),undefined);
   assert.match(send('mount computer').reply,/No such device/);
   send('cd /Bookshelf');
-  for(const name of ['tv','key','note67','computer key'])assert.match(send('mount '+name).reply,/No such device/);
+  for(const name of ['tv','key','computer key'])assert.match(send('mount '+name).reply,/No such device/);
   for(const cmd of ['mount','umount','mount computer','unmount computer','mount','umount computer','mount']){
     send(cmd);
     assert.equal(log.at(-1)?.kind,cmd.startsWith('m')?'mount':'unmount');
@@ -89,8 +89,11 @@ test('only the existing shelf computer can mount, with correct aliases and scene
   assert.equal(log.at(-1)?.target,'x02-y02');
   send('cd box');
   assert.equal(complete('umount c'),'umount computer');
-  assert.equal(complete('mount k'),undefined);
-  assert.match(send('mount key').reply,/No such device/);
+  assert.equal(complete('mount k'),'mount key.obj');
+  send('mount key');
+  assert.equal(log.at(-1)?.target,'key.obj');
+  assert.equal(complete('umount k'),'umount key.obj');
+  send('umount key');
   send('cd /Bookshelf/x06-y03');
   assert.equal(log.at(-1)?.cwd,bookshelf+'/x06-y03');
   assert.deepEqual(views,[4]);

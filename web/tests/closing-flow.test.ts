@@ -29,9 +29,9 @@ function visit(t:TestContext,start:SceneKey='Studio'){
 
 test('Studio reveals only the authored paragraphs on a half-second beat, interrupts safely and waits five seconds for paint',t=>{
   const {bus,read,advance}=visit(t);
-  assert.equal(read('ls'),'静谧的画室，巨大的落地窗外是一色的海与天空');
+  assert.equal(read('ls'),'桌子上摆着一本精致的日记本，一本画册；');
   assert.doesNotMatch(advance(499),/在下雨/);
-  assert.match(advance(1),/\n在下雨$/);
+  assert.equal(advance(1001),rooms.descriptions['Studio:/']);
   assert.equal(read('run computer'),room.computer);
   assert.equal(read('run keyboard'),room.keyboard);
   assert.equal(read('ls easel'),studio.easel);
@@ -52,12 +52,12 @@ test('Studio reveals only the authored paragraphs on a half-second beat, interru
   assert.ok(!bus.painting&&!bus.awaitingAnswer);
   assert.equal(read('mv hometown sketchbook'),studio.filePicture);
   assert.equal(read('cat easel'),studio.touch.split('\n')[0]);
-  assert.equal(advance(1500),studio.touch.split('\n').join('\n完全陷入毁灭的世界\n地面与天空一齐陷入了空间折叠的漩涡\n'));
-  assert.equal(read('xx'),studio.invalidChoice);
-  assert.equal(read('no'),studio.stay);
+  assert.equal(advance(1500),studio.touch+'\n完全陷入毁灭的世界\n地面与天空一齐陷入了空间折叠的漩涡');
+  assert.equal(bus.handle('y'),false);
+  assert.equal(read('q'),studio.stay);
   assert.ok(!bus.awaitingAnswer);
-  read('cat easel','n');
-  assert.equal(advance(500),studio.stay);
+  advance(6000);
+  assert.equal(bus.cwd,'Studio:/easel');
   read('run easel',p.dreamDiaryName,'reset');
   assert.equal(advance(6000),'');
   assert.ok(!bus.painting&&!bus.studioFiles.canvas);
@@ -90,11 +90,14 @@ test('the day and sheet headings follow the held book, not the last command',t=>
 });
 
 test('a free broadcast respects channel, replay, both wordings, cancellation and the quiet LCD',async t=>{
-  const {send,bus,read}=visit(t,'Lab');
+  const {send,bus,read,advance}=visit(t,'Lab');
   assert.equal(read('run radio','AM97.5','run mic',p.targetMicPhrase),lab.offChannel);
   assert.equal(Boolean(bus.transmission),false);
   for(const text of ['只是测试','draw your dream',' Draw  UR DREAM ','draw_your_dream.txt']){
-    if(bus.cwd==='Studio:/')send('cat easel','yes','run phone',p.labPhone);
+    if(bus.cwd==='Studio:/'){
+      send('run easel','020808');advance(p.paintMs);send('cat easel');advance(p.observePaintingMs);
+      send('run phone',p.labPhone);
+    }
     assert.equal(read('run radio',p.targetRadioChannel,'run mic',text),text.trim());
     assert.equal(bus.cwd,'Studio:/');
     assert.equal(bus.transmission?.matched,/^draw (your| ur) dream$/i.test(text.trim()));
@@ -114,7 +117,8 @@ test('linked drawers expose a transferred file only to its recipient, including 
   assert.deepEqual(bus.completionEntries(''),[]);
   assert.match(read('cat key'),/No such file/);
   assert.match(read('mv key ../box'),/No such file/);
-  assert.equal(read('run phone',p.roomPhone),'now its your turn\n欢迎回来，看看还剩多少时间');
+  assert.equal(read('run phone',p.roomPhone),'欢迎回来，看看还剩多少时间');
+  send('cd cb2-2','mount card.txt','cd /','umount card.txt');
   assert.equal(read('cd cb2-2'),'拉开档案柜，里面出现了key.obj');
   assert.equal(read('cat key'),room.inspectKey);
   send('q','mv key .');
@@ -134,7 +138,7 @@ test('linked drawers expose a transferred file only to its recipient, including 
 
 test('two deliveries display both real names, never a literal template, and ordinary cabinets share their line',t=>{
   const {send,read}=visit(t,'Room');
-  send('cd fileroom/cb4-1/sketchbook','mv forest cb2-2','mv tree cb2-2');
+  send('cd cb2-2','mount card.txt','cd /','umount card.txt','cd fileroom/cb4-1/sketchbook','mv forest cb2-2','mv tree cb2-2','cat road','q');
   const message=read('cd cb2-2');
   assert.match(message,/forest\.png/);
   assert.match(message,/tree\.png/);
@@ -149,9 +153,9 @@ test('two deliveries display both real names, never a literal template, and ordi
   }
 });
 
-test('numeric note is write-only, immutable props share one response, shelf books stay readable',t=>{
+test('return number is preprinted, immutable props share one response, shelf books stay readable',t=>{
   const {send,read,storage}=visit(t,'Lab');
-  assert.equal(read('echo 00174 > note'),'在便签上记下了00174');
+  assert.equal(read('echo 00174 > note'),'bash: echo: command not found');
   for(const invalid of ['echo > note','echo "" > note','echo abc > note','echo 1.2 > note','echo 01 2 > note']){
     assert.equal(read(invalid),'bash: echo: command not found');
   }
@@ -160,8 +164,8 @@ test('numeric note is write-only, immutable props share one response, shelf book
     'mv box workbench','mv keyboard workbench','mv bookshelf workbench','mv note player','mv bookshelf/note67 workbench']){
     assert.equal(read(cmd),'该物品不可移动',cmd);
   }
-  assert.equal(storage.snapshot.revision,1);
-  assert.equal(storage.snapshot.files['Lab:/']['note.txt'],'00174');
+  assert.equal(storage.snapshot.revision,0);
+  assert.equal(storage.snapshot.files['Lab:/']['note.txt'],p.roomPhone);
   assert.equal(read('cat /bookshelf/note67'),rooms.files['Lab:/bookshelf']['note67.txt']);
   assert.equal(read('q','cat box'),lab.heldArchive);
   assert.equal(read('q'),room.putBack);

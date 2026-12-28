@@ -11,12 +11,9 @@ const header=`
   }
 `;
 
-// Mode zero is the unmodified game shader. None of the other techniques
-// changes a scene texture on disk or draws lettering on the viewport.
-const fragment=`
-if(proofMethod<.5){
-  ${reverseInk}
-}else{
+// Both the game and the comparison page print the same Code 128 strokes
+// into the paper shader. Only the comparison page loads the other plates.
+const paper=`
   vec2 p=(vMapUv-.5)*vec2(1.125,1.)+.5;
   vec2 paper=p*vec2(1.,1.5);
   float grain=fibreHash(floor(paper*360.));
@@ -29,6 +26,31 @@ if(proofMethod<.5){
   vec3 colour=sqrt(max(front,vec3(.0)));
   float value=dot(colour,vec3(.2126,.7152,.0722));
   vec3 chroma=colour-value;
+  vec3 result=colour;
+`;
+const barsLayer=`
+  // One unbroken scan path with staggered line ends and worn tips.
+  vec2 b=vMapUv-proofStrip.xy;
+  float t=.5+b.y/.65;
+  float band=1.-smoothstep(.038,.094,abs(b.x+.019*line+.012*pulp));
+  float inside=smoothstep(-.025,.022,min(t,1.-t));
+  float bar=texture2D(bars,vec2(t,.5)).r;
+  float base=proofStrip.z+clamp(.16*(value-proofStrip.z),-.011,.011);
+  float relief=(.47-bar)*.163*proofPower+.012*pulp+.009*line+.010*(grain-.5);
+  vec3 strip=base+chroma+relief;
+  result=mix(colour,strip,inside*band*min(1.,proofPower*2.));
+`;
+const expose=`diffuseColor.rgb=mix(front,pow(clamp(result,.006,1.),vec3(2.)),reveal);`;
+
+export const gamePrint=`if(agedPrint>.5){${paper}${barsLayer}${expose}}`;
+export const gameHeader='uniform sampler2D bars; uniform vec3 proofStrip; const float proofPower=1.;\n';
+export const gameStrip=plates[3].bar;
+
+const fragment=`
+if(proofMethod<.5){
+  ${reverseInk}
+}else{
+  ${paper}
   vec2 a=(vMapUv-proofPlace.xy)*vec2(1.,1.33333);
   float s=sin(proofPlace.z),c=cos(proofPlace.z);
   a=mat2(c,-s,s,c)*a;
@@ -40,18 +62,8 @@ if(proofMethod<.5){
   float fog=impression(typeBold,boldUV,1.56);
   float area=1.-smoothstep(.31,.565,length(a*vec2(1.,1.46)));
   float veil=.95+.19*wash+.22*pulp+.10*line;
-  vec3 result=colour;
   if(proofMethod<1.5){
-    // A single unbroken scan path, with staggered line ends and worn tips.
-    vec2 b=vMapUv-proofStrip.xy;
-    float t=.5+b.y/.65;
-    float band=1.-smoothstep(.038,.094,abs(b.x+.019*line+.012*pulp));
-    float inside=smoothstep(-.025,.022,min(t,1.-t));
-    float bar=texture2D(bars,vec2(t,.5)).r;
-    float base=proofStrip.z+clamp(.16*(value-proofStrip.z),-.011,.011);
-    float relief=(.47-bar)*.163*proofPower+.012*pulp+.009*line+.010*(grain-.5);
-    vec3 strip=base+chroma+relief;
-    result=mix(colour,strip,inside*band*min(1.,proofPower*2.));
+    ${barsLayer}
   }else if(proofMethod<2.5 || proofMethod>5.5){
     // A translucent pulp core and a darker, compressed lip. Pigment and the
     // same grain that erodes the paper continue through the strokes.
@@ -97,14 +109,19 @@ if(proofMethod<.5){
     float layer=carrier*(1.-2.*big);
     result+=area*(proofPower*veil*.096*layer+min(1.,proofPower)*.43*(.35-value));
   }
-  diffuseColor.rgb=mix(front,pow(clamp(result,.006,1.),vec3(2.)),reveal);
+  ${expose}
 }
 `;
 
-export function emulsion(){
+export function barTexture(){
   const data=barData();
   const bars=new T.DataTexture(data,data.length,1,T.RedFormat);
   bars.needsUpdate=true;
+  return bars;
+}
+
+export function emulsion(){
+  const bars=barTexture();
   const typeFine=new T.CanvasTexture(typePlate(false));
   const typeBold=new T.CanvasTexture(typePlate(true));
   typeFine.flipY=typeBold.flipY=false;
