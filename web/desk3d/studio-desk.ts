@@ -6,7 +6,9 @@ import { binding,part } from './book-binding.ts';
 import { diaryPath,folioPath,type Paper,type StudioFiles } from './studio-files.ts';
 import { bookFlight,paperFlight,readingFrame,timed,type StudioCue,type StudioSequence } from './studio-motion.ts';
 import { studioPaper } from './studio-paper.ts';
+import { brushCues } from './studio-brush.ts';
 import { turnPrint } from './portfolio-turn.ts';
+import { diaryInk } from './sonnet-pages.ts';
 
 type Book='diary'|'sketchbook';
 type Mesh=T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>;
@@ -15,7 +17,7 @@ type CuePoints=Parameters<typeof timed<StudioCue>>[2];
 export function studioDesk(objects:Map<string,T.Object3D[]>,camera:T.PerspectiveCamera,
   textures:Set<T.Texture>,coast:HTMLCanvasElement,lamp?:Parameters<typeof studioPaper>[1]){
   const diary=objects.get('diary')![0],book=objects.get('sketchbook')![0];
-  const books={diary:binding(diary,textures),sketchbook:binding(book,textures)};
+  const books={diary:binding(diary,true,diaryInk(diary,textures)),sketchbook:binding(book)};
   const print=part(objects.get('easel')![0],'easel_sheet');
   const insert=part(book,'folio_sheet');
   const face=print.children[0] as Mesh,leaf=insert.children[0] as Mesh;
@@ -69,9 +71,9 @@ export function studioDesk(objects:Map<string,T.Object3D[]>,camera:T.Perspective
     book.quaternion.slerpQuaternions(tilt,facing,ramp(t,.21,.53));
     books.sketchbook.pose(ramp(t,.32,1),t);
   }
-  const scrollDiary=books.diary.scrollDiary;
   let files:StudioFiles={diary:[],canvas:undefined,folio:undefined,preview:undefined};
   let opened:Book|undefined;
+  let choosing=false;
   let moving=false;
   let manual=!!drawing('');
   function fileDraft(name:string){
@@ -87,7 +89,8 @@ export function studioDesk(objects:Map<string,T.Object3D[]>,camera:T.Perspective
     files=next;
     books.diary.sync(files.diary);
     if(moving)return;
-    if(manual){easel.mat.map=picture('');easel.pigment.value=1}
+    if(choosing)display(easel);
+    else if(manual){easel.mat.map=picture('');easel.pigment.value=1}
     // Preview the chosen print on arrival. Only a completed diary drawing
     // creates a transferable file. Once filed, leave the easel empty.
     else display(easel,files.canvas??(files.preview?undefined:puzzle.dreamPaintingFile));
@@ -272,15 +275,23 @@ export function studioDesk(objects:Map<string,T.Object3D[]>,camera:T.Perspective
     route.step(0);
     return route;
   }
-  function paint(){
+  function preparePaper(waiting:boolean){
+    choosing=waiting;
+    sync(files);
+  }
+  function paint(name=files.canvas){
+    choosing=false;
     manual=false;
-    display(easel,files.canvas);
+    clearDraft();
+    display(easel,name);
     easel.pigment.value=0;
     moving=true;
-    return timed({duration:2190,step(t){easel.pigment.value=t},finish(){
+    return timed({duration:puzzle.paintMs,step(t){easel.pigment.value=t},finish(){
       moving=false;
-      sync(files);
-    }},play,[[0,'paint'],[.21,'brush'],[.41,'paint'],[.6,'brush'],[.79,'paint']]);
+      // The command bus publishes the file on the same clock. Never flash
+      // the old image between the last bristle and the inventory callback.
+      easel.pigment.value=1;
+    }},play,brushCues);
   }
   function replace(canvas:HTMLCanvasElement){
     rememberDrawing(files.canvas??'',canvas);
@@ -292,7 +303,7 @@ export function studioDesk(objects:Map<string,T.Object3D[]>,camera:T.Perspective
     cache.clear();
     focus=undefined;
     folio.age.value=easel.age.value=0;
-    moving=false;manual=false;opened=undefined;held=undefined;
+    moving=false;manual=false;choosing=false;opened=undefined;held=undefined;
     spread(0);
     stageBook('diary',0);
     books.diary.reset();
@@ -300,7 +311,7 @@ export function studioDesk(objects:Map<string,T.Object3D[]>,camera:T.Perspective
     easel.lift.value=0;
     sync(files);
   }
-  const desk={sync,replace,directory,readBook,readPaper,depart,transfer,paint,reset,scrollDiary,
+  const desk={sync,replace,directory,readBook,readPaper,depart,transfer,preparePaper,paint,reset,
     onCue:undefined as ((cue:StudioCue)=>void)|undefined,
     frame(){focus?.(camera)},
     get holding(){return !!opened}};

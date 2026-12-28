@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Countdown } from '../desk3d/countdown.ts';
 import { cues } from '../desk3d/sound-cues.ts';
-import { mix, SoundMix } from '../desk3d/sound-mix.ts';
+import { loopOffset, mix, reverseRecord, SoundMix } from '../desk3d/sound-mix.ts';
 import { SceneSound, soundView, clockCue } from '../desk3d/scene-sound.ts';
 import { shots } from '../desk3d/shots.ts';
 import { caseSound, driveSound, previewSound, tunePreview } from '../desk3d/prop-sound.ts';
@@ -36,7 +36,9 @@ test('every cut in the mechanical atlas is audible and has a silent guard interv
 });
 
 test('spoken phrases have headroom and no silent replacement takes',()=>{
-  for(const [name,lo,hi] of [['call',10,12],['send',.55,.77],['receive',.65,.9]] as const){
+  for(const [name,lo,hi] of [['call',7,8],['call2',6,7],['call3',5,6],['investigator',2.58,2.60],
+    ['researcher',1.61,1.62],['researcher-return',1.38,1.40],['painter-echo',2.51,2.53],
+    ['painter-puzzled',2.48,2.50],['investigator-return',1.52,1.54],['send',1.5,1.51],['receive',1.5,1.51]] as const){
     const samples=mono(name);
     assert.ok(samples.length/48000>lo&&samples.length/48000<hi);
     const peak=samples.reduce((p,x)=>Math.max(p,Math.abs(x)),0);
@@ -74,6 +76,23 @@ test('last minute gives two ticks a second, one long tone, no catch-up bursts',(
   assert.equal(clockCue(87,86,false),undefined);
   assert.equal(clockCue(85,840,true),undefined);
   assert.equal(clockCue(-1,0,false),undefined);
+});
+
+test('the timeout takes over the mix once with the clock and static, independently of the 404 switch',t=>{
+  const heard:string[]=[];
+  t.mock.method(mix,'clear',()=>heard.push('clear'));
+  t.mock.method(mix,'play',(name:string)=>{heard.push(name)});
+  for(const expired of [true,false]){
+    heard.length=0;
+    const sound=new SceneSound();
+    sound.end(expired);
+    sound.enter(2);
+    sound.clock(0,false);
+    sound.phoneLine('researcher');
+    sound.motor(true);
+    assert.equal(sound.subtitle,'');
+    assert.deepEqual(heard,expired?['clear','long','static']:['clear','switch']);
+  }
 });
 
 test('scene and standalone models use the same paper, switch and transport sounds',t=>{
@@ -121,18 +140,62 @@ test('only confirmed motor presses sound the switch and a softer spring return',
   const scene=new SceneSound();
   const action={kind:'run',scene:'Lab',cwd:'Lab:/Workbench',target:'controller'} as const;
   scene.action(action);
+  scene.action({...action,args:['yes']});
   scene.action({...action,target:'player'});
   assert.equal(clicks.length,0);
-  for(const on of [true,false]){
-    scene.action({...action,args:[on?'yes':'no']});
+  for(const mode of ['play','stop','reverse']){
+    scene.action({...action,args:[mode]});
     const pair=clicks.splice(0);
     assert.equal(pair.length,2);
     assert.ok(Math.abs(impact(pair[0])-BUTTON_MS*CONTACT)<2);
     assert.ok(Math.abs(impact(pair[1])-BUTTON_MS*RELEASE)<2);
     assert.ok(pair[0].level>pair[1].level);
-    previewSound(90,on);
+    previewSound(90,mode!=='stop');
     assert.deepEqual(clicks.splice(0),pair);
   }
+});
+
+test('reversing the record mirrors every channel independently and preserves the original samples',()=>{
+  const buffer=(numberOfChannels:number,length:number,sampleRate:number)=>{
+    const data=Array.from({length:numberOfChannels},()=>new Float32Array(length));
+    return {numberOfChannels,length,sampleRate,getChannelData:(n:number)=>data[n]} as AudioBuffer;
+  };
+  const master=buffer(2,5,44100);
+  master.getChannelData(0).set([1,0,0,-1,.25]);
+  master.getChannelData(1).set([.5,1,0,.25,-.5]);
+  const original=[master.getChannelData(0).slice(),master.getChannelData(1).slice()];
+  const reverse=reverseRecord({createBuffer:buffer},master);
+  assert.equal(reverse.sampleRate,master.sampleRate);
+  for(const i of [0,1]){
+    assert.deepEqual(master.getChannelData(i),original[i]);
+    assert.deepEqual(reverse.getChannelData(i),original[i].slice().reverse());
+  }
+  assert.equal(loopOffset(-11.25,5),3.75);
+  assert.equal(loopOffset(-5,5),0);
+  assert.equal(loopOffset(5.125,5),.125);
+});
+
+test('a direction change crossfades at the same groove without replaying the stylus or losing direction when ducked',t=>{
+  const log:{clip:string,offset?:number,stopped:boolean}[]=[];
+  t.mock.method(mix,'play',(clip:string,options:{offset?:number})=>{
+    const cue={clip,offset:options.offset,stopped:false};
+    log.push(cue);
+    return {clip,level:()=>{},stop:()=>{cue.stopped=true}};
+  });
+  const scene=new SceneSound();
+  scene.enter(3);
+  scene.needle(true,0);
+  scene.changeDirection(2.2,true);
+  scene.externalMedia(true);
+  scene.externalMedia(false);
+  scene.changeDirection(-.1,false);
+  const records=log.filter(v=>/record/i.test(v.clip));
+  assert.deepEqual(records.map(v=>[v.clip,v.offset,v.stopped]),[
+    ['record',0,true],['reverseRecord',-2.2,true],['record',-.1,false]
+  ]);
+  assert.equal(log.filter(v=>v.clip==='stylus').length,1);
+  scene.needle(false,.3);
+  assert.ok(records.every(v=>v.stopped));
 });
 
 test('the DVD servo, spindle lock, button and motor have separate cues',t=>{
@@ -183,6 +246,21 @@ test('outgoing Room calls only lift and dial, never trigger the opening guide',t
   assert.deepEqual(heard,['digit9','busy','busy','busy']);
 });
 
+test('redial cancels queued busy tones and spaces the five Room keys over two seconds',t=>{
+  const heard:{name:string,delay:number,stopped:boolean}[]=[];
+  t.mock.method(mix,'play',(name:string,options:{delay?:number})=>{
+    const cue={name,delay:options.delay??0,stopped:false};
+    heard.push(cue);
+    return {stop:()=>{cue.stopped=true},finished:Promise.resolve()};
+  });
+  const scene=new SceneSound();
+  const phone={scene:'Room',kind:'phone',cwd:'Room:/'} as const;
+  scene.action({...phone,target:'999',args:['busy']});
+  scene.action({...phone,target:'11098',args:['connected']});
+  assert.ok(heard.slice(0,6).every(c=>c.stopped));
+  assert.deepEqual(heard.slice(6).map(c=>Math.round(1000*c.delay)),[0,400,800,1200,1600]);
+});
+
 test('the handoff waits for the final dial cue only if the audio clock can advance',t=>{
   const tail=Promise.resolve();
   const scene=new SceneSound();
@@ -208,7 +286,8 @@ test('a Lab sweep spans the turn and a new search cancels the scheduled station'
   const sweep=sounds.find(s=>s.clip==='tune')!;
   const station=sounds.find(s=>s.clip==='station')!;
   assert.equal(cues.tune[1]*1000/sweep.pitch,TURN_MS);
-  assert.equal(station.delay*1000,LOCK_MS);
+  assert.equal(station.delay*1000,TURN_MS);
+  assert.equal(TURN_MS,1000);
   assert.ok(LOCK_MS<TURN_MS);
   scene.action(radio);
   assert.equal(sweep.stopped,true);
@@ -216,6 +295,33 @@ test('a Lab sweep spans the turn and a new search cancels the scheduled station'
   scene.action({...radio,target:'0720,98.5',args:['noise']});
   assert.equal(sounds.filter(s=>s.clip==='station').length,1);
   scene.action({...radio,kind:'quit'});
+});
+
+test('empty channels have one continuous static bed in each room and no stale station after a rapid retune',t=>{
+  const voices:{clip:string;loop:boolean;level:number;delay:number;stopped:boolean}[]=[];
+  const live=()=>voices.filter(v=>v.loop&&!v.stopped);
+  t.mock.method(mix,'play',(clip:string,options:{loop?:boolean;level:number;delay?:number})=>{
+    const v={clip,loop:!!options.loop,level:options.level,delay:options.delay??0,stopped:false};
+    voices.push(v);
+    return {clip,level:()=>{},stop:()=>{v.stopped=true}};
+  });
+  for(const room of ['Lab','Studio'] as const){
+    const sound=new SceneSound();
+    const radio={kind:'radio',scene:room,cwd:room+':/',target:'radio'} as const;
+    sound.action({...radio,target:'720,97.5',band:'FM',args:['tuned']});
+    assert.ok(live().some(v=>v.clip==='station'));
+    sound.action(radio);
+    assert.deepEqual(live(),[]);
+    sound.action({...radio,target:'720,97.5',band:'AM',args:['noise']});
+    assert.deepEqual(live().map(v=>v.clip),['static']);
+    assert.ok(live()[0].level>0);
+    assert.equal(live()[0].delay*1000,TURN_MS);
+    sound.action({...radio,kind:'quit'});
+    assert.deepEqual(live(),[]);
+    sound.action({...radio,target:'720,97.5',band:'AM',args:['noise']});
+    sound.resetFiles();
+    assert.deepEqual(live(),[]);
+  }
 });
 
 test('changing cameras never duplicates a bed and changing rooms stops the old one',t=>{

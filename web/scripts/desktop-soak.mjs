@@ -1,13 +1,13 @@
 // Test a private unpacked copy. The ZIP, the installation and the player's
 // profile are never modified. The extra harness is absent from shipped code.
 import {extractAll} from '@electron/asar';
-import {join,resolve} from 'node:path';
+import {join,resolve,basename} from 'node:path';
 import {cpSync,mkdtempSync,readFileSync,writeFileSync,rmSync,existsSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {lessons} from '../desk3d/opening.ts';
 import {PUZZLE_CONFIG as config} from '../desk3d/puzzleConfig.ts';
 
-if(!process.argv[2])throw Error('Pass an extracted TerminalSeven-win32-x64 directory');
+if(!process.argv[2])throw Error('Pass the extracted game directory');
 const src=resolve(process.argv[2]),dest=mkdtempSync(resolve('.build/desktop-test-'));
 const story=process.argv[3]==='story';
 const menus=process.argv[3]==='controls';
@@ -28,11 +28,12 @@ function observe(content,root,fs,join,story,portfolio){
     if(!event.message.startsWith('THREE.'))console.log('GAME',event.message);
     if(event.message==='EXTERNAL'){
       if(fs.readFileSync(note,'utf8')!=='82460')throw Error('Echo did not reach disk');
-      fs.writeFileSync(note,'edited-outside');
+      fs.writeFileSync(note,'00731');
+      fs.writeFileSync(join(root,'Lab','qa-roundtrip.txt'),'edited-outside');
       if(!story)fs.renameSync(join(album,portfolio[0]),moved);
     }
     if(event.message==='PAUSED-PAST-DEADLINE'){
-      if(fs.readFileSync(note,'utf8')!=='edited-outside')throw Error('Disk reset during pause');
+      if(fs.readFileSync(note,'utf8')!=='00731')throw Error('Disk reset during pause');
       if(!fs.existsSync(moved)||fs.existsSync(join(album,portfolio[0])))throw Error('Album reset during pause');
       console.log('DISK-PAUSE-OK');
     }
@@ -45,15 +46,19 @@ function observe(content,root,fs,join,story,portfolio){
     }
     console.log('DISK-PORTFOLIO-OK',portfolio.length);
     if(story){
-      const picture=join(root,'Lab','workbench','drafting-board','dream.png');
+      const picture=join(root,'Lab','workbench','drafting-board','hometown.png');
       if(fs.readFileSync(picture).subarray(1,4).toString()!=='PNG')throw Error('Missing board painting');
       for(const drawer of ['Room/fileroom/cb2-2','Lab/bookshelf/x02-y02/cb2-2']){
-        if(!fs.existsSync(join(root,drawer,'key.obj'))||fs.existsSync(join(root,drawer,'dream.png')))throw Error('Shared inventory mismatch');
+        if(fs.existsSync(join(root,drawer,'key.obj'))||fs.existsSync(join(root,drawer,'hometown.png')))throw Error('Shared inventory mismatch');
+      }
+      for(const item of ['key.obj','lock.obj']){
+        if(!fs.existsSync(join(root,'Room/fileroom/cb3-2',item)))throw Error('Missing released '+item);
       }
       console.log('DISK-ROUTE-OK');
       return;
     }
-    if(fs.readFileSync(note,'utf8')!==''||fs.existsSync(moved))throw Error('Disk did not reset');
+    if(fs.readFileSync(note,'utf8')!==''||fs.existsSync(moved)||fs.existsSync(join(root,'Lab','qa-roundtrip.txt')))
+      throw Error('Disk did not reset');
     console.log('DISK-RESET-OK');
   };
 }
@@ -71,7 +76,8 @@ if(menus){
   writeFileSync(main,probe);
 }else writeFileSync(main,test+'\nasync function selfCheck(){return ('+play.toString()+')(...'+args+')}');
 try{
-  const result=spawnSync(join(dest,'TerminalSeven.exe'),['--self-check'],{windowsHide:true,stdio:'inherit',timeout:550000});
+  const exe=existsSync(join(dest,'TerminalSeven.exe'))?'TerminalSeven.exe':basename(src)+'.exe';
+  const result=spawnSync(join(dest,exe),['--self-check'],{windowsHide:true,stdio:'inherit',timeout:550000});
   if(result.status!==0)throw result.error??Error('Desktop soak failed '+result.status);
 }finally{rmSync(dest,{recursive:true,force:true,maxRetries:5,retryDelay:500})}
 
@@ -174,7 +180,7 @@ async function play(commands,p,story){
     input.value=line;
     input.dispatchEvent(new Event('input',{bubbles:true}));
     input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
-    if((line==='cd fileroom'||line==='cat photo1')&&!input.readOnly)
+    if((line==='cd fileroom'||line==='cat photo1.png')&&!input.readOnly)
       throw Error('Premature tutorial unlock for '+line);
     await wait(delay);
     if(line==='cd sketchbook'||line.startsWith('mv ')||line==='q')console.log('response',line,input.readOnly,
@@ -197,6 +203,8 @@ async function play(commands,p,story){
   console.log('EXTERNAL');
   await wait(2400);
   await send('cat note');
+  await until(()=>current().parentNode.textContent.includes('cat: note: Permission denied'));
+  await send('cat qa-roundtrip');
   await until(()=>current().parentNode.textContent.includes('edited-outside'));
   console.log('DISK-ROUNDTRIP-OK');
   if(story){
@@ -232,22 +240,22 @@ async function play(commands,p,story){
     await wall();
     await run('cd x02-y02','cd box','mv key ../cb2-2');
     await call(p.roomPhone);
-    await run('cd fileroom/cb2-2','run key','cd /fileroom/cb3-2/diary','cat 1225','cat 1220','q');
+    await run('cd fileroom/cb2-2','run key','cd /fileroom/cb3-2/diary','cat 061223','cat 061225','cat 061231','q');
     if(!current()?.previousElementSibling.textContent.includes('/diary'))throw Error('q left locked diary');
     await call(p.labPhone);
     await run('run radio',p.targetRadioChannel,'run mic',p.targetMicPhrase);
     await until(()=>current()?.id==='command-Studio');
     await run('cd diary','cat '+p.dreamDiaryName,'q','run easel',p.dreamDiaryName,
-      'cd /easel','mv dream /sketchbook','cd /sketchbook','cat dream','q','cat easel','n','cat easel','y');
+      'cd /easel','mv hometown /sketchbook','cd /sketchbook','cat hometown','q','cat easel','n','cat easel','y');
     await until(()=>current()?.id==='command-Room');
     await until(()=>current()?.previousElementSibling.textContent.includes('/sketchbook'));
-    await run('cat '+p.portfolio[1],'cat dream.png','q');
+    await run('cat '+p.portfolio[1],'cat hometown.png','q');
     if(!current()?.previousElementSibling.textContent.includes('/sketchbook'))throw Error('q left archive');
-    await run('mv dream.png /fileroom/cb2-2');
+    await run('mv hometown.png /fileroom/cb2-2');
     await call(p.labPhone);
     await wall();
-    await run('cd x02-y02','cd cb2-2','mv dream.png /workbench/drafting-board','cd /workbench/drafting-board',
-      'run board','dream.png');
+    await run('cd x02-y02','cd cb2-2','mv hometown.png /workbench/drafting-board','cd /workbench/drafting-board',
+      'run board','hometown.png');
     await wait(3500);
     await send('q');
     await wall();
@@ -285,14 +293,19 @@ async function play(commands,p,story){
   await send('sleep');
   const menu=document.getElementById('game-menu');
   await wait(Math.max(0,deadline+2500-performance.now()));
-  if(!menu.open||menu.dataset.page!=='pause'||document.querySelector('.terminal-ending'))
+  if(!menu.open||menu.dataset.page!=='pause'||document.querySelector('.terminal-ending,.signal-hold'))
     throw Error('Round ended during sleep');
   console.log('PAUSED-PAST-DEADLINE');
   const resumed=performance.now();
   document.getElementById('resume-game').click();
   await until(()=>inAlbum()&&!current().readOnly,4000);
-  await until(()=>document.querySelector('.terminal-ending'),20000);
+  await until(()=>!current(),20000);
   if(performance.now()-resumed<5000)throw Error('Countdown included menu time');
+  await until(()=>document.querySelector('.signal-hold'),25000);
+  if(document.querySelector('.terminal-ending')||localStorage.getItem(p.clearedKey)||
+    localStorage.getItem(p.openingCallKey)!=='1')throw Error('Unexpected result after expiry');
+  for(const key of [...'reset','Enter'])window.dispatchEvent(new KeyboardEvent('keydown',{key}));
   await wait(800);
+  if(!document.querySelector('.signal-hold')||current())throw Error('Timeout did not stay frozen');
   return {ok:true,ms:Math.round(performance.now()-start)};
 }

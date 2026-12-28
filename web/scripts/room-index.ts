@@ -1,9 +1,13 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { bayName, bookshelf } from '../desk3d/shelf-path.ts';
-import { roots, type RoomRules } from '../desk3d/room-package.ts';
+import { bookKind, isVolumeFile, roomBundle, roots, shelfBundle, type RoomRules } from '../desk3d/room-package.ts';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { PUZZLE_CONFIG as puzzle, bookLocation } from '../desk3d/puzzleConfig.ts';
+import roomScript from '../desk3d/room-script.json' with {type:'json'};
+import labScript from '../desk3d/lab-script.json' with {type:'json'};
+import studioScript from '../desk3d/studio-script.json' with {type:'json'};
+import { paintingCaption } from '../desk3d/studio-files.ts';
 
 const examples=fileURLToPath(new URL('../../docs/example/',import.meta.url));
 const rooms=Object.keys(roots);
@@ -29,7 +33,9 @@ export function readRooms(){
   function read(dir:string,path:string){
     const entries:Record<string,string>=Object.create(null);
     result[path]=entries;
-    for(const item of readdirSync(dir,{withFileTypes:true}).sort((a,b)=>a.name.localeCompare(b.name,'en'))){
+    const byNumber=path.startsWith(bookshelf+'/')&&/\/x\d\d-y\d\d$/.test(path);
+    const order=new Intl.Collator('en',{numeric:byNumber});
+    for(const item of readdirSync(dir,{withFileTypes:true}).sort((a,b)=>order.compare(a.name,b.name))){
       const name=item.name;
       if(item.isSymbolicLink()||/^[._]|说明\.txt$|\.meta\.txt$/i.test(name))continue;
       const file=join(dir,name);
@@ -39,17 +45,18 @@ export function readRooms(){
       }else if(item.isFile()&&/\.(txt|device|obj|png|mp3|mp4)$/i.test(name)){
         // The author's adjacent TXT is the caption of a framed PNG. Keep
         // the editable copy in docs, with just the photo in the inventory.
-        if(path==='Room:/'&&/^photo[12]\.txt$/i.test(name)&&existsSync(file.slice(0,-4)+'.png'))continue;
+        const photo=path==='Room:/'?/^photo[12]\.(txt|png)$/i:path==='Lab:/'?/^photo[34]\.(txt|png)$/i:undefined;
+        if(photo?.test(name)&&/\.txt$/i.test(name)&&existsSync(file.slice(0,-4)+'.png'))continue;
         const key=name.replace(/\.png\.txt$/i,'.png').replace(/^keyboar\.device$/i,'keyboard.device');
         if(/默认歌曲.*还没有设置/.test(key)&&!statSync(file).size)continue;
-        const caption=path==='Room:/'&&/^photo[12]\.png$/i.test(key)?file.slice(0,-4)+'.txt':undefined;
+        const caption=photo?.test(key)&&/\.png$/i.test(key)?file.slice(0,-4)+'.txt':undefined;
         entries[key]=caption&&existsSync(caption)?paper(readFileSync(caption,'utf8')):
           /\.txt$/i.test(key)?paper(readFileSync(file,'utf8')):'';
       }
     }
   }
   rooms.forEach((room,i)=>read(roomRoots[i],room+':/'));
-  for(const file of puzzle.portfolio)result['Studio:/sketchbook'][file]='';
+  for(const file of puzzle.portfolio)result['Studio:/sketchbook'][file]=paintingCaption(file)??'';
   // Each Bay node has an authored opening, including the empty drawer bay.
   // Keep user-written files in existing cells, and generate only missing dirs.
   const wall=readFileSync(new URL('../desk3d/public/sets/15/stage.glb',import.meta.url));
@@ -69,7 +76,7 @@ export function readRooms(){
 function locationLabel(dir:string){
   const labels:Record<string,string>={
     fileroom:'档案室',bookshelf:'图书墙',workbench:'工作台',
-    box:'档案盒',folder1:'文件夹',diary:'日记本',sketchbook:'画册',
+    box:'档案盒',
     player:'黑胶唱机',DVD:'影碟机','cd-rack':'光盘架','drafting-board':'拓图板',easel:'画架'
   };
   return dir.split('/').map(name=>/^cb\d+-\d+$/.test(name)?'档案柜 '+name:
@@ -83,14 +90,13 @@ export function roomPackage(){
   const tree=readRooms();
   const files=new Map<string,string|Buffer>();
   const copies=new Map<string,string>();
+  const bindings=new Map<string,RoomRules>();
   // Resolve initial paintings before emitting any room's index. The archive
   // is a one-way copy, not the shared inventory used by the linked drawers.
   for(const room of rooms){
     const prefix=room+':/';
     const rules:RoomRules=JSON.parse(readFileSync(join(examples,room,'_rules.json'),'utf8'));
-    for(const [name,text] of Object.entries(tree[prefix])){
-      if(text&&/\.png$/i.test(name))((rules['/']??={}).captions??={})[name]=text;
-    }
+    bindings.set(room,rules);
     for(const [path,rule] of Object.entries(rules)){
       if(path!=='/'&&path.split('/').some(p=>!p||p==='.'||p==='..'||/[\\:]/.test(p)))throw new Error(path);
       const key=prefix+(path==='/'?'':path);
@@ -101,21 +107,31 @@ export function roomPackage(){
       if(!to)throw new Error('Missing archive '+rule.mirror);
       for(const name of Object.keys(tree[key])){
         if(!/\.png$/i.test(name)||Object.hasOwn(to,name))continue;
-        to[name]='';
+        to[name]=tree[key][name];
         copies.set(rule.mirror.replace(':','')+'/'+name,key.replace(':','')+'/'+name);
       }
     }
-    files.set(room+'/_rules.json',json(rules));
   }
   for(const room of rooms){
     const prefix=room+':/';
+    const rules=bindings.get(room)!;
     const index:Record<string,string[]>=Object.create(null);
     for(const [path,entries] of Object.entries(tree)){
       if(!path.startsWith(prefix))continue;
       const dir=path.slice(prefix.length);
+      for(const [name,text] of Object.entries(entries)){
+        if(text&&/\.png$/i.test(name))((rules[dir||'/']??={}).captions??={})[name]=text;
+      }
       const folder=room+'/'+(dir?dir+'/':'');
       const ls=join(examples,folder,'_ls.txt');
-      const description=existsSync(ls)?paper(readFileSync(ls,'utf8')):locationLabel(dir);
+      const isDrawer=room==='Room'&&/^fileroom\/cb[1-4]-[1-5]$/.test(dir);
+      const isBay=room==='Lab'&&/^bookshelf\/x\d{2}-y\d{2}$/.test(dir);
+      const book=bookKind(path);
+      const atelier=room==='Studio'?(dir==='diary'?studioScript.diary:dir==='sketchbook'?studioScript.folio:
+        dir==='easel'?studioScript.easel:undefined):undefined;
+      const description=existsSync(ls)?paper(readFileSync(ls,'utf8')):
+        book?roomScript.bookListings[book]:
+        isDrawer?roomScript.drawerListing:isBay?labScript.bay:atelier??locationLabel(dir);
       files.set(folder+'_ls.txt',description+'\n');
       if(path==='Lab:/workbench/drafting-board')entries.drafting1??='';
       index[dir||'/']=Object.keys(entries);
@@ -130,11 +146,15 @@ export function roomPackage(){
           files.set(file,json({object:name.slice(0,-4)}));
         }else if(/\.(mp3|mp4|png)$/i.test(name)){
           if(existsSync(input))files.set(file,readFileSync(input));
-          else if(dir==='sketchbook'&&room==='Studio')files.set(file,readFileSync(new URL(name,puzzleArt)));
+          else if(dir==='sketchbook'&&room==='Studio'){
+            // The original street artwork is published under the painter's filename.
+            files.set(file,readFileSync(new URL(name==='road.png'?'street.png':name,puzzleArt)));
+          }
           else throw new Error('Missing asset '+file);
         }else files.set(file,body);
       }
     }
+    files.set(room+'/_rules.json',json(rules));
     files.set(room+'/_index.json',json(index));
   }
   for(const [dest,source] of copies){
@@ -144,6 +164,11 @@ export function roomPackage(){
   }
   const media='Lab/workbench/cd-rack/_media.json';
   files.set(media,json(JSON.parse(readFileSync(join(examples,media),'utf8'))));
+  // Generate the catalogue before adding either bundle, so no bundle can
+  // accidentally embed another or include binary artwork / media.
+  const text=[...files].filter(([path,value])=>typeof value==='string'&&/\.(txt|device|json)$/i.test(path));
+  files.set(roomBundle,JSON.stringify(Object.fromEntries(text.filter(([path])=>!isVolumeFile(path)))));
+  files.set(shelfBundle,JSON.stringify(Object.fromEntries(text.filter(([path])=>isVolumeFile(path)))));
   return files;
 }
 

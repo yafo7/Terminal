@@ -4,7 +4,7 @@ import {join, dirname, resolve} from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
 import {build, preview} from 'vite';
-import {loadRooms} from '../desk3d/room-package.ts';
+import {loadPublishedRooms} from '../desk3d/room-package.ts';
 import {checkProject} from './project-check.ts';
 
 const web=resolve(import.meta.dirname,'..');
@@ -95,7 +95,7 @@ async function verify(version){
     if(!files.length||files.some(file=>!file.startsWith(base)))throw Error('Unversioned assets in '+entry);
     for(const file of files)await get(file.slice(base.length),'HEAD');
   }
-  await loadRooms(path=>get(path.split('/').map(encodeURIComponent).join('/')));
+  await loadPublishedRooms(path=>get(path.split('/').map(encodeURIComponent).join('/')));
   for(const file of ['desk.glb','sets/13/stage.glb','sets/15/stage.glb','sets/16/stage.glb',
     'library/index.json','library/diary.json','audio/foley.wav'])await get(file,'HEAD');
 }

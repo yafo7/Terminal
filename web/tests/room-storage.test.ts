@@ -22,7 +22,10 @@ function session(){
     action:a=>{actions.push(a.kind)}
   });
   function send(...commands:string[]){
-    for(const command of commands)bus.handle(command);
+    for(const command of commands){
+      bus.handle(command);
+      if(bus.painting)bus.update(performance.now()+puzzle.paintMs+1);
+    }
     return frames.at(-1)!;
   }
   const incoming=(...edits:RoomEdit[])=>storage.importExternal(storage.snapshot.revision,edits);
@@ -55,7 +58,7 @@ test('external changes update live cat, listing and completion without a second 
   send('cat note');
   incoming({type:'write',path:'Lab:/note.txt',text:'008'});
   assert.equal(ink.at(-1),'008');
-  assert.equal(frames.at(-1)?.description,'008');
+  assert.equal(frames.at(-1)?.description,'cat: note: Permission denied');
   assert.ok(changes.every(e=>e.origin==='external'));
   send('echo 82460 > note');
   assert.equal(storage.snapshot.files['Lab:/']['note.txt'],'82460');
@@ -72,13 +75,13 @@ test('game exports final destinations in one revision including cross-room and m
   send('run phone','11098','mv key.obj bookshelf/x02-y02/cb2-2');
   assert.equal(changes.length,1);
   assert.deepEqual(changes[0].edits,[{type:'move',path:'Lab:/bookshelf/x02-y02/box/key.obj',to:'Room:/fileroom/cb2-2/key.obj'}]);
-  send('run radio','FM97.5','run mic','draw ur dream','run easel','2026-12-25.txt','mv dream.png sketchbook');
+  send('run radio','FM97.5','run mic','draw ur dream','run easel','061231.txt','mv hometown.png sketchbook');
   const copy=changes.at(-1)!;
   assert.equal(copy.edits.length,2);
   assert.equal(copy.after.revision,copy.before.revision+1);
-  assert.ok(Object.hasOwn(copy.before.files['Studio:/easel'],'dream.png'));
-  assert.ok(!Object.hasOwn(copy.after.files['Studio:/easel'],'dream.png'));
-  assert.equal(copy.after.files['Studio:/sketchbook']['dream.png'],storage.snapshot.files['Room:/fileroom/cb4-1/sketchbook']['dream.png']);
+  assert.ok(Object.hasOwn(copy.before.files['Studio:/easel'],'hometown.png'));
+  assert.ok(!Object.hasOwn(copy.after.files['Studio:/easel'],'hometown.png'));
+  assert.equal(copy.after.files['Studio:/sketchbook']['hometown.png'],storage.snapshot.files['Room:/fileroom/cb4-1/sketchbook']['hometown.png']);
 });
 
 test('external media placement and an in-game ejection share one slot and one rack',()=>{
@@ -86,14 +89,15 @@ test('external media placement and an in-game ejection share one slot and one ra
   send('run phone','11098','cd workbench/cd-rack');
   incoming({type:'move',path:rack+'/lp2.mp3',to:slots.player+'/lp2.mp3'});
   assert.ok(!send('ls').entries.includes('lp2.mp3'));
-  assert.match(send('mv lp1.mp3 ../player').reply,/占用/);
-  assert.deepEqual(send('cd ../player').entries,['lp2.mp3']);
-  assert.deepEqual(send('mv lp2.mp3 ../cd-rack').entries,[]);
+  const swapped=send('mv lp1.mp3 ../player');
+  assert.ok(swapped.entries.includes('lp2.mp3'));
+  assert.deepEqual(send('cd ../player').entries,['lp1.mp3']);
+  assert.deepEqual(send('mv lp1.mp3 ../cd-rack').entries,[]);
   assert.ok(Object.hasOwn(storage.snapshot.files[rack],'lp2.mp3'));
   assert.deepEqual(media,[['player',true]]);
   incoming({type:'move',path:rack+'/lp2.mp3',to:slots.player+'/lp2.mp3'});
   incoming({type:'remove',path:slots.player+'/lp2.mp3'});
-  assert.deepEqual(media.at(-1),['player',false]);
+  assert.deepEqual(media.at(-1),['player',true]);
   assert.match(send('mv lp2.mp3 player').reply,/No such file/);
 });
 
@@ -107,7 +111,7 @@ test('420 elapsed seconds restore all rooms exactly once including locks, device
   assert.equal(bus.entries().length,8);
   send('run phone','82460','cd fileroom/cb2-2','run key');
   assert.equal(send('cd ../cb3-2').entries[0],'diary/');
-  send('run phone','11098','run radio','FM97.5','run mic','draw ur dream','run easel','2026-12-25.txt','mv dream.png sketchbook','cat easel');
+  send('run phone','11098','run radio','FM97.5','run mic','draw ur dream','run easel','061231.txt','mv hometown.png sketchbook','cat easel');
   assert.equal(bus.awaitingAnswer,true);
   incoming({type:'write',path:'Lab:/added.txt',text:'new'},{type:'remove',path:'Room:/card.txt'});
   const saved=storage.snapshot;
@@ -162,7 +166,8 @@ test('desktop port receives committed changes and resets, never its own watcher 
   assert.equal(writes.length,1);
   const revision=writes[0].after.revision;
   assert.equal(notify!(revision,[{type:'write',path:'Lab:/note.txt',text:'456'}]),true);
-  assert.equal(send('cat note').description,'456');
+  assert.equal(storage.snapshot.files['Lab:/']['note.txt'],'456');
+  assert.equal(send('cat note').description,'cat: note: Permission denied');
   assert.equal(writes.length,1);
   bus.resetFiles();
   assert.deepEqual(writes.map(e=>e.origin),['game','reset']);

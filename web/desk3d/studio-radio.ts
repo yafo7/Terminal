@@ -1,16 +1,16 @@
 import * as T from 'three';
 import { LOCK_MS, TURN_MS } from './radio-tuning.ts';
-import { RadioSignal } from './radio-signal.ts';
+import { RadioSignal, type RadioBand } from './radio-signal.ts';
 import { ramp } from './prop-motion.ts';
 
-// The printed scale on M-101 runs from 88 to 108 MHz. For a symbolic
-// station pair use the same signal location as the laboratory scope.
-export function tuningMark(channel:string,locked:boolean){
+// Only the FM scale on M-101 has printed numbers. On AM the pointer
+// follows the same carrier as the scope, never the remembered FM dial.
+export function tuningMark(channel:string,locked:boolean,band:RadioBand='FM'){
   const value=Number(channel.split(',')[1]);
   const fm=value>=880&&value<=1080?value/10:value;
-  if(fm>=88&&fm<=108)return (fm-88)/20;
+  if(band==='FM'&&fm>=88&&fm<=108)return (fm-88)/20;
   const signal=new RadioSignal();
-  signal.sample(0,channel,locked?'tuned':'noise');
+  signal.sample(0,channel,locked?'tuned':'noise',band);
   return signal.cursor;
 }
 
@@ -47,8 +47,8 @@ export function studioRadio(radio:T.Object3D){
     level=brightness;
     return true;
   };
-  function submit(now:number,channel:string,locked:boolean){
-    const from=pointer.position.x,end=T.MathUtils.lerp(a,b,tuningMark(channel,locked));
+  function submit(now:number,channel:string,locked:boolean,band?:RadioBand){
+    const from=pointer.position.x,end=T.MathUtils.lerp(a,b,tuningMark(channel,locked,band));
     const push=Math.abs(end-from)<.025?(end>0?-.047:.047):Math.sign(end-from)*.009;
     station=locked?3.4:1.05;
     turn={start:now,from,peak:T.MathUtils.clamp(end+push,a,b),end,locked};

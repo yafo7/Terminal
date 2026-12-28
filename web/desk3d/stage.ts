@@ -1,5 +1,7 @@
 import * as T from 'three';
 import { propSurface } from './prop-surface.ts';
+import { sceneTarget } from './optics';
+import { warmWall } from './walk';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { TracingLight } from './tracing-light';
@@ -11,19 +13,23 @@ import { shelfFinish } from './shelf-finish';
 import {batchTrim,shelfColumns} from './geometry-batches';
 import { surfaceLighting } from './surface-light';
 import { shelfNotebook } from './shelf-notebook';
+import { shelfVolumes } from './shelf-volumes';
 import { flatPanel, tube } from './crt';
 import { studioTexture, portfolioPicture, loadPuzzleArt } from './artwork';
 import { studioDesk } from './studio-desk';
 import { archiveAlbum,archiveDiary } from './archive-painting';
+import { preparePages } from './sonnet-pages';
+import { ArchiveLock } from './archive-lock';
 import { assetRoot } from './asset-root';
 import { studioRadio } from './studio-radio';
 import { rainSheet, seaSurface } from './atelier-weather';
 import { cabinetId, inRoom, labDesk, labTable, root, setNumber, shotIndex, stageURL } from './shots';
 import { radioLED } from './radio-led';
 import { radioScope } from './radio-scope';
-import { dialRotor, fingerFinish } from './radio-tuning';
+import { bandPilot, dialRotor, fingerFinish } from './radio-tuning';
 import { microphone } from './microphone';
 import { audioRack } from './lab-audio';
+import { labelDrawers } from './drawer-labels';
 import { deskReceiver, drawerKey } from './desk-motion';
 import { receiver,type Motion } from './prop-motion';
 
@@ -50,7 +56,7 @@ type InteractiveMaterial = {
 function capture(renderer:T.WebGLRenderer,scene:T.Scene,view:View,map:T.Texture):Cache {
   map.colorSpace=T.SRGBColorSpace;
   map.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());
-  const {width,height}=map.image as HTMLImageElement;
+  const {width,height}=map.image as HTMLImageElement|ImageBitmap;
   const aspect=width/height;
   const camera=new T.PerspectiveCamera(T.MathUtils.radToDeg(2*Math.atan(view.width/(2*view.lens*aspect))),aspect,.14,16);
   if(view.shiftY)camera.setViewOffset(width,height,0,-view.shiftY*width,width,height);
@@ -416,6 +422,26 @@ function drapery(mesh:T.Mesh,layer:T.Texture,view:T.Matrix4,enabled:{value:numbe
 // The comparison page can supply a test emulsion. Production calls keep the
 // original ink program and never import the proof textures or barcode tools.
 type PrintProof={header:string;fragment:string;uniforms:Record<string,T.IUniform>};
+// Return control to the active scene between synchronous setup passes.
+const nextTask=()=>new Promise<void>(resolve=>setTimeout(resolve,0));
+
+// compileAsync resolves when programs link. On a cold driver the uploads
+// and first draw can still be queued for hundreds of milliseconds. Let them
+// drain before starting the timed camera move, without blocking the UI.
+async function waitForWarmFrame(renderer:T.WebGLRenderer){
+  const gl=renderer.getContext();
+  if(!('fenceSync' in gl))return;
+  const fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
+  if(!fence)return;
+  try{
+    gl.flush();
+    const start=performance.now();
+    while(gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED&&performance.now()-start<1200){
+      await new Promise<void>(resolve=>setTimeout(resolve,12));
+    }
+  }finally{gl.deleteSync(fence)}
+}
+
 export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:number},screen:HTMLCanvasElement,note?:HTMLCanvasElement,proof?:PrintProof) {
   const room=inRoom(id);
   const atelier=id===atelierId;
@@ -427,32 +453,47 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
   const dir=root(room?0:table?shotIndex(13):id);
   const benchDir=root(shotIndex(14));
   const texture=new T.TextureLoader();
+  // Unlike the QR mask, lighting plates use WebGL's normal bottom-up UVs.
+  // ImageBitmap has to perform the flip at decode time, not on upload.
+  const decoder=typeof createImageBitmap==='function'?new T.ImageBitmapLoader().setOptions({
+    imageOrientation:'flipY',premultiplyAlpha:'none',colorSpaceConversion:'none'
+  }):undefined;
+  async function loadPlate(url:string){
+    if(!decoder)return texture.loadAsync(url);
+    const bitmap=await decoder.loadAsync(url);
+    const map=new T.Texture(bitmap);
+    map.needsUpdate=true;
+    return map;
+  }
   const getRig=async(folder:string)=>{
     const res=await fetch(folder+'rig.json');
     if(!res.ok)throw Error('灯光文件读取失败');
     return res.json() as Promise<Rig>;
   };
-  const [model,albumModel,diaryModel,keyModel,rig,painting,bay,rightRig,corner,rest,night,coast,deskClear,benchRig,benchMaps,reverse,...maps]=await Promise.all([
+  const [,model,albumModel,diaryModel,keyModel,lockModel,rig,painting,bay,rightRig,corner,rest,night,coast,deskClear,benchRig,benchMaps,reverse,...maps]=await Promise.all([
+    room||atelier||setNumber(id)===15?preparePages(setNumber(id)===15):undefined,
     new GLTFLoader().loadAsync(stageURL(id)),
     room?new GLTFLoader().loadAsync(assetRoot+'library/M-096.glb'):undefined,
     room?new GLTFLoader().loadAsync(assetRoot+'library/M-102.glb'):undefined,
     room?new GLTFLoader().loadAsync(assetRoot+'library/M-078.glb'):undefined,
+    room?new GLTFLoader().loadAsync(assetRoot+'library/M-104.glb'):undefined,
     getRig(dir),
     id===studioId?studioTexture(dir):undefined,
-    id===studioId?texture.loadAsync(dir+'bay.webp'):undefined,
+    id===studioId?loadPlate(dir+'bay.webp'):undefined,
     room?getRig(root(cabinetId)):undefined,
-    room?texture.loadAsync(dir+'corner.webp'):undefined,
-    room?texture.loadAsync(dir+'desk-lit.webp'):undefined,
-    room?Promise.all(['lit','clear','left','right'].map(name=>texture.loadAsync(dir+'night-'+name+'.webp'))):undefined,
+    room?loadPlate(dir+'corner.webp'):undefined,
+    room?loadPlate(dir+'desk-lit.webp'):undefined,
+    room?Promise.all(['lit','clear','left','right'].map(name=>loadPlate(dir+'night-'+name+'.webp'))):undefined,
     atelier?portfolioPicture():undefined,
-    atelier?texture.loadAsync(dir+'desk-clear.webp'):undefined,
+    atelier?loadPlate(dir+'desk-clear.webp'):undefined,
     table?getRig(benchDir):undefined,
-    table?Promise.all(['main','left','right'].map(name=>texture.loadAsync(benchDir+name+'.webp'))):undefined,
+    table?Promise.all(['main','left','right'].map(name=>loadPlate(benchDir+name+'.webp'))):undefined,
     table?Promise.all([texture.loadAsync(assetRoot+puzzle.dreamQrLitTexture.slice(1)),loadPuzzleArt()]):undefined,
-    ...(setNumber(id)===15?[]:room?['desk-clear','desk-left','desk-right']:[id===studioId?'canvas-light':atelier?'room':'main','left','right']).map(name=>texture.loadAsync(dir+name+'.webp')),
-    ...(atelier?['velvet','voile','water'].map(name=>texture.loadAsync(dir+name+'.webp')):[]),
-    ...(room?['main','left','right'].map(name=>texture.loadAsync(root(cabinetId)+name+'.webp')):[])
+    ...(setNumber(id)===15?[]:room?['desk-clear','desk-left','desk-right']:[id===studioId?'canvas-light':atelier?'room':'main','left','right']).map(name=>loadPlate(dir+name+'.webp')),
+    ...(atelier?['velvet','voile','water'].map(name=>loadPlate(dir+name+'.webp')):[]),
+    ...(room?['main','left','right'].map(name=>loadPlate(root(cabinetId)+name+'.webp')):[])
   ]);
+  await nextTask();
   const scene=new T.Scene();
   // Use the calibrated room view regardless of the camera order in the GLB.
   const camera=(model.cameras[0] as T.PerspectiveCamera).clone();
@@ -515,6 +556,8 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
   // Keep the VFO pivot so its 78 parts can be batched in local space.
   const dial=lab?dialRotor(model.scene):undefined;
   if(dial)scene.add(dial.rotor);
+  const pilot=lab?bandPilot(model.scene):undefined;
+  if(pilot)scene.add(pilot.mount);
   const micBody=model.scene.children.find(o=>o.userData.library_id==='M-026'||
     (setNumber(id)===7&&o.name==='Intercom'));
   const mic=micBody&&microphone(micBody);
@@ -562,8 +605,6 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
     if(data.library_id==='M-092')return 'easel';
     if(data.library_id==='M-096')return 'sketchbook';
     if(data.library_id==='M-102')return 'diary';
-    // Keep only the authored target cell out of the 1,336 static book meshes.
-    if(o.name.startsWith('Volume')&&data.column===7&&data.row===3)return 'book:x07-y03';
     if(interactiveIds.has(String(data.library_id)))return String(data.library_id);
     return undefined;
   };
@@ -634,7 +675,6 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
         }
       }else{
         const mat=(source as T.MeshStandardMaterial).clone();
-        if(root.name.startsWith('Volume'))mat.userData.binding=true;
         if(room&&mat.userData.portable_tint&&mat.map){
           card=mat;
           mat.color.fromArray(mat.userData.portable_tint);
@@ -668,6 +708,8 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
   }
   const portable=interactive.get('computer')?.[0];
   const shelf=portable?new BookshelfView(model.scene,portable,camera):undefined;
+  const finishShelf=shelf&&portable?shelfFinish(model.scene,portable):undefined;
+  const volumes=finishShelf?shelfVolumes(model.scene,scene,finishShelf,textures):undefined;
   // Preserve the handset frame and morph targets separately from the static
   // material batches. Both rooms use the single-asset motion in local space.
   let setReceiver:Motion|undefined;
@@ -783,7 +825,7 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
     // The source objects stay editable. Merge static meshes only in this viewer.
     const isNote=lab&&o.userData.surface==='lab_note';
     const binding=shelf&&(o.parent?.name.startsWith('Volume')||o.name.startsWith('Volume'));
-    if(binding)g.userData={shelfColumn:o.userData.column??o.parent?.userData.column};
+    if(binding)g.userData={shelfColumn:o.userData.column??o.parent?.userData.column,shelfLabel:volumes?.label(o)};
     const key=mat.uuid+(binding?'-binding':'')+Number(display)+Object.keys(g.attributes).sort().join()+(g.index?'i':'n')+(isNote?'-note':onDial??'');
     if(!groups.has(key)){
       const copy=mat.clone();
@@ -819,6 +861,7 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
     const range=shelf&&mat.userData.binding&&shelfColumns(geos);
     const geo=mergeGeometries(geos);
     if(!geo)throw Error('网格合并失败');
+    if(mat.userData.binding)volumes?.register(geos,geo);
     if(range)bookRanges.push(volume=>range(geo,volume));
     if(onDial==='finger')fingerFinish(mat,geo);
     const batch=new T.Mesh(geo,mat);
@@ -838,6 +881,7 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
       for(const crop of bookRanges)crop(volume);
     };
   }
+  await nextTask();
   const depthMaterial=new T.MeshBasicMaterial({colorWrite:false,side:T.DoubleSide});
   scene.overrideMaterial=depthMaterial;
   const old=renderer.getRenderTarget();
@@ -872,7 +916,6 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
   }
   // 12 projection samplers + grain + up to 2 GLB maps fit WebGL 2's 16 units.
   const projection=projections(clean?[clean,...caches.slice(1)]:caches,benchCaches,occupied);
-  const finishShelf=shelf&&portable?shelfFinish(model.scene,portable):undefined;
   // Day and night share geometry, camera transforms and the same depth buffers.
   // A portable object's own front rim must not reject the colour of its
   // interior. The occupied depth is only for the surfaces behind it.
@@ -887,6 +930,7 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
   renderer.setRenderTarget(old);
   scene.overrideMaterial=null;
   depthMaterial.dispose();
+  await nextTask();
   if(mixer){
     if(water){
       textures.add(maps[5]);
@@ -983,17 +1027,16 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
   }
   const album=albumModel?archiveAlbum(camera,interactive.get('drawer:cb4-1')![0],albumModel.scene.children[0],textures):undefined;
   const journal=diaryModel?archiveDiary(camera,interactive.get('drawer:cb3-2')![0],diaryModel.scene.children[0],textures):undefined;
-  if(keyModel){
-    const key=keyModel.scene;
-    key.name='Archive key';
-    key.visible=false;
-    key.position.set(-.046,-.129,-.18);
-    key.rotation.y=.27;
-    key.traverse(node=>{
-      if(node instanceof T.Mesh)node.material=deskFinish(node.material);
-    });
-    interactive.get('drawer:cb2-2')![0].add(key);
-    interactive.set('key',[key]);
+  const padlock=keyModel&&lockModel?new ArchiveLock(interactive.get('drawer:cb2-2')![0],
+    interactive.get('drawer:cb3-2')![0],keyModel.scene,lockModel.scene,mat=>{
+      if(mat.map)textures.add(mat.map);
+      return deskFinish(mat);
+    }):undefined;
+  if(padlock){
+    padlock.key.name='Archive key';
+    padlock.lock.name='Archive padlock';
+    interactive.set('key',[padlock.key]);
+    interactive.set('lock',[padlock.lock]);
   }
   const portableRadio=atelier?studioRadio(interactive.get('M-101')![0]):undefined;
   const studio=coast?studioDesk(interactive,camera,textures,coast,rig.lights.find(s=>s.type==='SPOT')):undefined;
@@ -1116,6 +1159,9 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
     if(!active||object)uncover(active?object:undefined);
     if(!active||object){returnPrint?.();returnPrint=undefined}
     if(!active||!object)return;
+    // M-104 is already lit as a moving prop, with its own brass and steel
+    // reflections. It has no image on the desk's baked pickup plate.
+    if(object===padlock?.lock)return;
     returnPrint=carryMaterial(object);
   }
   // A directory can hold an open container while a child is inspected.
@@ -1171,6 +1217,7 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
       }
     };
   }
+  if(room||shelf)labelDrawers(interactive,textures);
   const tray=interactive.get('M-083')?.[0]?.children.find(o=>o.userData.travel_axis==='-Y');
   if(shelf&&tray)shelf.bindDrawer(tray);
   const binder=interactive.get('box')?.[0];
@@ -1263,40 +1310,80 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
   // Prepare the variants against the same offscreen colour space as optics.
   // Restoring the renderer before awaiting compilation lets the old stage
   // continue to draw until the next set is ready.
-  if(room||lab||shelf||atelier){
-    const warm=new T.WebGLRenderTarget(4,4);
+  // Reference views can have more material variants than the playable sets.
+  // Give them the same preparation instead of linking on the first live draw.
+  await prepareView();
+  async function prepareView(){
+    await nextTask();
+    const warm=sceneTarget(renderer);
+    const wall=room||table?warmWall(room):undefined;
+    if(wall)scene.add(wall);
     const old=renderer.getRenderTarget();
     const release:(()=>void)[]=[];
-    let ready:Promise<unknown>;
+    async function uploadPlates(){
+      await nextTask();
+      let slice=performance.now();
+      for(const map of new Set([...maps,...night??[],...benchMaps??[],rest,deskClear,corner])){
+        if(!map)continue;
+        renderer.initTexture(map);
+        if(performance.now()-slice>8){
+          await nextTask();
+          slice=performance.now();
+        }
+      }
+    }
     try{
       renderer.setRenderTarget(warm);
-      for(const key of ['cup','card','photo1','photo2','box','papers','key','book:x07-y03']){
+      // A prop at rest and the same prop in hand use different shaders.
+      // Queue *both* before waiting; the first return to the desk otherwise
+      // links the resting shaders synchronously in render().
+      const resting=room||lab?renderer.compileAsync(scene,camera):undefined;
+      if(room||lab)for(const key of ['cup','card','photo1','photo2','box','papers','key']){
         for(const root of interactive.get(key)??[])release.push(carryMaterial(root));
       }
       if(room)for(const [mesh,mat] of liveHandset)mesh.material=mat;
       if(mic)mic.halo.visible=true;
-      ready=renderer.compileAsync(scene,camera);
-      // Texture uploads are independent of shader linking.
-      if(night)for(const tex of night)renderer.initTexture(tex);
-      if(benchMaps)for(const map of benchMaps)renderer.initTexture(map);
-      if(rightRig)for(const c of right)renderer.initTexture(c.map);
-    }finally{
+      const held=renderer.compileAsync(scene,camera);
       renderer.setRenderTarget(old);
-    }
-    try{
-      await ready;
+      await Promise.all([resting,held,uploadPlates()]);
+      await nextTask();
       renderer.setRenderTarget(warm);
       renderer.render(scene,camera);
+      wall?.removeFromParent();
+      if(room||benchRig){
+        renderer.setRenderTarget(old);
+        await nextTask();
+        renderer.setRenderTarget(warm);
+      }
+      while(release.length)release.pop()!();
+      if(room)for(const [mesh] of liveHandset)mesh.material=batches.get(mesh)!;
+      // The radio and the board share one GLB but have disjoint frusta.
+      // Compile alone doesn't upload off-camera buffers or exercise the
+      // second projection. Visit both poses before the first camera walk.
+      if(benchRig){
+        const other=id===shotIndex(13)?shotIndex(14):shotIndex(13);
+        frame(0,0,1,0,0,0,true,other);
+        renderer.render(scene,camera);
+        frame(0,0,1,0,0,0,false,id);
+      }else if(room){
+        frame(0,0,1,0,0,1,true,cabinetId);
+        renderer.render(scene,camera);
+        frame(0,0,1,0,0,0,false,0);
+      }
+      if(room||lab)renderer.render(scene,camera);
     }finally{
       renderer.setRenderTarget(old);
+      wall?.removeFromParent();
       warm.dispose();
       if(mic)mic.halo.visible=false;
       for(const [mesh] of liveHandset)mesh.material=batches.get(mesh)!;
       for(const restore of release.reverse())restore();
     }
+    await waitForWarmFrame(renderer);
   }
   function dispose(){
     returnPrint?.();returnPrint=undefined;
+    volumes?.reset();
     shelf?.reset();
     for(const cache of variants.values())for(const mat of cache.values())mat.dispose();
     variants.clear();
@@ -1308,7 +1395,7 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
     for(const [mesh,mat] of batches)mesh.material=mat;
     fixed?.dispose();
     occupied?.target.dispose();
-    for(const c of [...caches,...benchCaches??[],...right,...clean?[clean]:[],...mid?[mid]:[]]){c.target.dispose();c.map.dispose()}
+    for(const c of [...caches,...benchCaches??[],...right,...clean?[clean]:[],...mid?[mid]:[]]){c.target.dispose();textures.add(c.map)}
     scene.traverse(o=>{
       if(o instanceof T.InstancedMesh)o.dispose();
       if(o instanceof T.Mesh){o.geometry.dispose();for(const mat of [o.material].flat())mat.dispose()}
@@ -1366,7 +1453,7 @@ export async function loadStage(renderer:T.WebGLRenderer,id:number,clock:{value:
     movingSleeve=moving;
   }
   const setReceiverMotion=(amount:number)=>setReceiver?.(amount);
-  return {get id(){return id},set id(value:number){id=value},scene,camera,frame,useBench,shelf,notebook,studio,album,journal,portableRadio,enabled,wire,flare,dispose,refreshScreen,screenPoint,caretPoint,invalidateScreen,painting,reprint,radio,scope,turnDial:dial?.turn,pressMic:mic?.set,
+  return {get id(){return id},set id(value:number){id=value},scene,camera,frame,useBench,shelf,notebook,volumes,studio,album,journal,padlock,portableRadio,enabled,wire,flare,dispose,refreshScreen,screenPoint,caretPoint,invalidateScreen,painting,reprint,radio,scope,turnDial:dial?.turn,setBand:pilot?.set,pressMic:mic?.set,
     invalidateNote,replaceSheet,syncPrint,backlight,rack,exposeRack,setReceiver,setReceiverMotion,setInteractiveLive,interactive,deskLamp};
 }
 export type Stage=Awaited<ReturnType<typeof loadStage>>;

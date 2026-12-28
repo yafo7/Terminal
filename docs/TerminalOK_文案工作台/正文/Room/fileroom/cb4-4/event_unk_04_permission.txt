@@ -1,0 +1,10 @@
+[未知终端审计日志残页]
+TTY0 / ROOT_AUDIT
+
+> del all
+[DENIED] permission denied: root privilege required.
+
+> sudo del all
+[PROMPT] missing target physical address.
+
+备注：发现于旧打印废纸堆。落款日期为空，终端提示符赫然写着我这间屋子的名字：Room:/$

@@ -4,7 +4,8 @@ import {fileURLToPath} from 'node:url';
 import {deepStrictEqual,ok,strictEqual} from 'node:assert/strict';
 import type {Model} from '../desk3d/catalog.ts';
 import {shots,setNumber,shotIndex,stageURL} from '../desk3d/shots.ts';
-import {loadRooms,roots} from '../desk3d/room-package.ts';
+import {sceneLibrary} from '../desk3d/scene-library.ts';
+import {loadPublishedRooms,loadRooms,roots} from '../desk3d/room-package.ts';
 import {roomPackage} from './room-index.ts';
 import {fullOut,playerFiles,playerOut,playableSets,publicRoot} from './game-assets.ts';
 
@@ -35,10 +36,11 @@ function catalogue(root:string){
   for(const file of readdirSync(join(root,'library'))){
     if(/^M-.*\.(glb|webp)$/.test(file))ok(ids.has(file.split('.')[0]),'Unlisted catalogue file: '+file);
   }
+  for(const entry of sceneLibrary)required(root,entry.thumbnail);
   for(const i of shots.keys()){
     strictEqual(shotIndex(setNumber(i)),i,'Duplicate scene set');
     const folder='sets/'+String(setNumber(i)).padStart(2,'0')+'/';
-    for(const name of ['rig.json','thumb.webp','main.webp','left.webp','right.webp'])required(root,folder+name);
+    for(const name of ['rig.json','main.webp','left.webp','right.webp'])required(root,folder+name);
     required(root,stageURL(i));
   }
   for(const file of ['bay.webp','canvas-light.webp','painting.png'])required(root,'sets/11/'+file);
@@ -80,20 +82,27 @@ export async function checkProject(kind:'source'|'full'|'player',root=kind==='pl
   if(packaged)for(const [file,contents] of expected){
     ok(readFileSync(join(root,file)).equals(Buffer.from(contents)),'Stale room export: '+file);
   }
-  const data=await loadRooms(async file=>{
+  const readRoom=async (file:string)=>{
     if(packaged)return readFileSync(join(root,file),'utf8');
     const value=expected.get(file);
     if(typeof value!=='string')throw Error('Missing file: '+file);
     return value;
-  });
+  };
+  const data=await loadRooms(readRoom);
+  deepStrictEqual(await loadPublishedRooms(readRoom),data,'Text bundles differ from individual files');
   for(const [path,rule] of Object.entries(data.rules)){
     if(rule.transfer)strictEqual(data.rules[rule.transfer].transfer,path,'Unpaired transfer: '+path);
   }
   const inventory=Object.entries(roots).map(([room,prefix])=>{
     const dirs=Object.keys(data.files).filter(path=>path.startsWith(prefix));
     const files=dirs.flatMap(path=>Object.entries(data.files[path])).filter(([key])=>!key.endsWith('/'));
-    const text=files.filter(([key])=>/\.txt$/i.test(key));
-    return {room,dirs:dirs.length,entries:files.length,text:text.length,empty:text.filter(([,s])=>!s).length};
+    // The blank Lab sticky note belongs to the player. Count authored files
+    // separately without ignoring any other file with the same basename.
+    const writable=Number(room==='Lab'&&Object.hasOwn(data.files[prefix],'note.txt'));
+    const text=dirs.flatMap(dir=>Object.entries(data.files[dir]).filter(([key])=>
+      /\.txt$/i.test(key)&&!(dir===roots.Lab&&key==='note.txt')));
+    return {room,dirs:dirs.length,entries:files.length,text:text.length,writable,
+      empty:text.filter(([,s])=>!s.trim()).length};
   });
   const media=Object.values(data.media).flat();
   const placeholders=media.filter(n=>!expected.has('Lab/workbench/cd-rack/'+n));

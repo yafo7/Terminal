@@ -1,0 +1,28 @@
+Terminal OK 音视频工作区
+2026-12-27  本机素材快照
+
+从总表的「音视频清单」开始。每份音频和每个盘位各有一个编号。
+这份工作区独立于游戏工程，文件不会自动发布。
+
+现版试听
+收录当前 12 份发布音频，以及 48 秒场景混音 Terminal-OK.mp3。
+单条音效按 foley.wav 的现有起点与时长截取。只用于快速核听。
+
+分段稿
+节目、唱片和 DVD 可在同名 TXT 留下时间、画面与声音安排。只写需要的字段。
+主线电话和接力播报在总表写一次。分段稿不会给播放器自动添加字幕。
+
+交付
+放入本次需要交付的真实音视频。各目录的 _文件清单.txt 只列出可交付的名称。
+同名替换旧稿时自行留好底稿。原文件的剪辑来源、署名要求与授权范围可记在清单 M 列。
+唱片架 7 个 MP3 盘位共用 record.mp3，单盘选曲仍待接入。电台节目使用 station.mp3。
+DVD 有 3 个 MP4 盘位。没有影片时，工作台会显示静音测试图。
+
+位置依据
+web/scripts/game-assets.ts
+web/desk3d/scene-sound.ts
+web/desk3d/room-files.ts
+web/desk3d/dvd-screen.ts
+web/desk3d/sound-cues.ts
+docs/example/Lab/workbench/cd-rack/_media.json
+docs/design/desk3d-sound.md

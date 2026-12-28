@@ -156,23 +156,16 @@ function finish(mesh:T.Mesh,base:T.Vector3,light:{value:number},map?:T.CanvasTex
 }
 
 // Lab coordinates: +X into the wall, +Z to the viewer's right.
-// Three spines lean together against the right stile. Pivot at the foot.
+// The sole guide leans against the right stile. Pivot at the foot.
 export function folderLayout(base:T.Vector3,width:number,scale:T.Vector3,halfHeight:number){
-  const poses:{key:string;matrix:T.Matrix4;tint:number}[]=[];
-  const heights=[.97,1.02,.99];
-  const depths=[.008,.002,.013];
-  const colors=[0x996645,0xca995e,0xa66f42];
-  for(const [i,key] of shelfNotes.entries()){
-    const tilt=.192-.006*i;
-    const size=scale.clone().multiply(new T.Vector3(1,heights[i],1.52));
-    const h=halfHeight*size.y;
-    const foot=width/2-.096+.022*i;
-    const pos=base.clone().add(new T.Vector3(.046+depths[i],h*Math.cos(tilt)+.0072*size.z*Math.sin(tilt),
-      foot+h*Math.sin(tilt)));
-    const q=new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),tilt);
-    poses.push({key,matrix:new T.Matrix4().compose(pos,q,size),tint:colors[i]});
-  }
-  return poses;
+  const tilt=.192;
+  const size=scale.clone().multiply(new T.Vector3(1,.97,1.52));
+  const h=halfHeight*size.y;
+  const edge=.0072*size.z;
+  const pos=base.clone().add(new T.Vector3(.054,h*Math.cos(tilt)+edge*Math.sin(tilt),
+    width/2-h*Math.sin(tilt)-edge*Math.cos(tilt)-.002));
+  const q=new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),tilt);
+  return [{key:shelfNotes[0],matrix:new T.Matrix4().compose(pos,q,size),tint:0x996645}];
 }
 
 // M-086's second kraft folder has a full-length left fold and no tab at
@@ -204,8 +197,7 @@ export function shelfNotebook(stack:T.Object3D,bay:T.Object3D,textures:Set<T.Tex
   root.add(folder);
   const base=bay.getWorldPosition(new T.Vector3());
   const poses=folderLayout(base,bay.userData.clear_width,stack.scale,fold.position.y);
-  // One articulated copy handles all three files. Remove its exact slot from
-  // the stationary instances until the return animation reaches the shelf.
+  // Hide the stationary guide until its articulated copy reaches the shelf.
   const slots=new Map(poses.map(p=>[p.key,p]));
   let active:string|undefined;
   let files=new Set(shelfNotes);

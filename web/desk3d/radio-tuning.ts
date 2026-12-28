@@ -1,13 +1,43 @@
 import * as T from 'three';
 import { cues } from './sound-cues.ts';
-import { INITIAL_CHANNEL, type Reception } from './radio-signal.ts';
+import { INITIAL_CHANNEL, TUNING_MS, type RadioBand, type Reception } from './radio-signal.ts';
 
-// The end of the coarse turn is also where the station starts to fade in.
-export const TUNE_RATE=.75;
-export const TURN_MS=1000*cues.tune[1]/TUNE_RATE;
+// Coarse turn, small correction, then programme audio and the CRT reply.
+export const TURN_MS=TUNING_MS;
+export const TUNE_RATE=1000*cues.tune[1]/TURN_MS;
 export const LOCK_MS=TURN_MS*.79;
 const ease=(t:number)=>t*t*(3-2*t);
 const radians=T.MathUtils.degToRad;
+
+// M-007 has a single amber jewel beside AM, plus a separate green power
+// light. Reuse the original lens and the two keys' spacing before batching.
+export function bandPilot(scene:T.Object3D){
+  const body=scene.children.find(o=>o.userData.library_id==='M-007');
+  const am=body?.children.find(o=>/^Band[ _]AM/.test(o.name));
+  const fm=body?.children.find(o=>/^Band[ _]FM/.test(o.name));
+  if(!body||!am||!fm)return;
+  const lens=body.children.find(o=>/^Pilot[ _]jewel/.test(o.name)&&Math.abs(o.position.y-am.position.y)<.001);
+  if(!(lens instanceof T.Mesh))return;
+  const mount=new T.Group();
+  mount.name='Band pilots';
+  mount.applyMatrix4(body.matrixWorld);
+  const second=lens.clone();
+  second.position.y+=fm.position.y-am.position.y;
+  const on=new T.MeshBasicMaterial({color:new T.Color(3,.55,.115),toneMapped:false});
+  const off=new T.MeshBasicMaterial({color:0x48251e,toneMapped:false});
+  mount.add(lens,second);
+  mount.updateMatrixWorld(true);
+  let active:RadioBand|undefined;
+  const set=(band:RadioBand)=>{
+    if(active===band)return false;
+    active=band;
+    lens.material=band==='AM'?on:off;
+    second.material=band==='FM'?on:off;
+    return true;
+  };
+  set('FM');
+  return {mount,set};
+}
 
 // The receiver is angled on the desk. Rotate around the exported VFO's
 // local Z axis (Blender Y) and always start from the authored rest pose.
@@ -88,8 +118,13 @@ export class RadioTuning {
   mode:Reception='idle';
   private motion?:{start:number;from:string;to:string;base:number;peak:number;end:number};
 
-  submit(now:number,to:string){
-    const from=this.channel||INITIAL_CHANNEL;
+  submit(now:number,to:string,band?:RadioBand){
+    // Switching bands mid-sweep must not keep scrolling the inactive digits.
+    const start=(this.channel||INITIAL_CHANNEL).split(',');
+    const target=to.split(',');
+    if(band==='AM')start[1]=target[1];
+    if(band==='FM')start[0]=target[0];
+    const from=start.join(',');
     const [am,fm]=from.split(',').map(Number);
     const [nextAM,nextFM]=to.split(',').map(Number);
     const change=(nextAM-am)||(nextFM-fm);

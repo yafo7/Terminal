@@ -1,12 +1,13 @@
 import * as T from 'three';
 import { ramp, type Motion } from './prop-motion.ts';
+import { recordKeys, type RecordMode } from './record-mode.ts';
 
 export const BUTTON_MS=440;
 export const CONTACT=.25;
 export const RELEASE=.82;
 
-// The two M-090 exports suffix mesh names differently. The first twin bank,
-// ordered from the pilot light towards the right, is play / stop.
+// The two M-090 exports suffix mesh names differently. Count from the
+// pilot to the right: play, stop, reverse.
 export function controllerKeys(root:T.Object3D){
   const keys:T.Object3D[]=[];
   root.traverse(o=>{if(o.userData.interaction==='press')keys.push(o)});
@@ -48,14 +49,15 @@ export function motorButton(key:T.Object3D,projected=false,travel=key.userData.p
   };
 }
 
-export function motorLight(color:T.Color,on:boolean,waiting=false,t=1,from?:T.Color){
+export function motorLight(color:T.Color,mode:RecordMode,waiting=false,t=1,from?:T.Color){
+  const on=mode!=='stop';
   const contact=ramp(t,CONTACT-.045,CONTACT+.045);
   if(contact===0&&from){
     color.copy(from);
     return;
   }
   const prior=on?0x991708:0x64ffa1;
-  color.setHex(on?0x64ffa1:0x991708);
+  color.setHex(mode==='reverse'?0xffa12b:on?0x64ffa1:0x991708);
   if(on)color.multiplyScalar(2.7);
   if(waiting)color.multiplyScalar(on?1.6:5);
   if(t<1){
@@ -66,28 +68,28 @@ export function motorLight(color:T.Color,on:boolean,waiting=false,t=1,from?:T.Co
 }
 
 export function motorPanel(root:T.Object3D,lamp:T.Color){
-  const buttons=controllerKeys(root).slice(0,2).map(key=>motorButton(key,true));
-  let stroke:{start:number,move:Motion,on:boolean}|undefined;
+  const buttons=controllerKeys(root).slice(0,recordKeys.length).map(key=>motorButton(key,true));
+  let stroke:{start:number,move:Motion,mode:RecordMode}|undefined;
   const from=new T.Color();
-  let lit:boolean|undefined,armed=false;
-  function press(on:boolean,now:number){
+  let lit:RecordMode|undefined,armed=false;
+  function press(mode:RecordMode,now:number){
     stroke?.move(1);
-    const move=buttons.at(on?0:1);
+    const move=buttons.at(recordKeys.indexOf(mode));
     from.copy(lamp);
-    stroke=move?{start:now,move,on}:undefined;
+    stroke=move?{start:now,move,mode}:undefined;
     return !!move;
   }
-  function update(now:number,on:boolean,waiting:boolean){
-    if(!stroke&&lit===on&&armed===waiting)return false;
+  function update(now:number,mode:RecordMode,waiting:boolean){
+    if(!stroke&&lit===mode&&armed===waiting)return false;
     let t=1;
     if(stroke){
       // A later direct player command can supersede a stop during the rebound.
-      t=stroke.on===on?T.MathUtils.clamp((now-stroke.start)/BUTTON_MS,0,1):1;
+      t=stroke.mode===mode?T.MathUtils.clamp((now-stroke.start)/BUTTON_MS,0,1):1;
       stroke.move(t);
       if(t===1)stroke=undefined;
     }
-    motorLight(lamp,on,waiting,t,from);
-    lit=on;armed=waiting;
+    motorLight(lamp,mode,waiting,t,from);
+    lit=mode;armed=waiting;
     return true;
   }
   return {press,update};

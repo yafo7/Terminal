@@ -1,7 +1,7 @@
 import { assetRoot } from './asset-root.ts';
-import { loadRooms } from './room-package.ts';
+import { loadPublishedRooms } from './room-package.ts';
 
-export default await loadRooms(async file=>{
+export default await loadPublishedRooms(async file=>{
   const url=assetRoot+file.split('/').map(encodeURIComponent).join('/');
   const response=await fetch(url,{cache:'no-store'});
   if(!response.ok||response.headers.get('content-type')?.includes('text/html')){

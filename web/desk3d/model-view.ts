@@ -165,14 +165,13 @@ export class ModelView{
     this.home();
     this.preview=new PropPreview(m.id,root,this.camera,()=>this.refresh(),entries);
   }
-  home(){
-    this.preview?.reset();
-    this.fitModel();
-  }
+  home(){this.fitModel()}
   private fitModel(){
     if(!this.model)return;
     const p=this.canvas.parentElement!;
     this.camera.aspect=p.clientWidth/p.clientHeight;
+    const center=this.preview?.on&&[85,96,102].includes(this.preview.code)?
+      new T.Box3().setFromObject(this.model,true).getCenter(new T.Vector3()):new T.Vector3();
     const {yaw:a,rise:b}=this;
     const direction=new T.Vector3(Math.sin(a)*Math.cos(b),Math.sin(b),Math.cos(a)*Math.cos(b));
     this.camera.position.copy(direction).multiplyScalar(4);
@@ -186,13 +185,13 @@ export class ModelView{
       if(!(o instanceof T.Mesh))return;
       const pos=o.geometry.getAttribute('position');
       for(let i=0;i<pos.count;i++){
-        point.fromBufferAttribute(pos,i).applyMatrix4(o.matrixWorld).applyQuaternion(inv);
+        point.fromBufferAttribute(pos,i).applyMatrix4(o.matrixWorld).sub(center).applyQuaternion(inv);
         distance=Math.max(distance,point.z+Math.max(Math.abs(point.x)/(.78*this.camera.aspect),Math.abs(point.y)/.74)/tan);
       }
     });
-    this.camera.position.copy(direction).multiplyScalar(distance);
+    this.camera.position.copy(direction).multiplyScalar(distance).add(center);
     this.camera.updateProjectionMatrix();
-    this.controls.target.set(0,0,0);this.controls.update();this.refresh();
+    this.controls.target.copy(center);this.controls.update();this.refresh();
   }
   resize(){
     if(!this.model||this.canvas.hidden||!this.canvas.clientWidth)return;
@@ -209,8 +208,14 @@ export class ModelView{
     this.frame=requestAnimationFrame(now=>{
       this.frame=0;
       if(!this.model||this.canvas.hidden)return;
-      if(this.controls.autoRotate)this.controls.update();
+      const changing=this.preview?.busy;
       const moving=this.preview?.update(now);
+      if(changing&&this.preview&&!this.preview.busy&&[85,96,102].includes(this.preview.code)){
+        // Orbit the opened prop, not the closed model's former centre.
+        const center=new T.Box3().setFromObject(this.model,true).getCenter(new T.Vector3());
+        this.controls.target.copy(center);
+        this.controls.update();
+      }else if(this.controls.autoRotate&&!changing)this.controls.update();
       this.shadow.visible=this.camera.position.y>this.shadow.position.y&&!this.scene.overrideMaterial;
       this.renderer.render(this.scene,this.camera);
       if(moving||this.controls.autoRotate)this.refresh();

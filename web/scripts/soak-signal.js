@@ -2,6 +2,15 @@
 // This hook is installed in the isolated Vite test server only.
 export async function testCuts({get,canvas,p,check,send,report,until,idle,tick}){
   const {renderer,signal}=get();
+  const {default:captions}=await import('/voice-subtitles.json');
+  const {default:room}=await import('/room-script.json');
+  const {default:lab}=await import('/lab-script.json');
+  const sub=document.getElementById('voice-subtitle');
+  const lines=[];
+  const recorder=new MutationObserver(()=>{
+    if(sub.textContent)lines.push([get().current,sub.textContent,get().terminal.body.textContent]);
+  });
+  recorder.observe(sub,{childList:true});
   const plate=document.createElement('canvas');
   const w=400,h=225;
   plate.width=4*w;plate.height=3*h;
@@ -47,6 +56,18 @@ export async function testCuts({get,canvas,p,check,send,report,until,idle,tick})
   await cut(1,0,'run phone',p.roomPhone);
   await cut(-1,2,'run phone',p.labPhone);
   await cut(2,5,'run radio',p.targetRadioChannel,'run mic',p.targetMicPhrase);
+  // The receiver and the painter say the same sentence. Only the first
+  // is also shown on the LCD, so checking subtitles alone ends too early.
+  await until(()=>!get().terminal.body.textContent&&sub.textContent===captions['painter-echo'][0].text);
+  await until(()=>!sub.textContent&&!get().terminal.body.textContent);
+  recorder.disconnect();
+  const forward=[[0,'investigator',room.connected],[2,'researcher','Lab:/ · 调查员号码：'+p.roomPhone]];
+  const spoken=[...forward,[2,'researcher-return',''],
+    [0,'investigator-return',lab.receivedCall+'\n'+room.returnCall],...forward,
+    [2,'send',''],[5,'receive',p.targetMicPhrase],[5,'painter-echo','']];
+  const expected=spoken.map(([view,part,crt])=>[view,captions[part][0].text,crt]);
+  check(JSON.stringify(lines)===JSON.stringify(expected),'Unexpected captions/CRT '+JSON.stringify(lines));
+  await report('voice-subtitles',{takes:lines.length,cleared:true});
   for(let i=0;i<3;i++){
     const pixels=ctx.getImageData(0,i*h,w*4,h).data;
     for(let j=0;j<4;j++){

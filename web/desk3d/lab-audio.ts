@@ -1,5 +1,6 @@
-import { playNow } from './play-clock.ts';
 import * as T from 'three';
+import type { Turntable } from './turntable.ts';
+import type { RecordMode } from './record-mode.ts';
 import { propSurface } from './prop-surface.ts';
 import { timecode } from './countdown.ts';
 import type { OpticalDrive } from './optical-drive.ts';
@@ -13,7 +14,7 @@ export function remainingCD(audio:Pick<HTMLMediaElement,'duration'|'currentTime'
 
 // A single transport survives scene reloads. Neither playback nor platter speed
 // depends on the compositor clock, which can be frozen for reduced motion.
-export function labAudio(report:(message:string)=>void, onMedia?:(active:boolean)=>void){
+export function labAudio(deck:Turntable,report:(message:string)=>void, onMedia?:(active:boolean)=>void){
   const audio=new Audio();
   audio.onplaying=()=>onMedia?.(true);
   audio.onpause=audio.onended=()=>onMedia?.(false);
@@ -21,8 +22,6 @@ export function labAudio(report:(message:string)=>void, onMedia?:(active:boolean
   choose.type='file';
   choose.accept='audio/*';
   let source='';
-  let running=false;
-  let elapsed=0,start=0;
   function play(){
     const track=source;
     report('');
@@ -50,16 +49,13 @@ export function labAudio(report:(message:string)=>void, onMedia?:(active:boolean
   };
   function press(device:'motor'|'cd'){
     if(device==='motor'){
-      const now=playNow();
-      if(running)elapsed+=now-start;
-      else start=now;
-      running=!running;
+      deck.setPlaying(deck.mode==='stop');
     }else if(!source)choose.click();
     else if(audio.paused)play();
     else audio.pause();
   }
-  return {load,press,audio,get running(){return running},get seconds(){return remainingCD(audio)},
-    motorTime:(now:number)=>elapsed+(running?Math.max(0,now-start):0)};
+  return {load,press,audio,get running(){return deck.mode!=='stop'},get mode(){return deck.mode},
+    get seconds(){return remainingCD(audio)},motorTime:(now:number)=>deck.motorTime(now)};
 }
 
 export function vfd(){
@@ -157,8 +153,8 @@ export function audioRack(scene:T.Scene,camera:T.Camera,textures:Set<T.Texture>)
   function bindController(root:T.Object3D){
     panel=motorPanel(root,lamp.color);
   }
-  function pressMotor(on:boolean,now:number){
-    return panel?.press(on,now);
+  function pressMotor(mode:RecordMode,now:number){
+    return panel?.press(mode,now);
   }
   let previous=-1;
   let lastPlaying=false;
@@ -170,7 +166,7 @@ export function audioRack(scene:T.Scene,camera:T.Camera,textures:Set<T.Texture>)
     lastPlaying=playing;
     if(change&&pilot)pilot.color.setHex(playing?0xff6622:0x8a3217).multiplyScalar(playing?3:1);
     const time=transport.motorTime(now);
-    const pressing=panel?.update(now,transport.running,active);
+    const pressing=panel?.update(now,transport.mode,active);
     if(previous===time)return !!pressing||change;
     previous=time;
     rotor.rotation.y=spinRadians(time,rpm)%(2*Math.PI);

@@ -1,6 +1,10 @@
 import { playNow } from './play-clock.ts';
+import { PUZZLE_CONFIG as puzzle } from './puzzleConfig.ts';
+import room from './room-script.json' with {type:'json'};
+import lab from './lab-script.json' with {type:'json'};
 import * as T from 'three';
 import { BUTTON_MS, CONTACT } from './motor-controller.ts';
+import { recordMode } from './record-mode.ts';
 import { CASE_MS, CaseTransfer, cases } from './media-case.ts';
 import { mediaDevice } from './media-slot.ts';
 import { OpticalDrive } from './optical-drive.ts';
@@ -10,10 +14,13 @@ import { drink } from './desk-motion.ts';
 import { DISSOLVE_MS,SETTLE_MS,type CarriedPainting } from './archive-painting.ts';
 import { archive,archiveDiaryPath,linkRoom,cabinetAt } from './room-files.ts';
 import { fileDrawing } from './archive-transfer.ts';
+import type { LockCue } from './archive-lock.ts';
 import { drawing } from './artwork.ts';
+import { loosePrint } from './loose-print.ts';
+import { shotIndex } from './shots.ts';
 import type { StudioSequence,TurnPage } from './studio-motion.ts';
 import type { BookReading } from './book-binding.ts';
-import { diaryPath,folioPath } from './studio-files.ts';
+import { diaryPath,easelPath,folioPath } from './studio-files.ts';
 import type { Stage } from './stage';
 import type { SceneAction, SceneActionResult } from './scene-command-bus';
 import {
@@ -35,6 +42,7 @@ type ActiveRead = {
   key: string;
   motion: Motion;
   progress: number;
+  frame?:()=>void;
   returning: boolean;
   auto: boolean;
   duration:number;
@@ -47,11 +55,6 @@ type ActiveRead = {
 
 function firstObject(stage: Stage, key: string, index = 0): T.Object3D | undefined {
   return stage.interactive.get(key)?.[index];
-}
-
-function targetBookIndex(target?: string): number {
-  const match = /x07-y03-(\d+)/i.exec(target ?? '');
-  return match ? Math.max(0, Number(match[1]) - 1) : 3;
 }
 
 function cabinetKey(target?: string): string | undefined {
@@ -77,9 +80,14 @@ export class ScenePropController {
   private darkSince?:number;
   private refreshStart?:number;
   onReturn?:(key:string)=>void;
+  onLockCue?:(cue:LockCue)=>void;
 
   get viewing(){return !!this.activeRead}
   get openBook(){return this.activeRead?.book?.dir}
+  get holdingStudioBook(){
+    const key=this.activeRead?.key;
+    return !!this.stage?.studio&&(key==='diary'||key==='sketchbook');
+  }
   get receiverOut(){return !!(this.receiver||this.receiverTarget)}
   get receiverRaised(){return this.receiver===1&&this.receiverTarget===1}
   get returning(){return !!this.filing?.leaving||!!this.activeRead?.returning || (this.receiver>0&&!this.receiverTarget)}
@@ -186,10 +194,35 @@ export class ScenePropController {
     }else return this.moveDrawer(action.target);
   }
 
-  arriveWithPainting(art:CarriedPainting,blend:(amount:number)=>void,page=-1,name=''){
-    const album=this.stage?.album;
-    if(!album){blend(1);return}
+  private showPrint(stage:Stage,art:CarriedPainting,blend?:(amount:number)=>void){
+    const x=stage.shelf?.readingPosition??(stage.id===shotIndex(14)?-.49:.55);
+    const print=loosePrint(stage.scene,stage.camera,art,x);
+    if(!blend){
+      const result=this.sequence(print,'print');
+      this.activeRead!.frame=print.frame;
+      return result;
+    }
+    const duration=DISSOLVE_MS+SETTLE_MS;
+    print.arrive(0);
+    this.animate(duration,t=>{
+      blend(ramp(t*duration,0,DISSOLVE_MS));
+      print.arrive(ramp(t*duration,DISSOLVE_MS,duration));
+    },()=>{
+      this.cancelArrival=undefined;
+      this.activeRead={key:'print',motion:print.step,progress:1,returning:false,auto:false,
+        duration:print.duration,returnAt:Infinity,finish:print.finish,frame:print.frame};
+    });
+    this.cancelArrival=()=>{blend(1);print.finish()};
+  }
+
+  arriveWithPainting(art:CarriedPainting,blend:(amount:number)=>void,page=0,name=''){
+    const stage=this.stage,album=stage?.album;
+    if(!stage||!album){blend(1);return}
     this.selectDrawer(album.drawer);
+    if(page<0){
+      this.showPrint(stage,art,blend);
+      return;
+    }
     album.display(art);
     album.arrive(0);
     const duration=DISSOLVE_MS+SETTLE_MS;
@@ -276,6 +309,7 @@ export class ScenePropController {
     }
     this.stage?.album?.reset();
     this.stage?.journal?.reset();
+    this.stage?.padlock?.settle();
     this.stage?.studio?.reset();
     this.stage?.portableRadio?.reset();
     this.activeRead=this.animation=undefined;
@@ -308,6 +342,7 @@ export class ScenePropController {
     this.refreshStart=undefined;
     this.stage?.album?.reset();
     this.stage?.journal?.reset();
+    this.stage?.padlock?.settle();
     // The Room keeps its meshes when the camera turns back to the desk.
     this.selectDrawer();
     if(stage!==this.stage){
@@ -346,6 +381,7 @@ export class ScenePropController {
       this.stage?.refreshScreen(t);
       if(t>=1)this.refreshStart=undefined;
     }
+    this.activeRead?.frame?.();
     if(this.activeRead&&now>=this.activeRead.returnAt){
       this.onReturn?.(this.activeRead.key);
       this.closeRead(now);
@@ -381,10 +417,12 @@ export class ScenePropController {
       }
     }
     const turning = this.turntable.update(now);
+    if(this.turntable.ejected&&!this.turntable.swapping)this.turntable.syncSlot(true);
     // The spindle is hidden while playing. Only the tray and key need a full
     // frame rate. The rack invalidates the display on each second boundary.
     const optical = this.dvd.busy;
     this.dvd.update(now);
+    if(this.dvd.ejected&&!this.dvd.busy)this.dvd.syncSlot(true);
     const shelf=this.shelf;
     if(shelf){
       const ms=Math.max(0,now-shelf.start);
@@ -433,7 +471,7 @@ export class ScenePropController {
     if (!stage || !object) {
       return { handled: false, reply: '[error] 当前场景没有这个对象', description: `未找到可交互对象：${key}` };
     }
-    if(this.animation||this.activeRead)return {handled:false,reply:'[busy]',description:'请先放回当前道具。'};
+    if(this.animation||this.activeRead)return {handled:false,reply:'[busy]',description:room.putBackFirst};
     const isCup=key==='cup';
     // Lift the wide frame above the handle of the mug before moving left.
     const lift=key==='card'?.225:key==='photo1'?.286:key==='photo2'?.242:(key==='key'&&stage.album ? .31 : 0);
@@ -441,14 +479,16 @@ export class ScenePropController {
     const pose=angle('z',.027*side).multiply(angle('y',-.119*side))
       .multiply(angle('x',-.056)).multiply(orientation);
     book?.take(key,body??'');
-    const motion=isCup&&auto?drink(object,stage.camera):present(object,stage.camera,pose,book?.open,true,.74,true,lift,stage.shelf?.readingPosition,
-      key==='key'&&stage.shelf?.boxOpen?'key':undefined);
+    const offset=stage.album&&(key==='lock'||key==='key')?.55:stage.shelf?.readingPosition;
+    const motion=isCup&&auto?drink(object,stage.camera):present(object,stage.camera,pose,book?.open,true,.74,true,lift,offset,
+      key==='key'&&(stage.shelf?.boxOpen||stage.album)?'key':undefined);
     if(!book)stage.setInteractiveLive(true,object);
     const duration=isCup&&auto?2020:book?1650:1340;
     const read:ActiveRead={key,motion,progress:0,returning:false,auto,duration,returnAt:Infinity,finish:book?.restore};
     this.activeRead=read;
-    this.animate(duration,t=>{read.progress=t;motion(t)},now=>{if(auto)read.returnAt=now+3000});
-    return {reply:'[ok] 对象已移至镜头前',description:isCup?'现在时间比你更渴了。':auto?'':'输入 q、quit 或按 Esc 放回。'};
+    this.animate(duration,t=>{read.progress=t;motion(t)},now=>{if(auto)read.returnAt=now+(isCup?puzzle.cupHoldMs:3000)});
+    const hint=lab.heldArchive;
+    return {reply:'[ok] 对象已移至镜头前',description:auto||isCup?'':hint};
   }
 
   private closeRead(now=playNow()):SceneActionResult{
@@ -520,18 +560,22 @@ export class ScenePropController {
 
   private studioAction(action:SceneAction,studio:NonNullable<Stage['studio']>):SceneActionResult|undefined{
     const {kind,target='',args=[],paper,cwd}=action;
-    if(kind==='change-directory'){
-      if(this.activeRead?.book){
+    const prepare=kind==='run'&&target==='easel'&&!args.length;
+    if(kind==='change-directory'||prepare){
+      if(this.activeRead?.book||(prepare&&this.holdingStudioBook)){
+        if(!this.activeRead)return;
         this.activeRead.onDock=()=>this.studioAction(action,studio);
         this.closeRead();
         return;
       }
-      const sequence=studio.directory(cwd);
+      // Clear the physical sightline without changing the shell's path.
+      if(prepare)studio.preparePaper(true);
+      const sequence=studio.directory(prepare?easelPath:cwd);
       if(sequence)this.sequence(sequence);
     }else if(kind==='move'&&paper){
       this.sequence(studio.transfer(paper));
     }else if(kind==='run'&&target==='easel'){
-      if(args.length)this.sequence(studio.paint());
+      if(args.length)this.sequence(studio.paint(paper?.name));
     }else if(kind==='read'){
       if(target==='easel'&&args.length)return args[0]==='close'?this.closeRead():undefined;
       if(action.bookPage!==undefined){
@@ -549,6 +593,22 @@ export class ScenePropController {
     }
   }
 
+  releaseLock(withKey:boolean){
+    const lock=this.stage?.padlock;
+    if(!lock||this.executing||this.viewing||this.receiverOut)return false;
+    const previous=this.selectedDrawer;
+    const wait=withKey?this.drawerWait(lock.source):0;
+    const seq=lock.release(withKey,cue=>this.onLockCue?.(cue));
+    const total=wait+seq.duration;
+    this.animate(total,t=>{
+      if(t*total>=wait)seq.step((t*total-wait)/seq.duration);
+    },()=>{
+      seq.finish?.();
+      if(withKey)this.selectDrawer(previous);
+    });
+    return true;
+  }
+
   private run(target = '', args: string[] = []): SceneActionResult | undefined {
     const stage = this.stage;
     if (!stage) return undefined;
@@ -561,28 +621,24 @@ export class ScenePropController {
       return {reply:lamp.off?'[ok] 台灯已关闭':'[ok] 台灯已点亮'};
     }
     if(key==='cup'&&firstObject(stage,'cup'))return this.present('cup',0,angle('x',0),true);
-    if (key === 'key') return firstObject(stage,'key')?.visible ?
-      this.present('key',0,angle('z',Math.PI/2).multiply(angle('x',Math.PI/2)),true):undefined;
+    if(key==='key'&&stage.padlock)return {handled:this.releaseLock(true)};
     if (key === 'controller'||key==='player') {
-      if(key==='controller'&&!args[0])return;
-      const yes=key==='player'||/^(y|yes)$/i.test(args[0]??'');
-      if(yes&&this.turntable.ejected)return {handled:false,reply:'[error] player',description:'(empty)'};
+      const mode=recordMode(args[0]??(key==='player'?'play':''));
+      if(!mode)return;
+      if(mode!=='stop'&&this.turntable.ejected&&!this.turntable.swapping)this.turntable.syncSlot(true);
       const now=playNow();
-      const pressing=key==='controller'&&stage.rack?.pressMotor(yes,now);
-      this.turntable.setPlaying(yes,now,pressing?BUTTON_MS*CONTACT:0);
-      return {
-        reply: yes ? '[ok] 播放开始' : '[ok] 播放停止',
-        description: yes ? '黑胶唱片开始旋转，唱臂抬起并移向沟槽。' : '唱片停止旋转，唱臂抬起归位。',
-      };
+      const pressing=key==='controller'&&stage.rack?.pressMotor(mode,now);
+      this.turntable.setMode(mode,now,pressing?BUTTON_MS*CONTACT:0);
+      return {handled:true};
     }
     if (key === 'dvd') {
       if (!this.dvd.available) {
         return {
           handled: false, reply: '[error] 当前场景没有 DVD 播放机',
-          description: '请先进入 Lab 工作台。',
+          description: lab.wrongView,
         };
       }
-      if(this.dvd.ejected)return {handled:false,reply:'[error] DVD',description:'(empty)'};
+      if(this.dvd.ejected&&!this.dvd.busy)this.dvd.syncSlot(true);
       this.dvd.play();
       return {
         reply: '[ok] DVD 播放开始',
@@ -604,6 +660,12 @@ export class ScenePropController {
       return this.turnPage(action,book);
     }
     if (action.kind === 'quit') {
+      if(action.target==='easel'&&stage.studio){
+        stage.studio.preparePaper(false);
+        const restore=stage.studio.directory(action.cwd);
+        if(restore)this.sequence(restore);
+        return;
+      }
       if (action.target === 'phone') {
         this.hang();
         return;
@@ -621,6 +683,11 @@ export class ScenePropController {
       if(action.cwd===archiveDiaryPath&&action.bookPage!==undefined&&stage.journal){
         return this.openPage(action,'diary',stage.journal.read(action.target!));
       }
+      if(action.loosePrint&&action.paper){
+        const canvas=drawing(action.paper.name);
+        if(canvas)return this.showPrint(stage,{canvas,pigment:1});
+        return;
+      }
       if(action.scene==='Room'&&action.paper&&stage.album){
         this.liftAlbum(stage.album,action.paper.name,action.bookPage);
         return;
@@ -636,10 +703,19 @@ export class ScenePropController {
       if(action.scene==='Studio'&&action.cwd===folioPath&&/\.(?:png|jpe?g|webp)$/i.test(target)){
         return this.present('sketchbook',0,angle('x',.18));
       }
-      if (/^x07-y03-\d+(\.txt)?$/i.test(target)) {
-        return this.present('book:x07-y03', targetBookIndex(target), angle('y', Math.PI / 2));
+      if(stage.volumes&&/^x\d\d-y\d\d-\d+$/i.test(target)){
+        if(this.animation||this.activeRead)return {handled:false,reply:'[busy]',description:room.putBackFirst};
+        const lifted=stage.volumes.take(target,stage.camera,stage.shelf!.readingPosition);
+        if(!lifted)return; // An externally added text can lack a physical counterpart.
+        const {motion,restore}=lifted,duration=1530;
+        const read:ActiveRead={key:target,motion,progress:0,returning:false,auto:false,
+          duration,returnAt:Infinity,finish:restore};
+        this.activeRead=read;
+        this.animate(duration,t=>{read.progress=t;motion(t)});
+        return {description:lab.heldArchive};
       }
       if (target === 'key' || target === 'key.obj') return this.present('key', 0, angle('x', Math.PI / 2));
+      if((target==='lock'||target==='lock.obj')&&stage.padlock?.lock.visible)return this.present('lock');
       if (target === 'box'&&!stage.shelf?.boxOpen) return this.present('box', 0, angle('x', Math.PI / 2));
       if (target === 'papers') return this.present('papers', 0, angle('x', Math.PI / 2));
       return;
@@ -661,7 +737,7 @@ export class ScenePropController {
     if (action.kind === 'phone') {
       // The departing desk keeps the handset live until attach() retires it.
       // Do not restart a lift if the number was typed unusually quickly.
-      if(action.args?.[0]==='connected')return;
+      if(action.args?.[0]==='connected'||action.args?.[0]==='busy')return;
       this.receiverTarget = action.target === 'phone' ? 1 : 0;
       this.receiverTime=playNow();
       if (this.receiverTarget) stage.setInteractiveLive(true);
@@ -681,7 +757,7 @@ export class ScenePropController {
         const index=action.media?.index;
         const rack=firstObject(stage,'M-091');
         if(!(dvd?this.dvd.available:this.turntable.available))
-          return {handled:false,reply:'[error] '+device,description:'请先进入 Lab 工作台。'};
+          return {handled:false,reply:'[error] '+device,description:lab.wrongView};
         const blocked={handled:false,reply:'[busy]',description:device};
         if(this.dvd.busy||this.turntable.swapping||this.shelf)return blocked;
         const route=rack&&index!==undefined&&cases(rack,device)[index]

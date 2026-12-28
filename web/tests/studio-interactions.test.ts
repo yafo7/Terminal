@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import rooms from '#rooms';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as T from 'three';
@@ -28,7 +29,10 @@ function session(){
     action:a=>{actions.push(a)},present:()=>{}
   });
   function send(...lines:string[]){
-    for(const line of lines)bus.handle(line);
+    for(const line of lines){
+      bus.handle(line);
+      if(bus.painting)bus.update(performance.now()+puzzle.paintMs+1);
+    }
     return actions.at(-1)!;
   }
   return {bus,send,visits};
@@ -38,19 +42,19 @@ test('Studio uses resolved paper paths, previews the filed drawing, and clears i
   const {bus,send,visits}=session();
   assert.equal(bus.studioFiles.canvas,undefined);
   assert.equal(bus.studioFiles.folio,puzzle.portfolio.at(-1));
-  assert.equal(bus.studioFiles.diary[0].date,'2026-12-25');
-  const diary=send('cat diary/2026-12-25');
+  assert.equal(bus.studioFiles.diary[0].date,'061231');
+  const diary=send('cat diary/061231');
   assert.equal(diary.cwd,diaryPath);
-  assert.equal(diary.description,bus.studioFiles.diary[0].text);
+  assert.equal(diary.description,'翻到061231\n'+bus.studioFiles.diary[0].text);
   send('q','run easel','missing');
   assert.equal(bus.awaitingAnswer,true);
   assert.equal(bus.studioFiles.canvas,undefined);
-  send('draw diary/2026-12-25.txt');
-  assert.equal(bus.studioFiles.canvas,'dream.png');
-  assert.deepEqual(send('cd easel','mv dream.png ../sketchbook').paper,
-    {name:'dream.png',from:easelPath,to:folioPath});
+  send('draw diary/061231.txt');
+  assert.equal(bus.studioFiles.canvas,'hometown.png');
+  assert.deepEqual(send('cd easel','mv hometown.png ../sketchbook').paper,
+    {name:'hometown.png',from:easelPath,to:folioPath});
   assert.equal(bus.studioFiles.canvas,undefined);
-  assert.deepEqual(send('cat easel').paper,{name:'dream.png',from:folioPath});
+  assert.deepEqual(send('cat easel').paper,{name:'hometown.png',from:folioPath});
   bus.update(performance.now()+99999);
   assert.equal(bus.awaitingAnswer,true);
   send('n');
@@ -73,7 +77,7 @@ test('the three packaged prints are distinct from the easel painting',()=>{
   const images=[readFileSync(new URL('../desk3d/public'+puzzle.dreamNormalTexture,import.meta.url))];
   assert.equal(puzzle.portfolio.length,3);
   for(const name of puzzle.portfolio){
-    const image=readFileSync(new URL('../desk3d/public/assets/puzzle/'+name,import.meta.url));
+    const image=readFileSync(new URL('../desk3d/public/assets/puzzle/'+(name==='road.png'?'street.png':name),import.meta.url));
     assert.ok(image.equals(archive.get('Studio/sketchbook/'+name) as Buffer));
     assert.ok(!images.some(other=>image.equals(other)),name);
     images.push(image);
@@ -135,7 +139,7 @@ test('cd centres each closed book, cat opens it, quit closes in place and cd .. 
     assert.ok(!closed.equals(rest));
     const guard=objects.find(o=>o.name==='Drawing_paper.013');
     const parent=guard?.parent;
-    const read=desk.readBook(name,name==='diary'?'2026-12-25.txt':'coast_v03.png');
+    const read=desk.readBook(name,name==='diary'?'061231.txt':'coast_v03.png');
     read.step(.58);scene.updateMatrixWorld();const mid=root.matrix.clone();
     read.step(1);scene.updateMatrixWorld();
     assert.ok(!fastening.visible&&cover.rotation.z>3);
@@ -179,7 +183,7 @@ test('browsing all diary pages keeps the cover open and exits via the closed dir
   const leaves=diary.children.filter(o=>o.userData.part==='diary_page');
   const cover=diary.children.find(o=>o.userData.book_part==='cover')!;
   assert.ok(leaves.length>=bus.studioFiles.diary.length);
-  for(const i of [0,4,1,1,3,2]){
+  for(const i of [0,bus.studioFiles.diary.length-1,0,4,1,1,3,2]){
     const entry=bus.studioFiles.diary[i];
     const start=cues.length;
     send('cat '+entry.date);
@@ -241,7 +245,9 @@ test('locked diary uses its own entries, closes exactly in hand and docks before
   assert.equal(bus.cwd,'Room:/');
   assert.ok(!journal.holding&&!holder.visible);
   bus.unlockCb32();
-  journal.sync(diaryEntries({'1220.txt':'','1225.txt':''}));
+  const entries=diaryEntries(rooms.files[archiveDiaryPath]);
+  assert.deepEqual(entries.map(e=>e.date),['061231','061225','061223','061220','060327','040508']);
+  journal.sync(entries);
   bus.handle(enter);step(600);
   assert.equal(journal.progress,0);
   step(1700);
@@ -250,13 +256,13 @@ test('locked diary uses its own entries, closes exactly in hand and docks before
   const cover=book.children.find(o=>o.userData.book_part==='cover')!;
   const first=book.children.find(o=>o.userData.slot===0)!;
   assert.equal(cover.rotation.z,0);
-  action('cat 1225');
+  action('cat 061231');
   assert.equal(controller.openBook,archiveDiaryPath);
   assert.equal(first.rotation.z,0);
-  action('cat 1220.txt');
+  action('cat 061225.txt');
   assert.equal(first.rotation.z,Math.PI);
   assert.equal(cover.rotation.z,Math.PI);
-  action('cat 1225');
+  action('cat 061231');
   assert.equal(first.rotation.z,0);
   assert.deepEqual(cues,['lift','tie','hinge','page','page']);
   for(const quit of ['q','quit']){
@@ -265,22 +271,22 @@ test('locked diary uses its own entries, closes exactly in hand and docks before
     assert.equal(cover.rotation.z,0);
     assert.ok(!controller.viewing&&journal.holding&&holder.visible);
     assert.equal(bus.cwd,archiveDiaryPath);
-    action('cat 1220');
+    action('cat 061225');
   }
   action('cd ..');
   assert.equal(bus.cwd,'Room:/fileroom/cb3-2');
   assert.ok(!controller.viewing&&!journal.holding);
   assert.deepEqual(cues.slice(-3),['page','cover','settle']);
   match(holder.matrix,home);
-  action('cd diary');action('cat 1225');
-  bus.handle('cat 1220');step(150);
+  action('cd diary');action('cat 061231');
+  bus.handle('cat 061225');step(150);
   controller.returnToRest();step(2300);
   assert.ok(controller.returning&&journal.holding);
   step(1800);
   assert.ok(!controller.returning&&!journal.holding);
   match(holder.matrix,home);
-  action('cd ..');action('cd diary');action('cat 1225');
-  bus.handle('cat 1220');step(200);
+  action('cd ..');action('cd diary');action('cat 061231');
+  bus.handle('cat 061225');step(200);
   controller.resetFiles();step(3000);
   assert.ok(!journal.holding&&!holder.visible&&!controller.executing);
   assert.equal(cover.rotation.z,0);
@@ -349,12 +355,12 @@ function archiveFixture(){
   const home=holder.matrix.clone();
   const cwd='Room:/fileroom/cb4-1/sketchbook';
   const cmd=(kind:SceneAction['kind'],path=cwd)=>controller.handleAction({
-    kind,scene:'Room',cwd:path,target:kind==='quit'?undefined:kind==='read'?'dream.png':'cb4-1',
-    bookPage:kind==='read'?3:undefined,paper:kind==='read'?{name:'dream.png',from:cwd}:undefined
+    kind,scene:'Room',cwd:path,target:kind==='quit'?undefined:kind==='read'?'hometown.png':'cb4-1',
+    bookPage:kind==='read'?3:undefined,paper:kind==='read'?{name:'hometown.png',from:cwd}:undefined
   });
   const move=(path=cwd)=>controller.handleAction({
-    kind:'move',scene:'Room',cwd:path,target:'dream.png',args:['cb2-2'],
-    paper:{name:'dream.png',from:cwd,to:'Room:/fileroom/cb2-2'}
+    kind:'move',scene:'Room',cwd:path,target:'hometown.png',args:['cb2-2'],
+    paper:{name:'hometown.png',from:cwd,to:'Room:/fileroom/cb2-2'}
   });
   return {album,scene,lens,book,insert,guard,cover,tie,holder,home,controller,cues,drawer,link,cmd,move};
 }
@@ -433,7 +439,7 @@ test('filing a drawing clears the cover and CRT, seats the print before closing 
   t.mock.method(performance,'now',()=>now);
   const {album,scene,lens,insert,cover,guard,tie,holder,controller,cues,drawer,link,cmd,move}=archiveFixture();
   const bitmap={} as HTMLCanvasElement;
-  rememberDrawing('dream.png',bitmap);
+  rememberDrawing('hometown.png',bitmap);
   t.after(clearDrawings);
   const step=(ms:number)=>{
     for(let i=0;i<ms;i+=10)controller.update(now+=Math.min(10,ms-i));
@@ -509,8 +515,8 @@ test('paper and drawer sounds follow the page, rail and drop, with no generic mv
   controller.update(now+=2400);
   album.onCue=sound.studioCue;
   const cwd='Room:/fileroom/cb4-1/sketchbook';
-  sound.action({kind:'move',scene:'Room',cwd,target:'dream.png',args:['cb2-2'],
-    paper:{name:'dream.png',from:cwd,to:'Room:/fileroom/cb2-2'}});
+  sound.action({kind:'move',scene:'Room',cwd,target:'hometown.png',args:['cb2-2'],
+    paper:{name:'hometown.png',from:cwd,to:'Room:/fileroom/cb2-2'}});
   assert.equal(heard.length,0);
   move();
   for(let i=0;i<350;i++)controller.update(now+=20);
@@ -619,7 +625,7 @@ test('archive arrival holds open until quit, closes in hand and cancels cleanly 
 test('only the portrait sheet moves on cat easel, including reversal during lift',()=>{
   const {desk,scene,easel,sheet,home,camera}=fixture();
   const stand=easel.matrix.clone();
-  const read=desk.readPaper({name:'dream.png',from:easelPath});
+  const read=desk.readPaper({name:'hometown.png',from:easelPath});
   read.step(.42);scene.updateMatrixWorld();const mid=sheet.matrixWorld.clone();
   read.step(1);scene.updateMatrixWorld();
   const pt=sheet.getWorldPosition(new T.Vector3()).project(camera);
@@ -634,7 +640,7 @@ test('the print clears the left cover, docks in both directions and survives res
   desk.directory(folioPath)!.step(1);
   scene.updateMatrixWorld();
   const world=new T.Vector3();
-  const trip=desk.transfer({name:'dream.png',from:easelPath,to:folioPath});
+  const trip=desk.transfer({name:'hometown.png',from:easelPath,to:folioPath});
   const poses:T.Matrix4[]=[];
   for(let i=0;i<=100;i++){
     trip.step(i/100);scene.updateMatrixWorld();
@@ -643,7 +649,7 @@ test('the print clears the left cover, docks in both directions and survives res
     poses.push(sheet.matrixWorld.clone());
   }
   trip.finish?.();
-  const reverse=desk.transfer({name:'dream.png',from:folioPath,to:easelPath});
+  const reverse=desk.transfer({name:'hometown.png',from:folioPath,to:easelPath});
   for(let i=0;i<=100;i++){
     reverse.step(i/100);scene.updateMatrixWorld();
     match(sheet.matrixWorld,poses[100-i]);
@@ -699,13 +705,13 @@ test('the animation starts the brush, bindings and paper sounds exactly once per
     seq.finish?.();
     return heard.splice(0);
   };
-  assert.deepEqual(noise(desk.paint()),['brush','brush','brush','brush','brush']);
-  assert.deepEqual(noise(desk.transfer({from:easelPath,name:'dream.png',to:folioPath})),
+  assert.deepEqual(noise(desk.paint()),Array(8).fill('brush'));
+  assert.deepEqual(noise(desk.transfer({from:easelPath,name:'hometown.png',to:folioPath})),
     ['air','leaf','peel','leather','air','folio','card','cover']);
   const start={kind:'radio',target:'radio',scene:'Studio',cwd:'Studio:/'} as const;
   scene.action({...start,target:'xxx,yyy',args:['tuned']});
   assert.deepEqual(heard,['tune','station','static']);
-  assert.equal(startsAt*1000,LOCK_MS);
+  assert.equal(startsAt*1000,TURN_MS);
   scene.resetFiles();
 });
 
@@ -715,16 +721,16 @@ test('replacing one painting is isolated from other files and reset clears all i
   const empty={canvas:undefined,folio:'coast_v03.png',preview:undefined,diary:[]};
   desk.sync(empty);
   desk.replace(first);
-  desk.sync({...empty,canvas:'dream.png'});
-  assert.equal(drawing('dream.png'),first);
+  desk.sync({...empty,canvas:'hometown.png'});
+  assert.equal(drawing('hometown.png'),first);
   assert.equal(drawing(''),undefined);
-  rememberDrawing('2026-12-24.png',second);
-  desk.sync({...empty,canvas:'2026-12-24.png'});
-  assert.equal(drawing('dream.png'),first);
-  assert.equal(drawing('2026-12-24.png'),second);
+  rememberDrawing('041225.png',second);
+  desk.sync({...empty,canvas:'041225.png'});
+  assert.equal(drawing('hometown.png'),first);
+  assert.equal(drawing('041225.png'),second);
   clearDrawings();desk.reset();desk.sync(empty);
-  assert.equal(drawing('dream.png'),undefined);
-  assert.equal(drawing('2026-12-24.png'),undefined);
+  assert.equal(drawing('hometown.png'),undefined);
+  assert.equal(drawing('041225.png'),undefined);
 });
 
 test('contact cues reverse once, with no delayed sounds from a cancelled lift',()=>{

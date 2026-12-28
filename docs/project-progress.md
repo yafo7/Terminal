@@ -1,6 +1,6 @@
 # Terminal OK 项目进度
 
-> 本页记录早期 Unity 版本。现行版本请看 [三维 Web 工程和交接清单](technical/web-release.md) 与 [主线验收](design/main-puzzle-loop-check-2026-12-26.md)。
+> 本页记录早期 Unity 版本。现行版本请看 [12 月 27 日三室交接与验收](design/closing-2026-12-27.md) 和 [三维 Web 工程与 Windows 打包](technical/web-release.md)。
 
 更新于 2026-12-10。Unity 操作工作页《unity》负责实现与操作验证，本页将其中的交付情况与策划记录对齐。[当前策划](design/design-evolution.md) · [最新反馈 v0.19](design/history/v0.19-terminal-videocall-desktop-2026-12-10.md)
 

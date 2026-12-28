@@ -1,0 +1,913 @@
+{
+  "$schema": "script-game-acceptance-report/v1",
+  "schemaVersion": "1.0.0",
+  "status": "pass",
+  "buildHash": "99ece6480930454c553fce93896705a027a1c5a863ceb696db46c221f1eead8b",
+  "hashAlgorithm": "SHA-256",
+  "scope": "terminalOk1228 · 2026-12-28 · Windows x64 与正式网页。已实现内容的技术验收，不含未提供素材的审听、首次玩家盲测或其他硬件。",
+  "release": {
+    "name": "terminalOk1228",
+    "files": 73,
+    "bytes": 258428689,
+    "installedBytes": 513023722,
+    "sha256": "99ece6480930454c553fce93896705a027a1c5a863ceb696db46c221f1eead8b",
+    "exe": "132fdbe56e73daa37769e1b3045549ff052dab2b50af8beb4c22ab8d26bcc01e",
+    "asar": "8221fc44b5b5d07489323601ddf6efa819f5e84b732881c7aaaf25c7315a3057",
+    "gamefiles": false
+  },
+  "gates": [
+    {
+      "id": "content.manuscripts",
+      "category": "内容",
+      "status": "pass",
+      "requirement": "按语雀、交付目录与既有作者稿合并并保留原件",
+      "evidence": "118 份直入，4 份从 cb2-1 迁到 cb2-5。122 份合入档案与工作台逐份相同。另核验保护范围内的 1,426 个文件。",
+      "ownerSkill": "Terminal OK · 内容",
+      "repairInstruction": null
+    },
+    {
+      "id": "content.rooms",
+      "category": "内容",
+      "status": "pass",
+      "requirement": "核对所有正式目录和可读文本",
+      "evidence": "94 个目录，1,480 项可读内容，0 空正文。唯一空白便签单列为可写文件。",
+      "ownerSkill": "Terminal OK · 内容",
+      "repairInstruction": null
+    },
+    {
+      "id": "engine.release",
+      "category": "工程",
+      "status": "pass",
+      "requirement": "类型检查、自动化测试、构建及资产检查全部通过",
+      "evidence": "npm run acceptance:publish，见 routeCoverage.acceptance。",
+      "ownerSkill": "Terminal OK · 工程",
+      "repairInstruction": null
+    },
+    {
+      "id": "web.parity",
+      "category": "网页",
+      "status": "pass",
+      "requirement": "核对验收服务的每个静态资源和跨版本文件一致性",
+      "evidence": "验收服务 2,008 个文件，Windows 与网页 1,685 个同路径非 HTML 资源一致。",
+      "ownerSkill": "Terminal OK · 网页",
+      "repairInstruction": null
+    },
+    {
+      "id": "reader.books",
+      "category": "阅读",
+      "status": "pass",
+      "requirement": "藏书全文和所有书格可访问，归位无残留",
+      "evidence": "54 格、1,336 本、151 页目录、4,086 页正文。3D 逐格抽读，逐本验模型开合与可视范围。",
+      "ownerSkill": "Terminal OK · 阅读",
+      "repairInstruction": null
+    },
+    {
+      "id": "reader.archive",
+      "category": "阅读",
+      "status": "pass",
+      "requirement": "逐柜核对开合、翻页及操作后的内容",
+      "evidence": "20 柜、122 份、39 页目录、298 页正文。档案室 6 篇残本，画室 13 篇日记。",
+      "ownerSkill": "Terminal OK · 阅读",
+      "repairInstruction": null
+    },
+    {
+      "id": "route.main",
+      "category": "主线",
+      "status": "pass",
+      "requirement": "从开场到权限机结局贯通",
+      "evidence": "网页和桌面两端由开场进入主线，读取 x07-y03/4.txt，使用终局地址并检查通关标记。",
+      "ownerSkill": "Terminal OK · 主线",
+      "repairInstruction": null
+    },
+    {
+      "id": "route.expiry",
+      "category": "主线",
+      "status": "pass",
+      "requirement": "暂停跨过原截止时刻后恢复，超时文件复原",
+      "evidence": "Web 与桌面以真实 420 秒为一局。浏览器另做 6 个不同阶段的加速到期测试。",
+      "ownerSkill": "Terminal OK · 主线",
+      "repairInstruction": null
+    },
+    {
+      "id": "route.print",
+      "category": "拓图",
+      "status": "pass",
+      "requirement": "验证主线画作背光可读并检查灭灯表现",
+      "evidence": "6 种宽度的画面分别在开灯与关灯条件下测试。实测解码器只在亮灯时读出 07-03-4。",
+      "ownerSkill": "Terminal OK · 拓图",
+      "repairInstruction": null
+    },
+    {
+      "id": "media.runtime",
+      "category": "音画",
+      "status": "pass",
+      "requirement": "已有声音可解码、换盘与退出能正常执行",
+      "evidence": "Windows 已含 20 段音频。网页模拟了 4 秒临时 DVD，验证读盘退出、播放退出和自然结束，发行版未包含临时素材。",
+      "ownerSkill": "Terminal OK · 音画",
+      "repairInstruction": null
+    },
+    {
+      "id": "renderer.lifecycle",
+      "category": "渲染",
+      "status": "pass",
+      "requirement": "反复切场和释放后资源基线稳定",
+      "evidence": "六个实景视角三轮释放后均回落至 3 个几何体、4 张纹理、4 个程序。",
+      "ownerSkill": "Terminal OK · 渲染",
+      "repairInstruction": null
+    },
+    {
+      "id": "desktop.archive",
+      "category": "打包",
+      "status": "pass",
+      "requirement": "检查 ZIP 和中文解压路径并实测桌面版",
+      "evidence": "ASAR 逐文件相符，保留 key.obj、lock.obj。原目录与中文解压路径启动自检通过，在解压数据的私有副本内完成原生菜单、键盘、读写、超时与通关路线。",
+      "ownerSkill": "Terminal OK · 打包",
+      "repairInstruction": null
+    },
+    {
+      "id": "desktop.upgrade",
+      "category": "打包",
+      "status": "pass",
+      "requirement": "升级保留玩家编辑和主动移走的物品",
+      "evidence": "使用 12 月 27 日成品初始清单进行原件和修改副本对照，旧版初始目录升级无多余文件回流。",
+      "ownerSkill": "Terminal OK · 打包",
+      "repairInstruction": null
+    }
+  ],
+  "routeCoverage": {
+    "acceptance": {
+      "version": "v20261227-192414987",
+      "unit": {
+        "tests": 366,
+        "pass": 366,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "types": 2,
+      "models": 104,
+      "views": 16,
+      "playable": 6
+    },
+    "desktop": {
+      "packaging": [
+        {
+          "ok": true,
+          "width": 2139,
+          "height": 953,
+          "gl": true,
+          "status": "",
+          "input": true,
+          "files": true,
+          "menu": true,
+          "path": "Room:/fileroom$",
+          "disk": true
+        },
+        {
+          "ok": true,
+          "width": 2139,
+          "height": 953,
+          "gl": true,
+          "status": "",
+          "input": true,
+          "files": true,
+          "menu": true,
+          "path": "Room:/fileroom$",
+          "disk": true
+        }
+      ],
+      "menu": true,
+      "mainline": {
+        "ok": true,
+        "ms": 310707,
+        "disk": true
+      },
+      "timeout": {
+        "ok": true,
+        "ms": 444844,
+        "disk": true
+      },
+      "fullDirectoryCompare": 1700,
+      "externalEditRoundtrip": true,
+      "pausedBeyondDeadline": true,
+      "portfolioRestored": true,
+      "upgradedStockFilesKept": 15,
+      "editedFilesSurvive": 5,
+      "removedKeyRemainsAbsent": true
+    },
+    "stress": {
+      "rounds": 1500,
+      "inputs": 89019,
+      "resets": 1500,
+      "endings": 300,
+      "interrupted": 1200
+    },
+    "webAudit": {
+      "version": "v20261227-192414987",
+      "ok": 2008,
+      "total": 2008,
+      "bytes": 354006046,
+      "commonCount": 1685,
+      "diff": [],
+      "diffTotal": 0,
+      "byType": {
+        ".webp": 190,
+        ".html": 3,
+        ".txt": 1572,
+        ".js": 34,
+        ".ttf": 1,
+        ".css": 5,
+        ".glb": 118,
+        ".mp3": 8,
+        ".wav": 13,
+        ".device": 17,
+        ".json": 28,
+        ".png": 16,
+        "": 1,
+        ".obj": 2
+      },
+      "unexpected": []
+    },
+    "asar": {
+      "asar": true,
+      "generated": 1610,
+      "playerFiles": 1695,
+      "seedDirs": 94,
+      "desktop": 3,
+      "models": [
+        "desk.glb",
+        "library/M-078.glb",
+        "library/M-096.glb",
+        "library/M-102.glb",
+        "library/M-104.glb",
+        "sets/13/stage.glb",
+        "sets/15/stage.glb",
+        "sets/16/stage.glb"
+      ],
+      "objects": [
+        "Room/fileroom/cb3-2/lock.obj",
+        "Lab/bookshelf/x02-y02/box/key.obj"
+      ],
+      "html": [
+        "index.html"
+      ],
+      "zipHasSave": false
+    },
+    "browser": [
+      {
+        "scenario": "proof",
+        "width": 1440,
+        "run": "proof-1440-1798398013902",
+        "passed": true,
+        "checks": {
+          "n": 1480,
+          "empty": 0,
+          "scenes": 3
+        }
+      },
+      {
+        "scenario": "print",
+        "width": 1920,
+        "run": "print-1920-1798398016943",
+        "passed": true,
+        "checks": {
+          "dark": true,
+          "lit": [
+            "960 contrast 07-03-4",
+            "1024 contrast 07-03-4",
+            "1280 contrast 07-03-4",
+            "1366 contrast 07-03-4",
+            "1600 contrast 07-03-4",
+            "1920 contrast 07-03-4"
+          ],
+          "off": [
+            "960 —",
+            "1024 —",
+            "1280 —",
+            "1366 —",
+            "1600 —",
+            "1920 —"
+          ]
+        }
+      },
+      {
+        "scenario": "lifecycle",
+        "width": 1280,
+        "run": "lifecycle-1280-1798398412740",
+        "passed": true,
+        "checks": {
+          "baseline": {
+            "geometries": 3,
+            "textures": 4,
+            "programs": 4
+          }
+        }
+      },
+      {
+        "scenario": "gallery",
+        "width": 1920,
+        "run": "gallery-1920-1798398186337",
+        "passed": true,
+        "checks": {
+          "scenes": 16,
+          "order": [
+            1,
+            12,
+            13,
+            14,
+            15,
+            16,
+            7,
+            8,
+            9,
+            10,
+            11,
+            2,
+            3,
+            4,
+            5,
+            6
+          ]
+        }
+      },
+      {
+        "scenario": "journals",
+        "width": 1920,
+        "run": "journals-1920-1798398094027",
+        "passed": true,
+        "checks": {
+          "archive": 6,
+          "studio": 13
+        }
+      },
+      {
+        "scenario": "lock",
+        "width": 1920,
+        "run": "lock-1920-1798398124050",
+        "passed": true,
+        "checks": {
+          "key": true,
+          "deletion": true,
+          "reset": true,
+          "interrupted": true
+        }
+      },
+      {
+        "scenario": "archive",
+        "width": 1920,
+        "run": "archive-1920-1798398772235",
+        "passed": true,
+        "checks": {
+          "drawers": 20,
+          "count": 122,
+          "pages": 298,
+          "indices": 39
+        }
+      },
+      {
+        "scenario": "profile",
+        "width": 1440,
+        "run": "profile-1440-1798398225153",
+        "passed": true,
+        "checks": {
+          "cuts": 15
+        }
+      },
+      {
+        "scenario": "pages",
+        "width": 1366,
+        "run": "pages-1366-1798398249709",
+        "passed": true,
+        "checks": {
+          "name": "02.txt",
+          "pages": 102,
+          "restored": true
+        }
+      },
+      {
+        "scenario": "radio",
+        "width": 1280,
+        "run": "radio-1280-1798398255177",
+        "passed": true,
+        "checks": {
+          "channels": [
+            "AM720",
+            "FM97.5",
+            "AM97.5"
+          ],
+          "rooms": [
+            "Lab",
+            "Studio"
+          ]
+        }
+      },
+      {
+        "scenario": "controller",
+        "width": 1600,
+        "run": "controller-1600-1798398275180",
+        "passed": true,
+        "checks": {
+          "modes": [
+            "play",
+            "reverse",
+            "stop"
+          ],
+          "channels": 2,
+          "offsetErrorMs": 90,
+          "contacts": 6
+        }
+      },
+      {
+        "scenario": "dvd",
+        "width": 1440,
+        "run": "dvd-1440-1798398289789",
+        "passed": true,
+        "checks": {
+          "dvd": true
+        }
+      },
+      {
+        "scenario": "signal",
+        "width": 1440,
+        "run": "signal-1440-1798398315569",
+        "passed": true,
+        "checks": {
+          "interrupted": true,
+          "reduced": true
+        }
+      },
+      {
+        "scenario": "motion",
+        "width": 1600,
+        "run": "motion-1600-1798398359095",
+        "passed": true,
+        "checks": {
+          "frames": 1795
+        }
+      },
+      {
+        "scenario": "linear",
+        "width": 1280,
+        "run": "linear-1280-1798398385975",
+        "passed": true,
+        "checks": {
+          "frames": 1795
+        }
+      },
+      {
+        "scenario": "cycles",
+        "width": 1366,
+        "run": "cycles-1366-1798398432845",
+        "passed": true,
+        "checks": {
+          "roundtrips": [
+            {
+              "textures": 43,
+              "geometries": 754,
+              "programs": 52,
+              "heapMiB": 167
+            },
+            {
+              "textures": 43,
+              "geometries": 754,
+              "programs": 52,
+              "heapMiB": 185
+            },
+            {
+              "textures": 43,
+              "geometries": 754,
+              "programs": 52,
+              "heapMiB": 179
+            }
+          ]
+        }
+      },
+      {
+        "scenario": "album",
+        "width": 1440,
+        "run": "album-1440-1798398502450",
+        "passed": true,
+        "checks": {
+          "prints": 3
+        }
+      },
+      {
+        "scenario": "terminal",
+        "width": 1280,
+        "run": "terminal-1280-1798398590786",
+        "passed": true,
+        "checks": {
+          "reset": true
+        }
+      },
+      {
+        "scenario": "controls",
+        "width": 1440,
+        "run": "controls-1440-1798398695577",
+        "passed": true,
+        "checks": {
+          "restarted": true
+        }
+      },
+      {
+        "scenario": "story",
+        "width": 1440,
+        "run": "story-1440-1798398844431",
+        "passed": true,
+        "checks": {
+          "elapsed": 170708,
+          "checkpoints": [
+            {
+              "event": "playing",
+              "secondsRemaining": 420
+            },
+            {
+              "event": "key",
+              "secondsRemaining": 398
+            },
+            {
+              "event": "studio",
+              "secondsRemaining": 351
+            },
+            {
+              "event": "painting",
+              "secondsRemaining": 321
+            },
+            {
+              "event": "print",
+              "secondsRemaining": 277
+            },
+            {
+              "event": "ending",
+              "secondsRemaining": 250
+            }
+          ]
+        }
+      },
+      {
+        "scenario": "shelf",
+        "width": 1366,
+        "run": "shelf-1366-1798398828413",
+        "passed": true,
+        "checks": {
+          "bays": 54,
+          "poses": 1336,
+          "diary": true
+        }
+      },
+      {
+        "scenario": "expiry",
+        "width": 1440,
+        "run": "expiry-1440-1798399158559",
+        "passed": true,
+        "checks": {
+          "reopened": true,
+          "interruptedViews": [
+            1,
+            2,
+            1,
+            6,
+            4,
+            1
+          ],
+          "reloads": 6
+        }
+      },
+      {
+        "scenario": "timeout",
+        "width": 1280,
+        "run": "timeout-1280-1798399355196",
+        "passed": true,
+        "checks": {
+          "reopened": true,
+          "observations": [
+            310,
+            220,
+            129,
+            48
+          ],
+          "reloads": 1
+        }
+      }
+    ],
+    "catalogue": {
+      "drawers": {
+        "cb1-1": 7,
+        "cb1-2": 10,
+        "cb1-3": 9,
+        "cb1-4": 7,
+        "cb1-5": 7,
+        "cb2-1": 5,
+        "cb2-2": 0,
+        "cb2-3": 7,
+        "cb2-4": 5,
+        "cb2-5": 9,
+        "cb3-1": 5,
+        "cb3-2": 9,
+        "cb3-3": 6,
+        "cb3-4": 5,
+        "cb3-5": 5,
+        "cb4-1": 4,
+        "cb4-2": 6,
+        "cb4-3": 6,
+        "cb4-4": 5,
+        "cb4-5": 5
+      },
+      "readableText": 1476,
+      "photoCaptions": 4,
+      "writeOnlyNote": 1,
+      "orderedManuscripts": 122,
+      "books": 1336,
+      "diaryStudio": 13,
+      "diaryArchive": 6,
+      "folders": 94,
+      "workbench": 1841,
+      "draftsPreserved": 9
+    },
+    "audioChecks": {
+      "decoder": "FFmpeg · decoded to null output",
+      "web": 21,
+      "windows": 20,
+      "nonSilent": true,
+      "unauthoredSlots": {
+        "mp3": 7,
+        "mp4": 3
+      }
+    },
+    "textAudit": {
+      "checked": 1477,
+      "placeholders": [
+        "Lab/note.txt"
+      ],
+      "leaks": [],
+      "ending": [
+        "Lab/bookshelf/x07-y03/4.txt"
+      ],
+      "rawMismatch": [],
+      "substituted": [
+        "Room/card.txt",
+        "Lab/bookshelf/x02-y02/folder1/draw_your_dream.txt",
+        "Lab/bookshelf/x06-y03/1.txt"
+      ],
+      "scope": "扫描全部 .txt 正文与可写便签，核对发布正文、制作备注、旧占位地址和终局明文地址的唯一出处。"
+    }
+  },
+  "visualEvidence": [
+    {
+      "path": "../screenshots/terminalOk1228/address.jpg",
+      "sha256": "abb16749435b92739ab81c5082fe003dce59d478229ade05e10e9b3293afffa9"
+    },
+    {
+      "path": "../screenshots/terminalOk1228/cabinet.jpg",
+      "sha256": "71c18e7f928c7dafaf8313112764e30f3582e8d1c45e7a0ba43abe0bcb62e8ec"
+    },
+    {
+      "path": "../screenshots/terminalOk1228/diary-fragment.jpg",
+      "sha256": "3310ec19c58dbd961e46fa0b9a397a5beac857f6b272e3b7de1d93ad55fbb0c9"
+    },
+    {
+      "path": "../screenshots/terminalOk1228/first-page.jpg",
+      "sha256": "77cfdb2b4668465d4780ebac3eec7e5738a72c8b402b44e77399e0e5ccb121ca"
+    },
+    {
+      "path": "../screenshots/terminalOk1228/long-read.jpg",
+      "sha256": "1be9d49aaf72b40fe7ce06d8a94e6fdc6c4ebf0d60690c3f27c539901b93c0cc"
+    },
+    {
+      "path": "../screenshots/terminalOk1228/manuscript.jpg",
+      "sha256": "14bf9372a3fe5c51a685b8a31c0807594c2ef2c70caee0c63391c19298d2a448"
+    },
+    {
+      "path": "../screenshots/terminalOk1228/note.jpg",
+      "sha256": "d0f74d535d935dd38e2dd9331c9010932ab6e21a4915b6820270f63f404374dc"
+    },
+    {
+      "path": "../screenshots/terminalOk1228/open-book.jpg",
+      "sha256": "3f0db401811ceac900d3d71622593676b77a85ac9741337ca914d2909fab7cab"
+    },
+    {
+      "path": "../screenshots/terminalOk1228/radio.jpg",
+      "sha256": "4662d4e36478b806e2bfacb6031ce9a4fc2d251eda50e0fd435c07feca546b29"
+    },
+    {
+      "path": "../screenshots/terminalOk1228/signal.jpg",
+      "sha256": "5863f33d17e9155bd72d62d3c9847821890987fe3a94a1f56571136432f12260"
+    },
+    {
+      "path": "../screenshots/terminalOk1228/studio-diary.jpg",
+      "sha256": "09a2968485baabd1a81c5666b2e6cdbd90dc99a36e4e9b080e41a97aa5ba7ce3"
+    },
+    {
+      "path": "../screenshots/terminalOk1228/studio-reading.jpg",
+      "sha256": "758428aa4f61d2b2746ee64d60f176c329b2a84f87ab64eff568c76494cc09e3"
+    },
+    {
+      "path": "../screenshots/terminalOk1228/unlock.jpg",
+      "sha256": "f0ed6e930061a33f4fc30d06afaa6fe624687ad63fadba3152e7bbcc59953932"
+    },
+    {
+      "path": "../screenshots/terminalOk1228/views/01.webp",
+      "sha256": "aee3c1409368b29487cbe26095aac1037594e4870911de59259a6419a11afa74"
+    },
+    {
+      "path": "../screenshots/terminalOk1228/views/02.webp",
+      "sha256": "82ad54d4e5275eafe8e7dff019a305f1ac9e2131205dd1030956aea9402fef13"
+    },
+    {
+      "path": "../screenshots/terminalOk1228/views/03.webp",
+      "sha256": "95bbdba9489c4ae1b970ccbcff12aed09b1fc78ffb236607a5bc49a6f56bd209"
+    },
+    {
+      "path": "../screenshots/terminalOk1228/views/04.webp",
+      "sha256": "171d9ab06f85433413cd5e2ffedf7f791a27dd2874a343a61d9e736dd6f4d65a"
+    },
+    {
+      "path": "../screenshots/terminalOk1228/views/05.webp",
+      "sha256": "672bfa00cc0d287f0078701255c0eb91c80543465bff16abd8dcc7c10e2ae4e5"
+    },
+    {
+      "path": "../screenshots/terminalOk1228/views/06.webp",
+      "sha256": "a324a21750e91b40fe2c2349b5daf70cf41556a3d976402938eebe375b0f708a"
+    },
+    {
+      "path": "../screenshots/terminalOk1228/views/07.webp",
+      "sha256": "cf664194ab29d33f42d806a7e9516896bca3cca89a95ea030f27a36b23974532"
+    },
+    {
+      "path": "../screenshots/terminalOk1228/views/08.webp",
+      "sha256": "0afc0321a0c455e2951e3ebf2f0ca183533f368bffb5afccc4b42190b7004d2b"
+    },
+    {
+      "path": "../screenshots/terminalOk1228/views/09.webp",
+      "sha256": "4f8f4ea426c9586a20bf129a2adb4a7e66ab44728852cca8a46d4c2d22a05739"
+    },
+    {
+      "path": "../screenshots/terminalOk1228/views/10.webp",
+      "sha256": "53934c1a1de5c30373b96d13dd8525b3f8bb1575f4715c7bc20774681201b116"
+    },
+    {
+      "path": "../screenshots/terminalOk1228/views/11.webp",
+      "sha256": "e8ed7b5665e17e8487e3c7f75e91c72f2d14892e122740af7f39d15cdb392f1a"
+    },
+    {
+      "path": "../screenshots/terminalOk1228/views/12.webp",
+      "sha256": "4ae567ef562cb75d8cc1b69ae56a5d99c4a3271595efbfc451a743c0a80eb0d9"
+    },
+    {
+      "path": "../screenshots/terminalOk1228/views/13.webp",
+      "sha256": "de748df22030f238d561ff08bc6f2c7492e8c005b95cd14f31c8c7dce86474f4"
+    },
+    {
+      "path": "../screenshots/terminalOk1228/views/14.webp",
+      "sha256": "c6b5ebdd63481fedcb7dcf9c882328b6c62ee371e6e9e89e77e6857cfa0e8989"
+    },
+    {
+      "path": "../screenshots/terminalOk1228/views/15.webp",
+      "sha256": "dda9047975e534ad67f13c359716460a0a1b7467a7732afc48cd72e5fc8d18d0"
+    },
+    {
+      "path": "../screenshots/terminalOk1228/views/16.webp",
+      "sha256": "48fdb414ba3b2b840549eac37a51dd192927b8e9d224a0a407cb0589f6d81447"
+    },
+    {
+      "path": "../screenshots/terminalOk1228/vinyl.jpg",
+      "sha256": "389d6a1fa73fcb44241c547df86f8a9624f501fcd1d2171fc5c1a3eaf0457a6d"
+    }
+  ],
+  "pacingEvidence": [
+    {
+      "name": "加载三间房的文本数据",
+      "requests": {
+        "old": 260,
+        "actual": 2,
+        "equivalent": true
+      }
+    },
+    {
+      "name": "独立临时目录，使用相同初始清单，旧版与新版各 3 轮，取各轮平均值的中位数",
+      "trialCounts": {
+        "boot": 1,
+        "open": 1,
+        "interval": 6,
+        "write": 5,
+        "reset": 1
+      },
+      "stats": {
+        "before": {
+          "boot": {
+            "avgMs": 1798.26,
+            "reads": 30,
+            "stats": 9431
+          },
+          "open": {
+            "avgMs": 159.93,
+            "reads": 1476,
+            "stats": 1885
+          },
+          "interval": {
+            "avgMs": 120.34,
+            "reads": 1476,
+            "stats": 1885
+          },
+          "write": {
+            "avgMs": 119.83,
+            "reads": 1476.8,
+            "stats": 1889
+          },
+          "reset": {
+            "avgMs": 241.25,
+            "reads": 1576,
+            "stats": 9466
+          }
+        },
+        "after": {
+          "boot": {
+            "avgMs": 538.04,
+            "reads": 30,
+            "stats": 714
+          },
+          "open": {
+            "avgMs": 111.52,
+            "reads": 1476,
+            "stats": 1885
+          },
+          "interval": {
+            "avgMs": 21.72,
+            "reads": 0,
+            "stats": 1885
+          },
+          "write": {
+            "avgMs": 24.83,
+            "reads": 1,
+            "stats": 1889
+          },
+          "reset": {
+            "avgMs": 116.22,
+            "reads": 101,
+            "stats": 3782
+          }
+        }
+      }
+    },
+    {
+      "name": "1440 像素宽，含启动与首轮五次切换，峰值帧间隔取近似毫秒值。显卡、驱动、缓存均会影响结果。",
+      "baseline": "profile-1440-1798397504817",
+      "current": "profile-1440-1798398225153",
+      "baselineMaxFrameMs": 2625,
+      "releaseMaxFrameMs": 267
+    },
+    {
+      "name": "1920 像素宽，全部 16 机位",
+      "baseline": "gallery-1920-1798398046281",
+      "current": "gallery-1920-1798398186337",
+      "beforeMs": 45171,
+      "afterMs": 36095
+    }
+  ],
+  "accessibilityEvidence": [
+    {
+      "source": "controls",
+      "openingSubtitleLines": 3,
+      "nativeKeyboard": true,
+      "mouse": true,
+      "muteAndResume": true
+    },
+    {
+      "source": "signal",
+      "speechSubtitleChecks": 9,
+      "clearAfterSpeech": true,
+      "reducedMotion": true
+    },
+    {
+      "source": "reader",
+      "forward": "Ctrl+D",
+      "back": "Ctrl+U",
+      "indexPages": {
+        "books": 151,
+        "drawers": 39
+      },
+      "bodyPages": {
+        "books": 4086,
+        "drawers": 298
+      }
+    }
+  ],
+  "failuresByOwner": {},
+  "waivers": [],
+  "unresolved": [
+    "10 个唱片、广播和 DVD 媒体位仍待正式音视频，工作台中另有两项画家试音待听。",
+    "考古社证件使用交付的文字版。画册数量、支线扫码和整册传递按原附件保留为待确认扩展。",
+    "冷启动转场仍有短时长帧。未对不同配置的物理设备、人类首次玩家或手机摄像头重新实测。"
+  ],
+  "tools": [
+    {
+      "name": "evaluate-script-game/score-production.mjs",
+      "gate": "evaluation.inputs",
+      "result": "fail",
+      "appliesToRelease": false,
+      "reason": "项目没有通用评分器要求的 generated/20-design/gameplay-design.json。未伪造输入，使用实际 Three.js 构建和运行测试。"
+    }
+  ],
+  "completedAt": "2026-12-28T03:32:34+08:00"
+}

@@ -19,7 +19,7 @@ const page=readFileSync('scripts/proof.html','utf8')
   .replace('DATA_HERE',()=>JSON.stringify(items).replace(/</g,'\\u003c'));
 writeFileSync(out+'/TerminalSeven-proof.html',page);
 const records=items.map(r=>{
-  const {lines,capacity}=proofLayout(r.scene,r.cwd,r.body);
+  const {lines,capacity}=proofLayout(r.scene,r.cwd,r.body,r.kind==='cat');
   return [r.file,r.kind,String(lines),String(capacity),r.notes.join(' / ')];
 });
 const csv=[['相对 docs/example 的路径','类型','正文行数','首屏容量','校验结果'],...records]

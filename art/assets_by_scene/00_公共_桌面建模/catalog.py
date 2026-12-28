@@ -115,4 +115,5 @@ model(100,'画室落地窗',ROOM,16,'Picture window',yaw=15,rise=9)
 model(101,'画室小收音机',AV,16,'Pocket receiver',yaw=21,rise=9,tags='调频')
 model(102,'皮面日记本',PROP,16,'Pocket notebook',yaw=12,rise=63,tags='笔记本 黄铜 皮绳 蜡封 夹页')
 model(103,'画室双层窗帘',ROOM,16,'East velvet|East voile',yaw=12,rise=7)
+model(104,'长梁黄铜挂锁',PROP,12,yaw=-13,rise=9,tags='调查员 Room fileroom cb3-2 正面锁孔 拉丝黄铜 镀铬锁梁 锁芯')
 

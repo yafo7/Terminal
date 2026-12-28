@@ -72,7 +72,7 @@ test('archive tall stool supports the 54% symbol terminal on the camera axis',()
   for(const i of [0,2])
     assert.ok(Math.abs(stool.translation[i]-(crt.translation[i]+byName('Pedestal').translation[i]*crt.scale[i]))<.0001);
 });
-test('archive stool sits 3.5 m from the eye and the monitor clears both inner drawer fronts',()=>{
+test('archive stool sits 2.90 m from the eye and the monitor clears both inner drawer fronts',()=>{
   // The Right wall and the archive camera have matching axes and eye origins.
   const view=JSON.parse(read('sets/12/rig.json').toString()).views[0];
   function projectedWidth(part:string,parent:string){
@@ -83,14 +83,15 @@ test('archive stool sits 3.5 m from the eye and the monitor clears both inner dr
     return width*view.lens/(depth*view.width);
   }
   const stool=byName('Archive stool');
-  assert.ok(Math.abs(-stool.translation[2]-3.5)<1e-5);
-  assert.ok(Math.abs(projectedWidth('CRT / 06','CRT terminal')-.124)<.001);
+  assert.ok(Math.abs(-stool.translation[2]-2.90)<1e-5);
+  assert.ok(Math.abs(projectedWidth('CRT / 06','CRT terminal')-.151)<.001);
   const cabinet=byName('Cabinet 3');
   const drawer=byName('Drawer 3.3');
   const front=drawer.children.map((i:number)=>parts[i]).find((p:Part)=>p.name.startsWith('Drawer front'));
   const edge=scene.accessors[scene.meshes[front.mesh].primitives[0].attributes.POSITION];
   const gap=2*(cabinet.translation[0]+edge.min[0])/(-cabinet.translation[2]-drawer.translation[2]-edge.max[2]);
-  assert.ok(projectedWidth('ABS housing','CRT terminal')<gap*view.lens/view.width);
+  const clearance=(gap*view.lens/view.width-projectedWidth('ABS housing','CRT terminal'))/2;
+  assert.ok(clearance>.018,'Keep a visible strip between the housing and the inner drawers');
 });
 test('the radio has one live UV face and no fixed digit geometry in both exports',()=>{
   const model=read('library/M-009.glb');

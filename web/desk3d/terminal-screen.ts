@@ -4,7 +4,8 @@ import type { DvdScreen } from './dvd-screen';
 import type { IntroFrame } from './opening';
 import { DirectoryIndex, directoryCols, pageStep, type DirectoryLookup } from './directory-index';
 import { caretAt, commandPrefix, consoleFace, crtFamily, cell, cellWidth, palettes, pitch, text, wrap, type Row } from './phosphor';
-import {panelLayout,panelSize} from './panel-layout';
+import {lastPageStart,lessonLayout,pageStart,panelLayout,panelProse,panelSize,prosePage} from './panel-layout';
+import {noteCapacity} from './lab-note';
 
 // Canvas textures do not repaint when a font loads. Resolve the shared face
 // once, before the cat glyph probe and the first frame of any room.
@@ -40,7 +41,8 @@ export class TerminalScreen {
   private reading=false;
   private guide:Row[]=[];
   private offset=0;
-  private maxOffset=0;
+  private lastPage=0;
+  private fullPage=false;
   private capacity=1;
   private pending=true;
   private blink=true;
@@ -48,9 +50,13 @@ export class TerminalScreen {
   private composing=false;
   private locked=false;
   private executing=false;
+  private nextLesson?:IntroFrame;
+  private quiet=false;
   private caretTime=0;
   private anchor={x:.1,y:.9};
   private readonly cols:number;
+  private readonly textCols:number;
+  private textInset:number;
   private readonly width:number;
   private readonly height:number;
   private readonly edge:number;
@@ -66,6 +72,8 @@ export class TerminalScreen {
     const lcd=display==='Studio';
     const size=panelSize(display);
     this.cols=size.cols;
+    this.textCols=size.textCols;
+    this.textInset=size.textInset;
     this.directory=new DirectoryIndex(directoryCols(display));
     this.width=size.width;
     this.height=size.height;
@@ -117,9 +125,8 @@ export class TerminalScreen {
     this.pending=true;
   }
   get waiting(){return this.input.readOnly}
-  get readingLongText(){return this.reading&&this.maxOffset>0}
-  // The diary uses the same UTF-16 range as the CRT, including paragraph
-  // breaks but without hard-coding the width or height of a particular lens.
+  get readingLongText(){return this.reading&&this.lastPage>0}
+  // Excerpt synchronised with the current CRT rows, including paragraphs.
   get readingExcerpt(){
     if(!this.readingLongText)return;
     const rows=this.sceneRows.slice(this.offset,this.offset+this.capacity);
@@ -127,38 +134,48 @@ export class TerminalScreen {
     const last=rows.reverse().find(row=>row.cells.length)?.cells.at(-1);
     return first&&last?this.body.textContent.slice(first.index,last.index+last.char.length):'';
   }
-  present({cwd,entries,command,reply,description}:TerminalFrame,lesson=false){
+  present({cwd,entries,command,reply,description,lockedBy,quiet,listing}:TerminalFrame,lesson=false){
+    this.quiet=!!quiet&&!this.input.value;
     this.archive=cwd.startsWith('Room:/fileroom');
     this.prompt.textContent=cwd+'$';
-    if(this.directory.set(cwd,entries))this.refreshIndex();
+    if(this.directory.set(cwd,entries,listing))this.refreshIndex();
     this.pending=true;
     if(lesson)return;
     this.reading=/^cat\s/i.test(command)&&reply.startsWith('[ok]');
     const question=reply.startsWith('do u want')?reply:'';
-    this.replace({command,reply,description:[question,description].filter(Boolean).join('\n')},false);
+    this.replace({command,reply,description:[question,description,lockedBy&&'['+lockedBy+']'].filter(Boolean).join('\n')},false);
   }
   showOpening(frame:IntroFrame,locked:boolean){
     this.reading=false;
-    this.replace(frame,locked);
+    // A lesson that names a command is also an invitation to type it.
+    // Keep it off the glass until the same input lock releases the cursor.
+    this.nextLesson=frame.hint&&this.executing&&!locked?frame:undefined;
+    this.replace(this.nextLesson?{command:'',reply:'',description:''}:frame,locked);
   }
   private replace(frame:IntroFrame,locked:boolean){
-    const {description,progress,hint}=frame;
+    const {description,guide,hint}=frame;
     this.locked=locked;
     this.input.readOnly=locked||this.executing;
-    this.body.textContent=[description,progress,hint&&hint+'  ↵ Enter'].filter(Boolean).join('\n');
-    const cols=/^help$/i.test(frame.command)?Math.max(this.cols,...description.split('\n').map(cellWidth)):this.cols;
-    this.sceneRows=wrap([{text:description,ink:this.ink}],undefined,cols);
-    this.guide=hint?wrap([{text:(progress??'')+'\n',ink:this.ink},{text:'> '+hint+'    [Enter]',ink:this.stripe}],undefined,this.cols):[];
+    this.body.textContent=[description,guide,hint&&hint+'  ↵ Enter'].filter(Boolean).join('\n');
+    const lesson=hint?lessonLayout(description,guide??'',hint,this.textCols):undefined;
+    const prose=panelProse(this.display,lesson?.body??description,this.ink,this.reading,!lesson&&/^help$/i.test(frame.command));
+    this.sceneRows=prose.rows;
+    this.textInset=prose.inset;
+    this.fullPage=prose.full;
+    this.guide=lesson?wrap([{text:lesson.hints.join('\n'),ink:this.stripe}],undefined,this.textCols):[];
     this.offset=0;
+    this.lastPage=0;
     this.pending=true;
   }
   setExecuting(value:boolean){
     if(this.executing===value)return;
     this.executing=value;
     this.input.readOnly=this.locked||value;
+    if(!value&&this.nextLesson)this.showOpening(this.nextLesson,false);
     this.pending=true;
   }
   private changed(){
+    if(this.input.value||this.composing)this.quiet=false;
     this.caretTime=playNow();
     this.pending=true;
   }
@@ -191,6 +208,7 @@ export class TerminalScreen {
     this.replace({command:'',reply:'',description:''},false);
   }
   resetFiles(){
+    this.nextLesson=undefined;
     this.history=[];
     this.historyIndex=0;
     this.input.value=this.draft='';
@@ -209,7 +227,10 @@ export class TerminalScreen {
     this.input.setSelectionRange(result.caret,result.caret);
   }
   scroll(lines:number){
-    this.offset=Math.max(0,Math.min(this.maxOffset,this.offset-lines));
+    // The wheel stops when the final line comes into view. From a partial
+    // keyboard page, scrolling up still moves one wheel step at a time.
+    const limit=Math.max(this.offset,this.sceneRows.length-this.capacity);
+    this.offset=Math.max(0,Math.min(limit,this.offset-lines));
     this.pending=true;
   }
   key(e:KeyboardEvent){
@@ -218,8 +239,10 @@ export class TerminalScreen {
     if(step){
       e.preventDefault();
       if(this.waiting||composing)return;
-      if(this.readingLongText)this.scroll(-step*this.capacity);
-      else if(this.directory.turn(step))this.refreshIndex();
+      if(this.readingLongText){
+        this.offset=pageStart(this.offset,this.capacity,step,this.lastPage);
+        this.pending=true;
+      }else if(this.directory.turn(step))this.refreshIndex();
       return;
     }
     if(composing)return;
@@ -239,7 +262,7 @@ export class TerminalScreen {
       this.draft='';
       if(line&&this.history.at(-1)!==line)this.history.push(line);
       this.historyIndex=this.history.length;
-      if(line)this.submit(line);
+      if(line||this.display==='Lab'||this.display==='Studio')this.submit(line);
     }else if(e.key==='Tab'&&!e.shiftKey){
       e.preventDefault();
       this.complete();
@@ -277,7 +300,7 @@ export class TerminalScreen {
       {text:raw.slice(0,a),ink:this.commandInk},
       {text:raw.slice(a,b),ink:this.commandInk,selected:true},
       {text:raw.slice(b),ink:this.commandInk},
-      {text:ghost,ink:this.commandInk+'88'}
+      {text:ghost,ink:this.commandInk+'68'}
     ],undefined,this.cols);
     const {row,col}=caretAt(lines,prompt.length+a,this.cols);
     const count=Math.min(3,Math.max(row+1,lines.length));
@@ -291,6 +314,26 @@ export class TerminalScreen {
         this.display==='Lab'?undefined:this.inputInk,this.display==='Lab'?undefined:palettes[this.display].paper);
     }
     const cx=this.indent+col*cell,cy=baseline+(row-start)*pitch;
+    const digits=this.display==='Lab'&&raw.match(/^\s*echo\s+['"]?(0x[0-9a-f]+|\d+)/i)?.[1].length;
+    const badge=digits&&digits>=noteCapacity?digits+'/'+noteCapacity:ghost?'Tab':'';
+    if(badge){
+      const tail=lines[start+count-1]?.cells.at(-1);
+      const used=Math.max((tail?.x??0)+(tail?.width??0),row===start+count-1?col+1:0);
+      const width=(badge.length+1)*cell*.8;
+      const x=this.width-this.indent-width;
+      if(this.indent+(used+1)*cell<x){
+        ctx.save();
+        ctx.fillStyle=this.inputInk;
+        ctx.globalAlpha=.8;
+        ctx.fillRect(x,baseline+(count-1)*pitch+4,width,pitch-8);
+        ctx.font='bold 28px '+consoleFace;
+        ctx.fillStyle=palettes[this.display].paper;
+        ctx.textAlign='center';
+        ctx.textBaseline='middle';
+        ctx.fillText(badge,x+width/2,baseline+(count-.47)*pitch);
+        ctx.restore();
+      }
+    }
     this.anchor.x=cx/this.width;this.anchor.y=(cy+pitch)/this.height;
     if(this.blink&&a===b&&!waiting){
       ctx.fillStyle=ctx.strokeStyle=this.inputInk;
@@ -300,13 +343,13 @@ export class TerminalScreen {
     return baseline;
   }
 
-  private drawLine(row:Row,y:number,size:number,right=false){
+  private drawLine(row:Row,y:number,size:number,right=false,inset=this.indent){
     const last=row.cells.at(-1);
     if(!last)return;
     const width=(last.x+last.width)*cell;
-    const fit=Math.min(size,(this.width-2*this.indent)/width);
+    const fit=Math.min(size,(this.width-2*inset)/width);
     this.ctx.save();
-    this.ctx.translate(right?this.width-this.indent-width*fit:this.indent,y);
+    this.ctx.translate(right?this.width-inset-width*fit:inset,y);
     this.ctx.scale(fit,size);
     text(this.ctx,row,0,0,this.distant);
     this.ctx.restore();
@@ -320,7 +363,8 @@ export class TerminalScreen {
       ctx.fillRect(this.edge,y+thickness/4,this.width-this.edge*2,thickness/2);
     };
     const lcd=this.display==='Studio';
-    const {height,rule,lower,gap,upper,top,end,capacity}=panelLayout(this.display,this.height,baseline,this.guide.length);
+    const {height,rule,lower,gap,upper,top,end,capacity,linePitch,pageHeight}=
+      panelLayout(this.display,this.height,baseline,this.guide.length,this.sceneRows.length,this.fullPage);
     const size=(this.cols+1)/directoryCols(this.display);
     const linesHeight=(this.pageNumber?3:this.index.length)*pitch*size;
     ctx.fillStyle=this.stripe;
@@ -350,16 +394,17 @@ export class TerminalScreen {
     this.index.forEach((row,i)=>this.drawLine(row,indexTop+i*pitch*size,size));
     if(this.pageNumber)this.drawLine(this.pageNumber,indexTop+2*pitch*size,size,true);
 
-    this.guide.forEach((row,i)=>text(ctx,row,end+i*pitch,this.indent,this.distant));
+    this.guide.forEach((row,i)=>text(ctx,row,end+i*pitch,this.textInset,this.distant));
+    const atEnd=this.lastPage>0&&this.offset===this.lastPage;
     this.capacity=capacity;
-    this.maxOffset=Math.max(0,this.sceneRows.length-this.capacity);
-    this.offset=Math.min(this.offset,this.maxOffset);
-    this.sceneRows.slice(this.offset,this.offset+this.capacity).forEach((row,i)=>this.drawLine(row,top+i*pitch,1));
-    if(this.maxOffset){
-      const h=this.capacity*pitch;
-      const thumb=Math.max(12,h*this.capacity/this.sceneRows.length);
-      ctx.fillStyle=this.ink;
-      ctx.fillRect(this.width-this.edge-6,top+(h-thumb)*this.offset/this.maxOffset,5,thumb);
+    this.lastPage=lastPageStart(this.sceneRows.length,this.capacity);
+    this.offset=atEnd?this.lastPage:Math.min(this.offset,this.lastPage);
+    this.sceneRows.slice(this.offset,this.offset+this.capacity).forEach((row,i)=>
+      this.drawLine(row,top+i*linePitch,1,false,this.textInset));
+    if(pageHeight){
+      const number=prosePage(this.sceneRows.length,capacity,this.offset);
+      const row=wrap([{text:number,ink:this.ink}],undefined,this.cols)[0];
+      this.drawLine(row,upper-pageHeight-2,size,true);
     }
   }
   paint(now:number,reduced:boolean,topBar:string,movie?:DvdScreen){
@@ -369,6 +414,8 @@ export class TerminalScreen {
       this.pending=true;
       return movie.paint(this.ctx,this.width,this.height,now);
     }
+    if(this.input.value)this.quiet=false;
+    if(this.quiet&&!this.pending)return false;
     const blink=!this.capturing||reduced||(now-this.caretTime)%1030<615;
     if(!this.pending&&blink===this.blink&&topBar===this.topBar)return false;
     this.topBar=topBar;
@@ -377,7 +424,7 @@ export class TerminalScreen {
     const ctx=this.ctx;
     ctx.fillStyle=palettes[this.display].paper;
     ctx.fillRect(0,0,this.width,this.height);
-    this.drawPanels(this.drawInput());
+    if(!this.quiet)this.drawPanels(this.drawInput());
     return true;
   }
 }

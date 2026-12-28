@@ -1347,5 +1347,18 @@
     ],
     "triangles": 17632,
     "bytes": 1224896
+  },
+  {
+    "id": "M-104",
+    "name": "长梁黄铜挂锁",
+    "category": "日常道具",
+    "yaw": -13,
+    "rise": 9,
+    "tags": "调查员 Room fileroom cb3-2 正面锁孔 拉丝黄铜 镀铬锁梁 锁芯",
+    "scenes": [
+      12
+    ],
+    "triangles": 13880,
+    "bytes": 1191960
   }
 ]

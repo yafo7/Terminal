@@ -279,6 +279,11 @@ if '--index-only' not in args:
     batches=defaultdict(list)
     for rec in items:
         if not targets or rec['id'] in targets:
+            # The lock uses physical drawer coordinates and two moving pivots.
+            # Build it before any source scene is opened, without rebasing it.
+            if rec['id']=='M-104':
+                runpy.run_path(str(here.parent/'幕0_场景10_Room'/'padlock.py'))
+                continue
             source=13 if rec['id']=='M-067' else rec['source']
             batches[source].append(rec)
     for src,records in batches.items():
@@ -314,7 +319,8 @@ if '--partial' not in args:
     temp.replace(index)
     if not targets or 'M-102' in targets:
         entries=[]
-        for f in sorted((root/'docs/example/Studio/diary').glob('????-??-??.txt'),reverse=True):
+        for f in sorted((root/'docs/example/Studio/diary').glob('*.txt'),reverse=True):
+            if len(f.stem)!=6 or not f.stem.isdigit():continue
             text=f.read_text(encoding='utf-8-sig').split('【待作者')[0].strip()
             entries.append(dict(date=f.stem,text=text))
         (dest/'diary.json').write_text(json.dumps(entries,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')

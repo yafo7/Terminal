@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>文案工作台 · Terminal OK</title>
+<link rel="icon" href="/mark.svg">
+<link rel="stylesheet" href="/style.css">
+<script src="/proof.js" defer></script>
+<script src="/desk.js" defer></script>
+</head>
+<body>
+<div id="desk">
+ <aside id="rail">
+  <div class="brand"><img src="/mark.svg" width="32" height="32" alt=""><div><b>Terminal OK</b><small>文案工作台</small></div><button data-do="closemenu" class="mobile onlyIcon" aria-label="关闭菜单" data-ico="x"></button></div>
+  <nav id="routes" aria-label="工作区"></nav>
+  <div id="progress"></div>
+ </aside>
+ <button class="shade" data-do="closemenu" aria-label="关闭菜单"></button>
+ <header>
+  <button class="mobile onlyIcon" data-do="menu" aria-label="展开菜单" data-ico="menu"></button>
+  <div id="crumb"></div>
+  <label id="search"><span data-ico="search"></span><input type="search" id="q" placeholder="搜索文案、指令或路径" autocomplete="off" aria-label="全局搜索"><kbd>Ctrl K</kbd></label>
+  <button id="saved" data-do="save" title="自动保存到本地 · Ctrl S"></button>
+  <button data-do="new" class="btn" id="newSlot"><span data-ico="plus"></span>新增</button>
+  <button data-do="export" class="btn dark" id="handoff"><span data-ico="out"></span>导出</button>
+ </header>
+ <main id="workspace">
+  <section id="browser" aria-label="文案位置">
+   <div class="viewbar"><div id="viewtitle"></div><div id="viewmode" class="switch"></div></div>
+   <div id="photo"></div>
+   <div id="filterbar"></div>
+   <div id="rows" tabindex="-1"></div>
+  </section>
+  <section id="editor" aria-label="写作区"></section>
+ </main>
+</div>
+<dialog id="modal"></dialog>
+<div id="toast" aria-live="polite"></div>
+<noscript>打开工作台需要启用 JavaScript。</noscript>
+</body>
+</html>

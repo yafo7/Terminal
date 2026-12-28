@@ -114,7 +114,9 @@ export function present(obj:T.Object3D,camera:T.PerspectiveCamera,orientation:T.
       b.expandByPoint(v.fromBufferAttribute(pos,i).applyMatrix4(localToEye));
   });
   const span=b.getSize(new T.Vector3());
-  const factor=sizeY/Math.max(span.y/.70+span.z*.32,span.x/((shelfX===undefined?.74:.405)*camera.aspect)+span.z*.32);
+  const height=shelfPart==='key'?.43:.70;
+  const width=shelfPart==='key'?.26:shelfX===undefined?.74:.405;
+  const factor=sizeY/Math.max(span.y/height+span.z*.32,span.x/(width*camera.aspect)+span.z*.32);
   const offset=b.getCenter(new T.Vector3()).applyQuaternion(view).multiplyScalar(factor);
   const dest=parent.worldToLocal(center.sub(offset)),scale=s.clone().multiplyScalar(factor);
   const exit=p.clone();

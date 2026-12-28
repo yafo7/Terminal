@@ -97,7 +97,11 @@ function checkColumns(names:string[],cols:number){
 test('column starts match on all CRTs and across cabinet, shelf and media pages',()=>{
   for(const scene of ['Room','Lab','Studio'] as const){
     const rows=checkColumns(files.names(roots[scene]),directoryCols(scene));
-    assert.equal(rows.length,2);
+    assert.equal(rows.length,scene==='Lab'?3:2);
+    const index=new DirectoryIndex(directoryCols(scene));
+    index.set(roots[scene],files.names(roots[scene]));
+    assert.equal(index.label,'');
+    assert.deepEqual(index.visible,rows);
     assert.ok(rows[1].split(/ {2,}/).length>=2);
   }
   for(const path of [fileRoom,'Lab:/bookshelf','Lab:/workbench/cd-rack']){
@@ -121,6 +125,28 @@ test('mixed-width names align on the glass when files change without breaking co
     assert.deepEqual(index.visible,rows.slice(0,2));
     assert.equal(index.complete('cat last i',10)?.value,'cat last item.txt');
   }
+});
+
+test('a new argument or path segment needs its own prefix before preview or Tab can search',()=>{
+  const index=indexFor(fileRoom);
+  const noLookup=()=>assert.fail('searched without a name prefix');
+  for(const value of ['', ' ', 'cat ', 'cd   ', 'run ', 'mount ', 'umount ', 'cat "', "cd '",
+    'mv ', 'mv file.txt ', 'mv file.txt "', 'echo hi >', 'echo hi >  ',
+    'cd /', 'cat ../', 'cd Room:/', 'cat fileroom/cb1-2/', 'cat cb1-2\\', 'mv file.txt ../']){
+    assert.equal(index.preview(value,value.length,noLookup),'',value);
+    assert.equal(index.complete(value,value.length,noLookup),undefined,value);
+  }
+  assert.equal(index.complete('mv  player',3,noLookup),undefined);
+  assert.equal(index.complete('cat cb1-2/note020501.txt','cat cb1-2/'.length,noLookup),undefined);
+});
+
+test('a completed match does not preview a longer sibling until the player cycles explicitly',()=>{
+  const index=new DirectoryIndex(52);
+  index.set('Room:/',['one.txt','one.txt.bak']);
+  const first=index.complete('cat o',5)!;
+  assert.equal(first.value,'cat one.txt');
+  assert.equal(index.preview(first.value,first.caret),'');
+  assert.equal(index.complete(first.value,first.caret)?.value,'cat one.txt.bak');
 });
 
 test('Tab cycles across invisible matches without turning the page and preserves the other mv operand',()=>{
@@ -147,7 +173,7 @@ test('Tab cycles across invisible matches without turning the page and preserves
   assert.equal(index.complete('run mi',6),undefined);
 });
 
-test('scoped completion respects room and cabinet locks; help and ls preserve the page, cd resets it',()=>{
+test('scoped completion respects locks and cd restores the parent listing page',()=>{
   const index=new DirectoryIndex(52);
   let body='';
   const bus=new SceneCommandBus({
@@ -162,7 +188,7 @@ test('scoped completion respects room and cabinet locks; help and ls preserve th
   bus.handle('ls');
   assert.equal(index.label,'2/2');
   const complete=(s:string)=>index.complete(s,s.length,path=>bus.completionEntries(path))?.value;
-  assert.equal(complete('cat cb1-2/no'),'cat cb1-2/note21.txt');
+  assert.equal(complete('cat cb1-2/no'),'cat cb1-2/note020501.txt');
   assert.equal(complete('cat ../ca'),'cat ../card.txt');
   assert.equal(complete('cat Lab:/no'),undefined);
   assert.equal(complete('cd cb3-2/di'),undefined);
@@ -170,8 +196,14 @@ test('scoped completion respects room and cabinet locks; help and ls preserve th
   assert.equal(index.label,'2/2');
   assert.equal(bus.cwd,fileRoom);
   bus.handle('cd cb1-2');
-  assert.equal(index.label,'');
-  assert.equal(complete('cat no'),'cat note21.txt');
+  assert.equal(index.label,'1/2');
+  assert.equal(complete('cat no'),'cat note020501.txt');
   bus.handle('cd ..');
+  assert.equal(index.label,'2/2');
+  index.set(fileRoom,['only.txt'],fileRoom+'/cb1-2');
+  index.set(fileRoom,cabinets);
+  assert.equal(index.label,'2/2');
+  index.set('',[]);
+  index.set(fileRoom,cabinets);
   assert.equal(index.label,'1/2');
 });

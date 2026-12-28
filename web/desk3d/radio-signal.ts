@@ -2,8 +2,10 @@
 // Use a stable profile for each pair, including mistuned channels. Time moves
 // the samples through the scope without redrawing unrelated random frames.
 export type Reception='idle'|'search'|'noise'|'tuned';
+export type RadioBand='AM'|'FM';
+export const TUNING_MS=1000;
 export const BINS=324;
-export const INITIAL_CHANNEL='1930,000';
+export const INITIAL_CHANNEL='1930,106.1';
 const clamp=(x:number)=>Math.max(0,Math.min(1,x));
 function hash(n:number){
   n=Math.imul(n^(n>>>16),0x7feb352d);
@@ -23,16 +25,18 @@ export class RadioSignal {
   private channel='';
   private mode?:Reception;
   private salt=0;
-  // Keep the original AM inscription. Zero is the unassigned FM readout.
+  // Keep the original AM inscription and the authored default FM station.
+  private band?:RadioBand;
   am=INITIAL_CHANNEL.split(',')[0];
   fm=INITIAL_CHANNEL.split(',')[1];
   cursor=.5;
-  private tune(channel:string,mode:Reception){
+  private tune(channel:string,mode:Reception,band?:RadioBand){
     this.channel=channel;
     this.mode=mode;
+    this.band=band;
     [this.am,this.fm]=(channel||INITIAL_CHANNEL).split(',');
-    const a=seed(this.am),b=seed(this.fm);
-    this.salt=seed(this.am+','+this.fm);
+    this.salt=seed(band?band+(band==='AM'?this.am:this.fm):this.am+','+this.fm);
+    const a=this.salt,b=this.salt+97;
     this.cursor=mode==='tuned'?.5:.12+.76*hash(this.salt);
     this.carriers.fill(0);
     // Narrow and broad sidebands give the two dials distinct signatures.
@@ -49,8 +53,8 @@ export class RadioSignal {
     peak(this.cursor,mode==='tuned'?4:2,mode==='tuned'?.91:.64);
   }
 
-  sample(tick:number,channel:string,mode:Reception){
-    if(channel!==this.channel||mode!==this.mode)this.tune(channel,mode);
+  sample(tick:number,channel:string,mode:Reception,band?:RadioBand){
+    if(channel!==this.channel||mode!==this.mode||band!==this.band)this.tune(channel,mode,band);
     const lock=mode==='tuned',noise=mode==='noise',search=mode==='search';
     const phase=hash(this.salt)*Math.PI*2;
     const floor=lock?.035:noise?.19:.10;

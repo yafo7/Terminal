@@ -69,18 +69,26 @@ export class DirectoryIndex {
   private entries:readonly string[]=[];
   private rows:string[]=[];
   private page=0;
+  private listing='';
+  private readonly pages=new Map<string,number>();
   private cycle?:Completion;
   constructor(cols:number){this.cols=cols}
-  get total(){return Math.max(1,Math.ceil(this.rows.length/itemRows))}
+  // The radio desk's two pinned photos fill one more line. Put it in
+  // the existing page-counter space without shrinking the terminal type.
+  private get perPage(){return this.path==='Lab:/'&&this.rows.length===itemRows+1?itemRows+1:itemRows}
+  get total(){return Math.max(1,Math.ceil(this.rows.length/this.perPage))}
   get label(){return this.total>1?(this.page+1)+'/'+this.total:''}
-  get visible(){return this.rows.slice(this.page*itemRows,(this.page+1)*itemRows)}
-  set(path:string,names:readonly string[]){
-    const moved=path!==this.path;
+  get visible(){return this.rows.slice(this.page*this.perPage,(this.page+1)*this.perPage)}
+  set(path:string,names:readonly string[],listing=path){
+    const moved=path!==this.path||listing!==this.listing;
     if(!moved&&this.entries.length===names.length&&names.every((n,i)=>this.entries[i]===n))return false;
+    if(!path)this.pages.clear();
+    else if(moved&&this.listing)this.pages.set(this.listing,this.page);
     this.path=path;
+    this.listing=listing;
     this.entries=names.slice();
     this.rows=directoryRows(names,this.cols);
-    this.page=moved?0:Math.min(this.page,this.total-1);
+    this.page=Math.min(moved?this.pages.get(listing)??0:this.page,this.total-1);
     this.cancelCompletion();
     return true;
   }
@@ -96,22 +104,24 @@ export class DirectoryIndex {
   // Only the end of the input can accept a non-destructive inline suffix.
   preview(value:string,caret:number,lookup?:DirectoryLookup){
     if(!value||caret!==value.length)return '';
-    const match=this.resolve(value,caret,lookup);
+    const match=this.resolve(value,caret,'preview',lookup);
     if(!match||!match.value.toLowerCase().startsWith(value.toLowerCase()))return '';
     return match.value.slice(caret);
   }
   complete(value:string,caret:number,lookup?:DirectoryLookup){
-    const match=this.resolve(value,caret,lookup);
+    const match=this.resolve(value,caret,'tab',lookup);
     this.cycle=match?.cycle;
     if(match)return {value:match.value,caret:match.caret};
   }
 
   // Do not use the visible slice for completion. The optional scope lookup
   // resolves an explicitly typed path without changing directory or camera.
-  private resolve(value:string,caret:number,lookup?:DirectoryLookup){
+  private resolve(value:string,caret:number,action:'preview'|'tab',lookup?:DirectoryLookup){
     let cycle=this.cycle;
-    if(cycle&&cycle.options.length>1&&value===cycle.before+cycle.options[cycle.index]+cycle.after&&
+    if(cycle&&value===cycle.before+cycle.options[cycle.index]+cycle.after&&
        caret===cycle.before.length+cycle.options[cycle.index].length){
+      // A committed name is final on screen. Only another Tab can cycle siblings.
+      if(action==='preview'||cycle.options.length===1)return;
       cycle={...cycle,index:(cycle.index+1)%cycle.options.length};
     }else{
       const typed=value.slice(0,caret);
@@ -125,6 +135,8 @@ export class DirectoryIndex {
       const word=typed.slice(start);
       const slash=Math.max(word.lastIndexOf('/'),word.lastIndexOf('\\'))+1;
       const scope=word.slice(0,slash),prefix=word.slice(slash).toLowerCase();
+      // Each argument and each path component needs a prefix of its own.
+      if(!prefix.trim())return;
       const mount=/^(mount|umount|unmount)$/.test(cmd);
       const mode=cmd!=='mv'?'local':/^\s*mv\s+["']?$/i.test(typed.slice(0,start))?'move-source':'move-target';
       const names=mount?(onBookshelf(this.path)&&!scope?['computer']:[]):

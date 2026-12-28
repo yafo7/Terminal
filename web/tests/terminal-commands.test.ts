@@ -60,7 +60,7 @@ test('ghost text is a read-only preview of Tab, including cross-page matches, lo
   assert.equal(ghost('cat zzz'),'');
   assert.equal(ghost('run ph'),'one');
   assert.equal(index.preview('cat ph',4),'');
-  assert.equal(ghost('cat fileroom/cb1-2/no'),'te21.txt');
+  assert.equal(ghost('cat fileroom/cb1-2/no'),'te020501.txt');
   assert.equal(ghost('cd fileroom/cb3-2/di'),'');
   assert.equal(ghost('cat Lab:/no'),'');
   send('cd fileroom');
@@ -73,6 +73,33 @@ test('ghost text is a read-only preview of Tab, including cross-page matches, lo
   storage.importExternal(storage.snapshot.revision,[{type:'remove',path:'Room:/photo1.png'}]);
   assert.equal(ghost('cat ph'),'oto2.png');
   assert.equal(tab('cat ph'),'cat photo2.png');
+});
+
+test('Tab stops after a folder or source, then resumes on the first character of the next name',()=>{
+  const {ghost,tab,index}=setup('Room');
+  const folder=tab('cd f')!;
+  assert.equal(folder,'cd fileroom/');
+  assert.equal(ghost(folder),'');
+  assert.equal(tab(folder),undefined);
+  assert.equal(ghost(folder+'c'),'b1-1/');
+  assert.equal(tab(folder+'c'),folder+'cb1-1/');
+  assert.equal(ghost(folder+'cb1-1/'),'');
+  assert.equal(tab(folder+'cb1-1/'),folder+'cb1-2/');
+  index.cancelCompletion();
+  assert.equal(tab(folder+'cb1-2/'),undefined);
+  assert.equal(tab('cat fileroom/cb1-2/n'),'cat fileroom/cb1-2/note020501.txt');
+  const lab=setup('Lab');
+  lab.send('cd workbench');
+  const source=lab.tab('mv lp2')!;
+  assert.equal(source,'mv lp2.mp3');
+  assert.equal(lab.ghost(source+' '),'');
+  assert.equal(lab.tab(source+' '),undefined);
+  assert.equal(lab.tab(source+' p'),source+' player/');
+  const studio=setup('Studio');
+  assert.equal(studio.ghost('cd '),'');
+  assert.equal(studio.tab('cd d'),'cd diary/');
+  assert.equal(studio.ghost('cat diary/'),'');
+  assert.equal(studio.tab('cat diary/'),undefined);
 });
 
 test('both directions of every disc transfer support short names and preserve the actual case index',()=>{
@@ -100,7 +127,7 @@ test('both directions of every disc transfer support short names and preserve th
   }
 });
 
-test('short media names still honour exact paths, extensions, occupancy and inventory',()=>{
+test('short media names still honour exact paths, extensions, swaps and inventory',()=>{
   const {send,storage,actions,ghost,tab}=setup('Lab');
   send('cd workbench');
   assert.equal(ghost('mv rain_'),'window.mp4');
@@ -112,16 +139,18 @@ test('short media names still honour exact paths, extensions, occupancy and inve
   }
   assert.equal(storage.snapshot.revision,0);
   send('mv cd-rack/lp2 player');
-  assert.match(send('mv lp1 player').reply,/占用/);
-  assert.match(send('mv player/lp1 cd-rack').reply,/No such/);
-  assert.match(send('mv player/lp2 cd-rack').reply,/^\[ok\]/);
+  assert.match(send('mv lp1 player').reply,/^\[ok\]/);
+  assert.equal(loadedName(storage.snapshot,'player'),'lp1.mp3');
+  assert.ok(Object.hasOwn(storage.snapshot.files[rack],'lp2.mp3'));
+  assert.match(send('mv player/lp2 cd-rack').reply,/No such/);
+  assert.match(send('mv player/lp1 cd-rack').reply,/^\[ok\]/);
   send('cd cd-rack');
   send('mv rain_window ..');
   assert.equal(actions.at(-1)?.media?.caseOnly,true);
   assert.ok(!Object.hasOwn(storage.snapshot.files[rack],'rain_window.mp4'));
   send('mv ../rain_window .');
   assert.ok(Object.hasOwn(storage.snapshot.files[rack],'rain_window.mp4'));
-  assert.equal(storage.snapshot.revision,4);
+  assert.equal(storage.snapshot.revision,5);
 });
 
 test('when two formats share a name the drive selects its own format, with explicit extensions taking priority',()=>{
@@ -141,14 +170,15 @@ test('file prompts complete valid names while echo, phone and microphone text st
   assert.equal(ghost('echo 82460 > no'),'te.txt');
   assert.equal(tab('echo 82460 > no'),'echo 82460 > note.txt');
   send('echo 82460 > note.txt');
-  assert.equal(send('cat note').description,'82460');
+  assert.equal(send('cat note').description,'cat: note: Permission denied');
   send('run phone');
   assert.equal(ghost('ph'),'');
   send('q');
   send('run mic');
   assert.equal(tab('draw ur ph'),undefined);
   send('q');
-  assert.equal(ghost('cat bookshelf/note69'),'.txt');
+  assert.equal(ghost('cat bookshelf/note67'),'.txt');
+  assert.equal(ghost('cat bookshelf/note69'),'');
   send('cd bookshelf');
   assert.equal(ghost('cat note6'),'7.txt');
   assert.equal(tab('cat note6'),'cat note67.txt');
@@ -174,7 +204,7 @@ test('explicit reset outranks a pending answer and clears the entire round, unli
   send(' ReSeT ');
   assert.equal(game.resets,1);
   assert.ok(!bus.awaitingAnswer);
-  assert.equal(bus.dvdDisc,undefined);
+  assert.equal(bus.dvdDisc.name,'');
   assert.deepEqual(storage.snapshot.files,seed);
   send('reset extra');
   bus.resetFiles();

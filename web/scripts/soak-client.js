@@ -68,14 +68,21 @@ async function run(){
     new KeyboardEvent('keydown',{key:name,bubbles:true,cancelable:true,...options}));
   const button=id=>document.getElementById(id);
   const page=name=>button('game-menu').open&&button('game-menu').dataset.page===name;
+  if(mode==='profile'&&PerformanceObserver.supportedEntryTypes.includes('longtask')){
+    new PerformanceObserver(list=>{
+      for(const task of list.getEntries())void report('task',{start:Math.round(task.startTime-start),duration:Math.round(task.duration)});
+    }).observe({type:'longtask',buffered:true});
+  }
   await import('/entry.ts');
+  let titleBeds;
   const terminalCheck=mode==='terminal'?await import('/__terminal.js'):undefined;
   if(terminalCheck&&await terminalCheck.atEntry({p,check,key,page,report}))return {reset:true};
-  if(['cycles','album','signal'].includes(mode))check(!button('game-menu').open,'Preview blocked by title');
+  if(params.get('preview')==='1')check(!button('game-menu').open,'Preview blocked by title');
   else{
     check(page('title')&&!button('command-Room'),'Title did not precede the game');
     check(getComputedStyle(document.querySelector('nav')).display==='none','Hidden game tools still visible');
     if(mode==='controls'){
+      titleBeds=await (await import('/__menu.js')).testTitle({button,check,key,report,tick});
       if(sessionStorage.getItem('returning')){
         check(!localStorage.getItem(p.clearedKey),'Back to title recorded a victory');
         check(!button('command-Lab'),'Stale command input survived restart');
@@ -102,6 +109,7 @@ async function run(){
       }
     }
     button('start-game').click();
+    titleBeds?.starting();
   }
   const {inspectTest:get}=await import('/main.ts');
   const frames=[],walks=[];
@@ -225,9 +233,133 @@ async function run(){
     return JSON.stringify(Object.keys(files).sort().map(path=>[path,files[path]]));
   };
   const original=inventory();
+  titleBeds?.atDesk(get().mix);
   await sampleInfo('start');
+  const expiry=mode==='timeout'||mode==='expiry'?await import('/__expiry.js'):undefined;
+  const timeoutTest={get,canvas,p,check,send,report,until,idle,key,tick,inventory,original,mode};
+  if(expiry&&sessionStorage.getItem('expired'))return expiry.reopen(timeoutTest);
   if(mode==='signal')return (await import('/__signal.js')).testCuts({get,canvas,p,check,send,report,until,idle,tick});
+  if(mode==='lock')return (await import('/__lock.js')).testLock({get,canvas,check,send,report,until,idle,tick});
+  if(mode==='radio')return (await import('/__radio.js')).testRadio({get,canvas,p,check,send,report,until,idle});
+  if(mode==='controller')return (await import('/__controller.js')).testController({get,canvas,check,send,report,until,idle});
   if(terminalCheck)await terminalCheck.beforeOpening({get,check,key,report,original,tick});
+  if(mode==='profile'){
+    const {select,renderer}=get();
+    for(let cycle=1;cycle<=Number(params.get('count'));cycle++){
+      for(const id of [2,0,2,5,0]){
+        const before=performance.now();
+        select(id);
+        await until(s=>s.current===id&&idle(s));
+        check(!renderer.getContext().getError(),'WebGL failure on '+id);
+        await sampleInfo('to-'+id);
+        await report('cut',{cycle,id,elapsed:Math.round(performance.now()-before)});
+      }
+    }
+    check(original===inventory(),'Travel changed the inventory');
+    return {};
+  }
+  if(mode==='archive')return (await import('/__shelf.js')).testArchive(timeoutTest);
+  if(mode==='journals')return (await import('/__shelf.js')).testJournals({...timeoutTest,pageSettled});
+  if(mode==='shelf')return (await import('/__shelf.js')).testShelf({...timeoutTest,cwd});
+  if(mode==='pages'){
+    const {terminal}=get();
+    const sheet=document.createElement('canvas'),w=596,h=447;
+    sheet.width=2*w;sheet.height=2*h;
+    const ctx=sheet.getContext('2d',{willReadFrequently:true});
+    const shot=async i=>{
+      await tick();await tick();
+      ctx.drawImage(terminal.bitmap,(i%2)*w,Math.floor(i/2)*h,w,h);
+    };
+    key('PageDown');
+    const listing=terminal.listing.textContent;
+    check(listing.endsWith('2/2'),'Missing second drawer index');
+    await shot(0);
+    await send('cd cb2-5');
+    await until(idle);
+    const files=get().storage.snapshot.files[get().sceneBus.cwd];
+    const name=Object.keys(files).filter(n=>n.endsWith('.txt')).sort((a,b)=>files[b].length-files[a].length)[0];
+    await send('cat '+name);
+    await until(s=>idle(s)&&terminal.readingLongText);
+    const index=terminal.listing.textContent,first=terminal.readingExcerpt;
+    const pages=Math.ceil(terminal.sceneRows.length/terminal.capacity);
+    check(pages>2,'Need a long manuscript for the page test');
+    await shot(1);
+    key('PageDown');
+    await shot(2);
+    check(terminal.readingExcerpt!==first&&terminal.offset===terminal.capacity,'Incorrect second page');
+    for(let n=2;n<=pages;n++)key('PageDown');
+    await shot(3);
+    check(terminal.offset===terminal.lastPage&&terminal.listing.textContent===index,'Last page/index changed');
+    await report('frames',{data:sheet.toDataURL('image/jpeg',.96).split(',')[1]});
+    await send('cd ..');
+    await until(idle);
+    check(terminal.listing.textContent===listing,'Lost previous directory position');
+    return {name,pages,restored:true};
+  }
+  if(mode==='gallery'){
+    const {shots,setNumber,sceneKind}=await import('/shots.ts');
+    const thumb=document.createElement('canvas');
+    thumb.width=576;thumb.height=256;
+    const ctx=thumb.getContext('2d',{willReadFrequently:true});
+    ctx.imageSmoothingQuality='high';
+    const {signal,select}=get(),draw=signal.draw.bind(signal);
+    let grab=false;
+    signal.draw=now=>{
+      draw(now);
+      if(grab){
+        ctx.drawImage(canvas,0,0,thumb.width,thumb.height);
+        grab=false;
+      }
+    };
+    for(const index of shots.keys()){
+      if(index)select(index);
+      await until(s=>settled(s)&&s.current===index);
+      const at=performance.now();
+      await until(()=>performance.now()-at>450);
+      grab=true;
+      await until(()=>!grab);
+      const pixels=ctx.getImageData(0,0,thumb.width,thumb.height).data;
+      let total=0,lit=0;
+      for(let i=0;i<pixels.length;i+=4){
+        const luma=(pixels[i]+pixels[i+1]+pixels[i+2])/3;
+        total+=luma;
+        if(luma>45)lit++;
+      }
+      const mean=Math.round(total*4/pixels.length);
+      check(mean>1&&mean<245&&lit>100,'Empty gallery frame '+index);
+      await report('thumb',{index,set:setNumber(index),kind:sceneKind(index),mean,
+        data:thumb.toDataURL('image/webp',.95).split(',')[1]});
+    }
+    return {scenes:shots.length};
+  }
+  if(mode==='dvd'){
+    const {sceneBus:bus,sceneProps:{dvd},movie,terminal}=get();
+    for(const name of ['error','playing','ended','loadedmetadata','stalled','abort'])movie.video.addEventListener(name,()=>{
+      void report('decoder',{name,url:movie.video.currentSrc,error:movie.video.error?.message,time:movie.video.currentTime,duration:movie.video.duration});
+    });
+    const rack='Lab:/workbench/cd-rack';
+    await send('cd cd-rack','mv rain_window.mp4 dvd','cd ../DVD');
+    await until(idle);
+    bus.files.data.files[rack]['rain_window.mp4']='';
+    check(bus.dvdDisc.path?.endsWith('rain_window.mp4'),'Disc has no decoder path');
+    const active=()=>movie.active&&movie.video.readyState>=2&&!movie.video.paused&&movie.video.currentTime>.08;
+    const stopped=()=>!movie.active&&movie.video.paused&&!dvd.playing&&!dvd.busy&&!bus.readingDvd;
+    for(const phase of ['read','ready','film','command','end']){
+      await command('run dvd');
+      if(phase==='ready')await until(()=>bus.dvdRead?.ready);
+      if(!['read','ready'].includes(phase)){
+        await until(active,8500);
+        check(dvd.seconds>0&&dvd.seconds<=4,'Drive is not showing real time');
+      }
+      if(phase==='command')await command('ls');
+      else if(phase!=='end')key('Escape');
+      await until(()=>stopped()&&idle(get()));
+      check(!dvd.seconds&&terminal.capturing&&!button('game-menu').open,'DVD retained focus or a timer');
+      if(phase==='command')check(bus.current.command==='ls','New command hidden by playback');
+      await report('dvd-stop',{phase});
+    }
+    return {dvd:true};
+  }
   if(mode==='album'){
     const {drawing}=await import('/artwork.ts');
     const archive='Room:/fileroom/cb4-1',album=archive+'/sketchbook';
@@ -279,20 +411,43 @@ async function run(){
       check(leaves.every(o=>Math.abs(o.rotation.z-(o.userData.slot<index?Math.PI:0))<.001),'Wrong diary page '+index);
       await report('diary',{index});
       if(index===dates.length-1&&get().terminal.readingLongText){
-        let ink;
-        leaves.find(o=>o.userData.slot===index).traverse(o=>{if(o.write)ink=o.material.map});
-        const before=ink.version,excerpt=get().terminal.readingExcerpt;
+        leaves.forEach(leaf=>leaf.traverse(o=>check(!o.write,'Diary paper must not duplicate terminal text')));
+        const {terminal}=get(),input=document.activeElement,listing=terminal.listing.textContent;
+        const excerpt=terminal.readingExcerpt;
+        input.value='x';
+        input.dispatchEvent(new Event('input',{bubbles:true}));
+        await tick();
         key('PageDown');
-        await until(s=>ink.version>before&&s.terminal.readingExcerpt!==excerpt);
+        await until(s=>s.terminal.readingExcerpt!==excerpt);
+        const second=terminal.readingExcerpt;
+        key('u',{ctrlKey:true});
+        await until(s=>s.terminal.readingExcerpt===excerpt);
+        key('d',{ctrlKey:true});
+        await until(s=>s.terminal.readingExcerpt===second);
+        key('PageUp');
+        await until(s=>s.terminal.readingExcerpt===excerpt);
+        key('End',{ctrlKey:true});
+        await until(s=>s.terminal.readingExcerpt!==excerpt);
         key('Home',{ctrlKey:true});
-        await until(s=>ink.version>before+1&&s.terminal.readingExcerpt===excerpt);
-        await report('ink-scroll');
+        await until(s=>s.terminal.readingExcerpt===excerpt);
+        check(input.value==='x'&&document.activeElement===input,'Reading lost the draft or focus');
+        check(terminal.listing.textContent===listing,'Reading moved the directory page');
+        input.value='';
+        input.dispatchEvent(new Event('input',{bubbles:true}));
+        await report('diary-scroll',{rows:terminal.capacity,shortcuts:4});
       }
     }
     await command('q');
     await until(idle);cwd('Studio:/diary');
     check(desk().holding&&leaves.every(o=>o.rotation.z===0)&&!get().sceneProps.viewing,'Diary did not close in hand');
-    await send('cat '+dates[1],'cd ..');
+    await command('run easel');
+    await until(idle);cwd('Studio:/diary');
+    check(!desk().holding&&!get().sceneProps.viewing&&get().sceneBus.choosingDiary,'Closed diary still obscures easel');
+    await send('q','cd /','cd diary','cat '+dates[1],'run easel');
+    await until(idle);cwd('Studio:/diary');
+    check(!desk().holding&&!get().sceneProps.viewing&&get().sceneBus.choosingDiary,'Open diary still obscures easel');
+    await report('easel-stow',{held:true,open:true});
+    await send('q','cd /','cd diary','cat '+dates[1],'cd ..');
     await until(idle);cwd('Studio:/');
     check(!desk().holding&&!get().sceneProps.viewing,'Open diary did not return home');
     await send('cd sketchbook','cat '+p.portfolio[2]);
@@ -328,9 +483,14 @@ async function run(){
     await report('single-print');
     await command('y');
     await until(idle);cwd(album);
-    check(book().progress===1&&get().sceneProps.viewing,'Closed book on arrival');
-    await report('arrival',{drawn:false});
-    await checkBook(p.portfolio[0]);
+    const loose=()=>get().stage.scene.getObjectByName('Loose print');
+    check(!book().holding&&get().sceneProps.viewing&&loose()?.visible,'Unfiled painting shown as an album page');
+    await report('arrival',{drawn:false,loose:true});
+    await command('q');
+    await until(idle);
+    check(!loose()&&!get().sceneProps.viewing&&!book().holding,'A phantom sheet remained in the album');
+    await send('cd ..','cd sketchbook');
+    await checkBook(p.portfolio[0],true);
     await checkBook(p.portfolio[2]);
     await checkBook(p.portfolio[1]);
     await closeBook();
@@ -345,7 +505,8 @@ async function run(){
     }
     return {};
   }
-  check(get().opening?.phase==='tutorial','Missing tutorial');
+  const restarted=mode==='controls'&&sessionStorage.getItem('returning');
+  check(get().opening?.phase===(restarted?'ringing':'tutorial'),'Wrong opening phase');
   const rest=ms=>new Promise(r=>setTimeout(r,ms));
   async function sleepCheck(ms,settings=false){
     await until(idle);
@@ -394,11 +555,23 @@ async function run(){
     check(!button('game-menu').open&&terminal.capturing&&input===document.activeElement&&input.value==='abc','Click, Esc or letterbox broke capture');
     check(!transport.running&&target.zoom===1,'Mouse activated the rack or changed zoom');
     input.value='';
+    const move=(u,v)=>mouse(canvas,'pointermove',box.left+u*box.width,box.top+v*box.height);
+    move(.5,.5);
+    for(const [u,v] of [[.09,.12],[.92,.88],[.48,.41],[.952,.5],[.952,.2],[.94,.19],[.5,.5],[.95,.05]]){
+      move(u,v);
+      check(!target.yaw&&!target.pitch,'Turn without a deliberate outward push');
+    }
+    move(.995,.05);
+    check(target.yaw>0&&!target.pitch,'Tangential travel moved the other axis');
     mouse(canvas,'pointermove',box.right-1,box.top+2);
     await rest(610);
     const angle=pose.angleTo(stage.camera.quaternion);
     check(angle>.001&&angle<.045&&eye.distanceTo(stage.camera.position)<1e-5,'Unbounded or missing turn '+angle);
     check(target.yaw>0&&target.pitch<0,'Inverted pointer');
+    mouse(canvas,'pointerleave',box.right,box.top);
+    check(!target.yaw&&!target.pitch,'Pointer left a turn behind');
+    move(.99,.01);
+    check(!target.yaw&&!target.pitch,'Re-entry jumped to the old turn');
     mouse(canvas,'pointermove',box.left+box.width/2,box.top+box.height/2);
     await until(s=>!s.view.yaw&&!s.view.pitch);
     check(pose.angleTo(stage.camera.quaternion)<.00001,'View did not return to centre');
@@ -419,15 +592,36 @@ async function run(){
     await mouseCheck();
     await sleepCheck(650,true);
   }
-  await send(...lessons.map(l=>mode==='controls'&&l.command==='cd ..'?'cd room':l.command));
+  for(const lesson of lessons){
+    await until(idle);
+    const {terminal}=get();
+    const hint=lesson.hint??lesson.command;
+    check(terminal.body.textContent.includes(hint),'Missing tutorial command '+hint);
+    await command(mode==='controls'&&lesson.command==='cd ..'?'cd room':lesson.command);
+    if(get().terminal.waiting)check(!get().terminal.guide.length,'Next hint arrived before its input');
+  }
   await until(s=>s.opening.phase==='ringing');
   check(!get().countdown.running,'Early countdown');
   await command('run phone');
   check(!get().countdown.running,'Clock started before the speech');
+  if(mode==='controls'){
+    const sub=button('voice-subtitle');
+    check(!sub.textContent&&!get().terminal.body.textContent,'Transcript before pickup');
+    for(const text of ['看看电子钟。','再过七分钟，世界就要毁灭了。','快行动！']){
+      await until(()=>sub.textContent===text,10000);
+      const rect=sub.getBoundingClientRect(),style=getComputedStyle(sub);
+      check(!get().terminal.body.textContent&&!get().countdown.running,'Opening speech leaked to CRT or started clock');
+      check(style.color==='rgb(255, 255, 255)'&&style.pointerEvents==='none'&&style.textAlign==='center'&&
+        Math.abs(rect.left+rect.right-innerWidth)<2&&rect.top>innerHeight*.75&&rect.bottom<=innerHeight,'Subtitle layout');
+    }
+    await report('opening-subtitles',{lines:3,viewport:[innerWidth,innerHeight]});
+  }
   await until(s=>s.opening.phase==='playing');
+  check(!button('voice-subtitle').textContent,'Caption left after opening call');
   const began=performance.now();
   check(get().countdown.running&&get().countdown.remaining===p.durationSeconds,'Expected full countdown');
   await sampleInfo('playing');
+  if(mode==='expiry')return expiry.shorten(timeoutTest,0);
   if(terminalCheck)return terminalCheck.play({get,send,check,key,report,tick,until,idle,p});
   if(mode==='controls'){
     await send('cd fileroom/cb2-2','cd /room','cat card');
@@ -456,24 +650,32 @@ async function run(){
     await mouseCheck();
     await send('run controller');
     await sleepCheck(1050);
-    await send('y');
+    await send('play');
     check(get().transport.running,'Controller lost the pending start');
     await sleepCheck(1350);
     check(get().transport.running,'Vinyl stopped after resume');
-    await send('run controller','y','cd cd-rack','mv rain_window.mp4 dvd','cd ../DVD','run dvd');
-    await until(s=>s.movie.active&&s.sceneProps.dvd.playing);
-    await sleepCheck(1550);
-    check(get().movie.active&&get().sceneProps.dvd.playing,'DVD stopped after resume');
-    await send('q','cd lab','cd bookshelf','mount computer','cd x07-y03','cd lab','echo 123 > note','run phone');
+    await send('run controller','stop','cd cd-rack','mv rain_window.mp4 dvd','cd ../DVD','run dvd');
+    await until(s=>!s.sceneBus.readingDvd&&!s.sceneProps.dvd.busy);
+    if(get().sceneBus.dvdDisc.path){
+      await until(s=>s.movie.active&&s.sceneProps.dvd.playing);
+      await sleepCheck(1550);
+      key('Escape');
+    }
+    check(!get().movie.active&&!get().sceneProps.dvd.playing,'Empty DVD slot or Esc retained playback');
+    await send('cd lab','cd bookshelf','mount computer','cd x07-y03','cd lab','echo 123 > note','run phone');
     check(get().storage.snapshot.files['Lab:/']['note.txt']==='123','Test note was not written');
     await phone(p.roomPhone);
     await send('cd fileroom','cd room','run phone');
     await phone(p.labPhone);
     await send('run radio',p.targetRadioChannel,'run mic');
     await sleepCheck(550);
-    await send('draw_your_dream.txt');
-    cwd('Lab:/');
-    await send('run mic',p.targetMicPhrase,'cd diary','cd /studio');
+    const otherLine='draw_your_dream.txt';
+    await send(otherLine);
+    await until(s=>idle(s)&&s.current===5);
+    const {default:captions}=await import('/voice-subtitles.json');
+    await until(()=>button('voice-subtitle').textContent===captions['painter-puzzled'][0].text);
+    check(!get().terminal.body.textContent,'Unexpected text during the painter answer');
+    await send('cd diary','cd /studio');
     await until(idle);
     cwd('Studio:/');
     await mouseCheck();
@@ -486,7 +688,12 @@ async function run(){
   await send('cat card','q','run phone',p.labPhone);
   cwd('Lab:/');
   if(mode==='timeout')await send('echo 82460 > note');
-  await send('cd bookshelf','mount computer','cd x02-y02','cd box','mv key ../cb2-2');
+  await command('cd bookshelf');
+  await until(idle);
+  check(!get().stage.shelf.mounted,'Shelf computer mounted without a command');
+  await send('mount computer','cd x02-y02','cd box');
+  check(get().stage.scene.getObjectByName('Index cb2-2'),'Missing exchange drawer label');
+  await command('mv key ../cb2-2');
   await until(idle);
   const drawer='Room:/fileroom/cb2-2';
   check('key.obj' in get().storage.snapshot.files[drawer],'Missing shared key');
@@ -501,19 +708,20 @@ async function run(){
       if(left>60)await send('cd /');
       await until(idle);await sampleInfo('timeout-check');
     }
-    await until(s=>s.ended,90000);
+    await expiry.observe(timeoutTest,0);
     check(inventory()===original,'Files differ after timeout');
     check(!localStorage.getItem(p.clearedKey),'Timeout marked as victory');
     check(!get().countdown.running&&get().countdown.remaining===0,'Clock did not expire');
     check(performance.now()-began>=p.durationSeconds*1000+4000,'Paused time was charged against this round');
-    return {elapsed:Math.round(performance.now()-began),revision:get().storage.snapshot.revision};
+    await report('elapsed',{elapsed:Math.round(performance.now()-began),revision:get().storage.snapshot.revision});
+    return expiry.reload(1);
   }
   await send('cd /','run phone',p.roomPhone,'cd fileroom/cb2-2','run key','cd /fileroom/cb3-2/diary');
   await until(idle);
   const journal=get().stage.journal,holder=journal.drawer.getObjectByName('Archive diary');
   check(holder.visible&&journal.holding&&!get().sceneProps.viewing,'Missing closed diary');
   const held=holder.matrix.clone();
-  for(const file of ['1225','1220','1225']){
+  for(const file of ['061223','061225','061231']){
     await command('cat '+file);
     await pageSettled(holder,.14);
     check(get().sceneProps.openBook===get().sceneBus.cwd,'Lost locked diary');
@@ -534,19 +742,35 @@ async function run(){
   });
   observer.observe(archiveInput,{attributes:true,attributeFilter:['disabled']});
   await send('cd diary','cat '+p.dreamDiaryName,'q','run easel',p.dreamDiaryName,
-    'cd /easel','mv dream /sketchbook','cd /sketchbook','cat dream','q','cat easel','n','cat easel','y');
+    'cd /easel','mv hometown /sketchbook','cd /sketchbook','cat hometown','q','cat easel','n','cat easel','y');
   await until(idle);cwd('Room:/fileroom/cb4-1/sketchbook');await sampleInfo('painting');
   observer.disconnect();
   check(lockedOnArrival===true,'Premature keyboard release on arrival');
-  await send('cat '+p.portfolio[0],'cat dream.png','q','mv dream.png /fileroom/cb2-2');
+  await send('cat '+p.portfolio[0],'cat hometown.png','q','mv hometown.png /fileroom/cb2-2');
   await until(idle);
   check(p.dreamPaintingFile in get().storage.snapshot.files[drawer],'Missing transferred painting');
-  await send('cd /','run phone',p.labPhone,'cd /bookshelf','mount computer','cd x02-y02','cd cb2-2',
-    'mv dream.png /workbench/drafting-board','cd /workbench/drafting-board','run board','dream.png');
+  await send('cd /','run phone',p.labPhone,'cd /bookshelf','mount','cd x02-y02','cd cb2-2');
+  for(const location of ['cb2-2','drafting-board']){
+    await command('cat hometown.png');
+    await until(idle);
+    check(get().stage.scene.getObjectByName('Loose print')?.visible&&!get().sceneBus.boardActive,
+      'Missing or backlit loose print in '+location);
+    await command('q');
+    if(location==='cb2-2')await send('mv hometown.png /workbench/drafting-board','cd /workbench/drafting-board');
+  }
+  await command('run board');
+  check(!get().sceneBus.boardActive,'Lit an empty board');
+  await command('missing.png');
+  check(!get().sceneBus.boardActive,'Lit the board for a missing file');
+  await command('hometown.png');
   await until(s=>s.sceneBus.revealingCode);
   await sampleInfo('print');
   await send('q','cd /bookshelf','mount computer','cd x07-y03','cat 4','q','cd /','run phone',p.roomPhone);
   cwd('Room:/');
+  await send('del all '+p.finalDeleteAddress,'sudo del all',p.finalDeleteAddress,'sudo del all wrong');
+  check(!get().ending&&!get().ended&&!get().sceneBus.awaitingAnswer&&!localStorage.getItem(p.clearedKey),
+    'Legacy, split or invalid deletion accepted');
+  check(p.finalDeleteCommand==='sudo del all','Missing sudo gate');
   await send(p.finalDeleteCommand+' '+p.finalDeleteAddress);
   await until(s=>s.ended);
   check(localStorage.getItem(p.clearedKey)==='true','Finish flag missing');

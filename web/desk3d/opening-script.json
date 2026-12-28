@@ -1,0 +1,18 @@
+{
+  "lessons": [
+    {"command":"run computer","title":"","info":"你终于来到这个熟悉的房间，和往常一样坐下，在面前出现了一台电脑"},
+    {"command":"ls","title":"环顾四周","info":"在这台电脑上，你打开了这款...游戏？"},
+    {"command":"cd fileroom","title":"去别处看看"},
+    {"command":"cd ..","title":"回到桌子前吧","hint":"cd / 或者 cd .."},
+    {"command":"run light","title":"关闭台灯"},
+    {"command":"run light","title":"点亮台灯","info":"灯光渐渐熄灭，房间只剩下电视机微弱的光"},
+    {"command":"cat photo1.png","title":"查看合照"},
+    {"command":"quit","title":"放回合照","info":"和最爱之人的合影"}
+  ],
+  "phone": {"command":"run phone","title":"接听电话"},
+  "calls": [
+    "Look at the digital clock,\nthe world will be destroyed in 7 minutes,\nhurry up and act",
+    "Hurry and save the world,\nthere are only 7 minutes left\nbefore it gets destroyed!",
+    "My phone bill... anyway,\nlet's save the world in 7 minutes"
+  ]
+}

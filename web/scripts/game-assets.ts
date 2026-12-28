@@ -11,12 +11,15 @@ export const playableSets=shots.flatMap((_,id)=>playableShot(id)?[setNumber(id)]
 
 // Camera 12 shares desk.glb with 01 and 14 shares the Lab model with 13.
 // These archive props share the original catalogue GLBs.
-export const sharedModels={key:'M-078',album:'M-096',diary:'M-102'};
+export const sharedModels={key:'M-078',lock:'M-104',album:'M-096',diary:'M-102'};
 export const playerFiles=[
   'AdwaitaMono-LICENSE.txt','desk.glb','library/diary.json',
   ...Object.values(sharedModels).map(id=>'library/'+id+'.glb'),
   puzzle.dreamNormalTexture.slice(1),puzzle.dreamQrLitTexture.slice(1),
-  ...['call','foley','receive','send'].map(key=>'audio/'+key+'.wav'),
+  ...puzzle.openingAudio.map(t=>'audio/'+t.file+'.wav'),
+  ...Object.keys(puzzle.phoneLineMs).map(role=>'audio/'+role+'.wav'),
+  ...Object.keys(puzzle.painterLineMs).map(role=>'audio/'+role+'.wav'),
+  ...['foley','receive','send'].map(key=>'audio/'+key+'.wav'),
   ...['flat','hum','lab','rain','record','room','station','studio'].map(key=>'audio/'+key+'.mp3'),
   ...playableSets.flatMap(set=>{
     const names=['rig.json','main.webp'];

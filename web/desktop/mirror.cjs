@@ -2,11 +2,15 @@
 // are never passed to fs. Resolve directories from the shipped catalogue only.
 const fs=require('node:fs');
 const {join,basename}=require('node:path');
-const {randomUUID}=require('node:crypto');
-const marker='.terminal-seven-v1', maxText=256*1024;
+const {randomUUID,createHash}=require('node:crypto');
+const marker='.terminal-seven-v1', maxText=256*1024, maxFiles=2048;
 const hint='Lab:/bookshelf/note67.txt';
 const filePath=(dir,name)=>dir+(dir.endsWith('/')?'':'/')+name;
 const txt=name=>/\.txt$/i.test(name);
+const normalized=text=>text.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n');
+const fingerprint=text=>createHash('sha256').update(normalized(text)).digest('hex');
+const sameFile=(a,b)=>a&&b&&a.size===b.size&&a.ino===b.ino&&a.dev===b.dev&&
+  a.mtimeMs===b.mtimeMs&&a.ctimeMs===b.ctimeMs;
 function valid(name){
   return typeof name==='string'&&name.length>0&&name.length<=120&&
     !/^[._]|[. ]$|[\\/:*?"<>|\x00-\x1f]|^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?:\.|$)/i.test(name)&&
@@ -32,8 +36,9 @@ class Mirror {
     this.www=www;
     this.seed=seed;
     this.paths=new Map();
-    this.assets=new Map([['dream.png','assets/puzzle/dream_normal.png']]);
+    this.assets=new Map([['hometown.png','assets/puzzle/dream_normal.png']]);
     this.rows=new Map();
+    this.textCache=new Map();
     this.sisters=new Map();
     this.dirty=true;
     this.deadline=0;
@@ -60,17 +65,129 @@ class Mirror {
     }
     this.original=this.flatten(seed.files);
     this.catalogue=new Set([...this.original.values()].map(r=>r.name));
-    this.catalogue.add('dream.png');
+    this.catalogue.add('hometown.png');
     for(const dir of this.paths.keys())this.directory(dir);
-    if(fresh)this.put(this.original,true);
+    if(fresh)this.put(this.original,true,true);
     else this.rows=this.original;
     if(seed.mirrors)this.seedPortfolio(fresh);
+    this.seedStudio(fresh);
+    this.seedPadlock(fresh);
+    this.seedBooks(fresh);
+    this.seedArchive(fresh);
     try{
-      this.watcher=fs.watch(root,{recursive:true},()=>{this.dirty=true});
+      this.watcher=fs.watch(root,{recursive:true},(_,name)=>{
+        this.dirty=true;
+        // On coarse timestamp volumes a fast, same-size edit might retain
+        // its metadata. Only use the notification to invalidate cached text.
+        if(name)this.textCache.delete(join(root,name));
+        else this.textCache.clear();
+      });
       this.watcher.on('error',()=>{this.deadline=0;this.watcher.close()});
     }catch{/* Poll if the volume has no change notifications. */}
   }
   close(){this.watcher?.close()}
+  readText(path,s){
+    const cached=this.textCache.get(path);
+    if(sameFile(cached?.stat,s))return cached.text;
+    const text=fs.readFileSync(path,'utf8');
+    // A changed or replaced file will miss the cache on the next scan.
+    this.textCache.set(path,{stat:s,text});
+    return text;
+  }
+  // Upgrade pre-1228 installations once. Only retire stock copies, never
+  // infer that a missing item (especially the key) ought to be restored.
+  seedArchive(fresh){
+    const flag=join(this.root,'.terminal-seven-archive-v1');
+    const base='Room:/fileroom/',log='Lab:/bookshelf/x02-y02/folder1/lab_log_01.txt';
+    if(stat(flag)||!this.original.has(base+'cb3-1/conclusion061228.txt'))return;
+    if(!fresh){
+      for(const [key,row] of this.original){
+        if(!txt(row.name)||key!==log&&(!key.startsWith(base)||row.dir===base.slice(0,-1)))continue;
+        const path=join(this.directory(row.dir),row.name);
+        const s=stat(path);
+        if(!s)fs.writeFileSync(path,row.text,{flag:'wx'});
+        else if(key===log&&s.size===0||key===base+'cb4-2/20c_broadcast.txt'&&s.size<128&&
+          normalized(fs.readFileSync(path,'utf8')).trim()==='20世纪，播放音乐的频道为 FM 97.5')atomic(path,row.text);
+      }
+      // Exact pre-1228 seed contents only. Otherwise an upgrade imports
+      // retired blank books and undated diary drafts as new player edits.
+      const empty=fingerprint('');
+      const stock=new Map([
+        [base+'cb1-1/history_01.txt',empty],
+        [base+'cb1-2/note21.txt','424210beffbf588399726ad9cc9387f829c21be691d5773507ecf205d88e6356'],
+        [base+'cb3-2/diary/1220.txt','69a08db56b52900c620ff3cff2d69be9f08209b2db90dc386f3fc71b623d5f04'],
+        [base+'cb3-2/diary/1225.txt','511807397e696cd29c00cc1ee6000f8c9b96583ac0815f7bb63fe003530e73c9'],
+        ['Lab:/bookshelf/note68.txt',empty],
+        ['Lab:/bookshelf/note69.txt',empty],
+        ['Studio:/diary/06.txt','a307a7e350316cc5325953c70b0c5f6e72bf8b76916a0498060b00e70443204a'],
+        ['Studio:/diary/09.txt','ffe0e41216d337863ae0e517cf38672d2fe3457d5b596c439ec0583e5c62734f'],
+        ['Studio:/diary/2026-12-23.txt',empty],
+        ['Studio:/diary/2026-12-24.txt',empty],
+        ['Studio:/diary/2026-12-25.txt','2b8992d372e3ecac1956f8ffedcaf6b99c71b0b46b1b918a649db896f7f25465']
+      ]);
+      for(const number of ['02','03','05','08']){
+        const row=this.original.get(base+'cb2-5/'+number+'.txt');
+        if(row)stock.set(base+'cb2-1/'+row.name,fingerprint(row.text));
+      }
+      for(const [old,digest] of stock){
+        const dir=old.slice(0,old.lastIndexOf('/'));
+        if(!this.paths.has(dir)||this.original.has(old))continue;
+        const path=join(this.directory(dir),basename(old)),s=stat(path);
+        if(s&&s.size<=maxText&&fingerprint(fs.readFileSync(path,'utf8'))===digest)this.preserve(path);
+      }
+    }
+    fs.writeFileSync(flag,'Terminal Seven\n',{flag:'wx'});
+  }
+  // Populate old GameFiles trees once. Leave player edits, the two existing
+  // works, the binder and the mount guide alone, including on later launches.
+  seedBooks(fresh){
+    const flag=join(this.root,'.terminal-seven-books-v1');
+    if(stat(flag)||!this.original.has('Lab:/bookshelf/x01-y01/3.txt'))return;
+    if(!fresh){
+      for(const [key,row] of this.original){
+        if(!/^Lab:\/bookshelf\/x\d\d-y\d\d\/[1-9]\d*\.txt$/.test(key))continue;
+        if(/^Lab:\/bookshelf\/(x03-y02|x06-y03)\/1\.txt$/.test(key))continue;
+        const path=join(this.directory(row.dir),row.name);
+        const s=stat(path);
+        if(!s)fs.writeFileSync(path,row.text,{flag:'wx'});
+        else if(s.size<=128){
+          const old=fs.readFileSync(path,'utf8').trim();
+          const blank=!old&&/\/(x01-y01\/[12]|x07-y03\/[123])\.txt$/.test(key);
+          if(blank||key.endsWith('/x07-y03/4.txt')&&old==='这里的地址是 114514')atomic(path,row.text);
+        }
+      }
+    }
+    fs.writeFileSync(flag,'Terminal Seven\n',{flag:'wx'});
+  }
+  // One-time addition of the author's dated entries and renamed road print.
+  // Never overwrite an existing player's edits or restore later deletions.
+  seedStudio(fresh){
+    const flag=join(this.root,'.terminal-seven-studio-v1');
+    if(stat(flag)||!this.original.has('Studio:/diary/061231.txt'))return;
+    if(!fresh){
+      const album='Studio:/sketchbook';
+      for(const row of this.original.values()){
+        const page=row.dir==='Studio:/diary'&&/^\d{6}\.txt$/.test(row.name);
+        const road=row.name==='road.png'&&(row.dir===album||row.dir===this.seed.mirrors?.[album]);
+        if(!page&&!road)continue;
+        const target=join(this.directory(row.dir),row.name);
+        if(!stat(target))fs.writeFileSync(target,this.content(row),{flag:'wx'});
+      }
+    }
+    fs.writeFileSync(flag,'Terminal Seven\n',{flag:'wx'});
+  }
+  // Migrate only the new prop. An absent key in an existing installation
+  // is meaningful even when it was deleted while the game was closed.
+  seedPadlock(fresh){
+    const flag=join(this.root,'.terminal-seven-lock-v1');
+    const row=this.original.get('Room:/fileroom/cb3-2/lock.obj');
+    if(!row||stat(flag))return;
+    if(!fresh){
+      const file=join(this.directory(row.dir),row.name);
+      if(!stat(file))fs.writeFileSync(file,this.content(row),{flag:'wx'});
+    }
+    fs.writeFileSync(flag,'Terminal Seven\n',{flag:'wx'});
+  }
   // Older builds shipped only the Studio copies. Backfill that specific
   // omission once, before the first scan could treat it as a player deletion.
   // Later moves and offline deletions must survive subsequent scans.
@@ -112,7 +229,7 @@ class Mirror {
         if(!valid(name)||typeof text!=='string'||text.length>maxText)throw Error('Invalid room file');
         if(!txt(name)&&!this.assets.has(name)&&!/^[-\w]+\.png$/.test(name))throw Error('Unknown item');
         const key=filePath(dir,name);
-        if((total+=text.length)>4*1024*1024||result.size>=1024)throw Error('Room limit exceeded');
+        if((total+=text.length)>4*1024*1024||result.size>=maxFiles)throw Error('Room limit exceeded');
         result.set(key,{dir,name,text});
       }
     }
@@ -154,14 +271,24 @@ class Mirror {
     this.rows=new Map();
     this.put(this.original,true);
   }
-  put(next,force=false){
+  put(next,force=false,initial=false){
     // Publish destinations before removing sources. Do not rewrite unchanged
     // files during a game commit: an editor may have just changed another file.
+    let lastDir,base;
     for(const [key,row] of next){
       if(!force&&this.rows.get(key)?.text===row.text)continue;
-      const path=join(this.directory(row.dir),row.name);
+      // flatten() groups entries by directory. Recheck each directory for
+      // symlinks at the start of each group, never reuse it across calls.
+      if(lastDir!==row.dir){lastDir=row.dir;base=this.directory(row.dir)}
+      const path=join(base,row.name);
+      if(initial){
+        fs.writeFileSync(path,this.content(row),{flag:'wx'});
+        continue;
+      }
       const s=stat(path);
-      if(!force&&s&&(!txt(row.name)||s.size<=maxText&&fs.readFileSync(path,'utf8')===row.text))continue;
+      if(s&&txt(row.name)&&s.size===Buffer.byteLength(row.text)&&this.readText(path,s)===row.text)continue;
+      if(!force&&s&&!txt(row.name))continue;
+      this.textCache.delete(path);
       atomic(path,this.content(row));
     }
     const folded=new Set([...next.keys()].map(k=>k.toLowerCase()));
@@ -181,7 +308,7 @@ class Mirror {
   // its untouched twin; the acknowledged snapshot updates both physical views.
   scan(){
     const changes=new Map();
-    const visited=new Set();
+    const visited=new Set(),texts=new Set();
     const set=(dir,name,value)=>{
       const alias=this.sisters.get(dir);
       const key=filePath(dir,name);
@@ -203,9 +330,10 @@ class Mirror {
         const item=join(path,name);
         const s=stat(item);
         if(!s||s.size>maxText&&txt(name))continue;
-        if(++count>1024||(txt(name)&&(total+=s.size)>4*1024*1024))throw Error('Room limit exceeded');
+        if(++count>maxFiles||(txt(name)&&(total+=s.size)>4*1024*1024))throw Error('Room limit exceeded');
         if(txt(name)){
-          const value=fs.readFileSync(item,'utf8').replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n');
+          texts.add(item);
+          const value=normalized(this.readText(item,s));
           if(!value.includes('\0')&&value!==row?.text)set(dir,name,value);
         }else if(!row){
           // Binary payloads are never executed or decoded from the mirror.
@@ -214,6 +342,7 @@ class Mirror {
         }
       }
     }
+    for(const path of this.textCache.keys())if(!texts.has(path))this.textCache.delete(path);
     for(const [key,row] of this.rows)if(!visited.has(key))set(row.dir,row.name,undefined);
     return [...changes.values()];
   }

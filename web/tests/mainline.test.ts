@@ -9,7 +9,7 @@ import {PUZZLE_CONFIG as puzzle,bookLocation} from '../desk3d/puzzleConfig.ts';
 import {MemoryRoomStorage} from '../desk3d/room-storage.ts';
 import {linkRoom,linkLab,archive,board} from '../desk3d/room-files.ts';
 import {folioPath} from '../desk3d/studio-files.ts';
-import {catFrame,startMode,recordFinish} from '../desk3d/postgame.ts';
+import {startMode,recordFinish} from '../desk3d/postgame.ts';
 import {tracingPrint} from '../desk3d/tracing-print.ts';
 
 function run(){
@@ -27,6 +27,7 @@ function run(){
   function send(...lines:string[]){
     for(const line of lines){
       assert.ok(bus.handle(line),line);
+      if(bus.painting)bus.update(performance.now()+puzzle.paintMs+1);
       assert.equal(frame!.cwd,bus.cwd,line);
     }
     return frame!;
@@ -38,7 +39,7 @@ function run(){
 test('complete single-session route through both transfers, the broadcast, print, book and ending',()=>{
   const {send,bus,call,storage,stops,clears}=run();
   assert.match(send('cat card').description,/11098/);
-  for(const cmd of ['cd /fileroom/cb3-2/diary','cat fileroom/cb3-2/diary/1225','mv fileroom/cb3-2/diary/1225 /'])
+  for(const cmd of ['cd /fileroom/cb3-2/diary','cat fileroom/cb3-2/diary/061231','mv fileroom/cb3-2/diary/061231 /'])
     assert.equal(send('q',cmd).reply,'permission denied');
   assert.equal(call('11098').cwd,'Lab:/');
   assert.ok(send('cd bookshelf','mount computer','cd x02-y02','cd box').entries.includes('key.obj'));
@@ -46,47 +47,56 @@ test('complete single-session route through both transfers, the broadcast, print
   assert.equal(storage.snapshot.files[linkRoom],storage.snapshot.files[linkLab]);
   assert.equal(call('82460').cwd,'Room:/');
   assert.deepEqual(send('cd fileroom/cb2-2').entries,['key.obj']);
-  const diary=send('run key','cd /fileroom/cb3-2/diary','cat 1225').description;
-  assert.match(diary,/DavidT/);
-  assert.match(diary,/draw ur dream/);
+  const channel=send('run key','cd /fileroom/cb3-2/diary','cat 061223').description;
+  assert.match(channel,/DavidT/);
+  assert.match(channel,/FM 97\.5/);
+  assert.match(send('cat 061225').description,/广播交流/);
+  assert.match(send('cat 061231').description,/draw ur dream/);
   assert.match(send('q','cat /fileroom/cb4-2/20c_broadcast').description,/FM 97\.5/);
   call('11098');
   assert.equal(send('run radio','FM 97.5','run mic','draw ur dream').cwd,'Studio:/');
-  assert.ok(send('cd diary').entries.includes('2026-12-25.txt'));
+  assert.ok(send('cd diary').entries.includes('061231.txt'));
   send('run easel','missing');
   assert.equal(bus.awaitingAnswer,true);
-  send('2026-12-25');
-  assert.equal(bus.studioFiles.canvas,'dream.png');
-  send('cd /easel','mv DREAM /sketchbook','cd /sketchbook','cat dream');
+  send('061231');
+  assert.equal(bus.studioFiles.canvas,'hometown.png');
+  send('cd /easel','mv HOMETOWN /sketchbook','cd /sketchbook','cat hometown');
   assert.equal(bus.awaitingAnswer,false);
   assert.equal(send('q','cat easel','n').cwd,'Studio:/sketchbook');
-  assert.equal(send('cat easel','yes').cwd,archive+'/sketchbook');
+  const returned=send('cat easel','yes');
+  assert.equal(returned.cwd,archive+'/sketchbook');
+  assert.equal(returned.description,'刚才的画，但是好像已经过去，很多年了');
   assert.deepEqual(stops,['phone','phone','phone','broadcast','painting']);
-  assert.deepEqual(send('q').entries,[...puzzle.portfolio,'dream.png']);
-  send('mv dream.png /fileroom/cb2-2');
-  assert.ok('dream.png' in storage.snapshot.files[folioPath]);
-  assert.ok(!('dream.png' in storage.snapshot.files[archive+'/sketchbook']));
+  assert.deepEqual(send('q').entries,[...puzzle.portfolio,'hometown.png']);
+  send('mv hometown.png /fileroom/cb2-2');
+  assert.ok('hometown.png' in storage.snapshot.files[folioPath]);
+  assert.ok(!('hometown.png' in storage.snapshot.files[archive+'/sketchbook']));
   call('11098');
-  assert.ok(send('cd /bookshelf/x02-y02/cb2-2').entries.includes('dream.png'));
-  send('mv dream.png /workbench/drafting-board','cd /workbench/drafting-board');
+  assert.ok(send('cd /bookshelf/x02-y02/cb2-2').entries.includes('hometown.png'));
+  send('mv hometown.png /workbench/drafting-board','cd /workbench/drafting-board');
   assert.equal(bus.cwd,board);
-  assert.ok(!('dream.png' in storage.snapshot.files[linkRoom]));
-  assert.match(send('run board').description,/drafting1.*dream.png/);
+  assert.ok(!('hometown.png' in storage.snapshot.files[linkRoom]));
+  const prompt=send('run board');
+  assert.equal(prompt.description,'请确认要放上去的文件');
+  assert.ok(prompt.entries.includes('drafting1')&&prompt.entries.includes('hometown.png'));
   assert.equal(bus.revealingCode,false);
-  send('DREAM');
+  send('HOMETOWN');
   bus.update(performance.now()+60000);
   assert.equal(bus.revealingCode,true);
   send('q','run board','drafting1');
   assert.equal(bus.revealingCode,false);
-  send('q','run board','dream.png','cd /bookshelf','mount computer','cd x07-y03');
+  send('q','run board','hometown.png','cd /bookshelf','mount computer','cd x07-y03');
   assert.equal(bus.boardActive,false);
-  assert.match(send('cat 4').description,/114514/);
+  assert.equal(puzzle.finalDeleteAddress,'0x20020914');
+  assert.ok(send('cat 4').description.includes(puzzle.finalDeleteAddress));
   send('q','cd /');
   call('82460');
-  send('del all 114515','del all 114514 extra');
+  const finish=puzzle.finalDeleteCommand;
+  assert.equal(send(finish+' 0x20020915').description,'似乎什么也没有发生');
+  send(finish+' '+puzzle.finalDeleteAddress+' extra');
   assert.deepEqual(clears,[]);
-  send('del all 114514');
-  assert.deepEqual(clears,['114514']);
+  send(finish+' '+puzzle.finalDeleteAddress);
+  assert.deepEqual(clears,[puzzle.finalDeleteAddress]);
 });
 
 test('the archive starts with the old prints, including when the easel is empty or has an unfiled work',()=>{
@@ -96,12 +106,12 @@ test('the archive starts with the old prints, including when the easel is empty 
   send('cd fileroom/cb2-2','mv a /');
   assert.ok(!('a.txt' in storage.snapshot.files[linkLab]));
   call('11098');
-  send('run radio','97.5','run mic','draw ur dream','cat easel','y');
+  send('run radio','FM97.5','run mic','draw ur dream','cat easel','y');
   assert.equal(bus.cwd,archive+'/sketchbook');
   assert.deepEqual(send('q').entries,puzzle.portfolio);
   call('11098');
-  send('run radio','FM97.5','run mic','draw ur dream','run easel','2026-12-23');
-  assert.equal(bus.studioFiles.canvas,'2026-12-23.png');
+  send('run radio','FM97.5','run mic','draw ur dream','run easel','020808');
+  assert.equal(bus.studioFiles.canvas,'tree.png');
   assert.deepEqual(send('cat easel','y','q').entries,puzzle.portfolio);
   bus.resetFiles();
   assert.equal(storage.snapshot.files[linkLab],storage.snapshot.files[linkRoom]);
@@ -113,13 +123,14 @@ test('each archived diary drawing is kept alongside all the original portfolio p
   call(puzzle.labPhone);
   send('run radio',puzzle.targetRadioChannel,'run mic',puzzle.targetMicPhrase);
   const made:string[]=[];
-  for(const date of ['2026-12-23','2026-12-24',puzzle.dreamDiaryName]){
+  for(const date of ['020808','041225',puzzle.dreamDiaryName]){
     send('run easel',date+'.txt');
     const file=bus.studioFiles.canvas!;
     made.push(file);
     send('mv '+file+' sketchbook');
   }
-  const names=[...puzzle.portfolio,...made];
+  assert.deepEqual(made,['tree.png','forest.png','hometown.png']);
+  const names=[...new Set([...puzzle.portfolio,...made])];
   const album=archive+'/sketchbook';
   assert.deepEqual(send('cat easel','yes').entries,names);
   assert.equal(send('q').cwd,album);
@@ -143,27 +154,30 @@ test('old prints are independent copies: a second trip does not respawn a moved 
   assert.deepEqual(send('mv '+first+' cb2-2').entries,rest);
   assert.ok(first in storage.snapshot.files[linkLab]);
   call(puzzle.labPhone);
-  assert.deepEqual(send('run radio','97.5','run mic',puzzle.targetMicPhrase,'cd sketchbook').entries,puzzle.portfolio);
+  assert.deepEqual(send('run radio','FM97.5','run mic',puzzle.targetMicPhrase,'cd sketchbook').entries,puzzle.portfolio);
   assert.deepEqual(send('cat easel','yes','q').entries,rest);
   bus.resetFiles();
   assert.deepEqual(send('cd '+album).entries,puzzle.portfolio);
   assert.ok(!(first in storage.snapshot.files[linkLab]));
 });
 
-test('FM variants, typed speech, wrong channel and wrong message are independent',()=>{
-  for(const [station,input] of [['97.5','draw ur dream'],['FM97.5','draw  ur dream'],
+test('FM variants decide entry, typed speech decides the painter response',()=>{
+  for(const [station,input] of [['fm97.5','draw ur dream'],['FM97.5','draw  ur dream'],
     ['fm 97.5','DRAW UR DREAM'],['FM 97.5','  draw ur dream ']]){
     const {call,send,stops,bus}=run();
     call('11098');
     send('run radio','xxx,yyy');
     assert.equal(bus.reception,'search');
-    assert.match(send('q','run radio','98.5','run mic',input).description,/我不知道自己在和谁对话/);
-    assert.match(send('run radio',station,'run mic','notdrawyourdream.txt').description,/我到底在说什么呢/);
-    for(const file of ['draw_your_dream.txt','DRAW_YOUR_DREAM','draw ur dream.txt','drawurdream','/bookshelf/x02-y02/folder1/draw_your_dream']){
-      assert.match(send('run mic',file).description,/我到底在说什么呢/);
-    }
+    assert.match(send('q','run radio','FM98.5','run mic',input).description,/我不知道自己在和谁对话/);
     assert.deepEqual(stops,['phone']);
-    assert.equal(send('run mic',input).cwd,'Studio:/');
+    assert.equal(send('run radio',station,'run mic',input).cwd,'Studio:/');
+    assert.equal(bus.transmission?.matched,true);
+  }
+  for(const file of ['draw_your_dream.txt','DRAW_YOUR_DREAM','draw ur dream.txt','drawurdream','/bookshelf/x02-y02/folder1/draw_your_dream']){
+    const {call,send,bus}=run();
+    call('11098');
+    assert.equal(send('run radio','fm97.5','run mic',file).cwd,'Studio:/');
+    assert.deepEqual(bus.transmission,{text:file,matched:false});
   }
 });
 
@@ -205,12 +219,25 @@ test('the reverse print appears only after selecting the dream, then clears on q
   }
 });
 
-test('knowledge shortcut, cancelled two-step entry and wrong addresses never create progress flags',()=>{
-  const {send,clears}=run();
-  send('del all','q','114514','del all','114514.txt');
+test('partial deletion commands never prompt for an address or create progress flags',()=>{
+  const {send,clears,bus}=run();
+  assert.equal(puzzle.finalDeleteCommand,'sudo del all');
+  for(const cmd of ['del','del all','del other','DEL ALL','del all '+puzzle.finalDeleteAddress]){
+    assert.equal(send(cmd).description,'bash: '+cmd.split(' ')[0]+': command not found');
+    assert.equal(bus.awaitingAnswer,false);
+    assert.equal(send('pwd').description,'Room:/');
+  }
+  for(const cmd of ['sudo del','sudo del all','sudo del other '+puzzle.finalDeleteAddress,'sudo del all '+puzzle.finalDeleteAddress+' extra']){
+    assert.equal(send(cmd).description,'bash: del: command not found');
+    assert.equal(bus.awaitingAnswer,false);
+    assert.equal(send('pwd').description,'Room:/');
+  }
+  send('sudo del all',puzzle.finalDeleteAddress);
+  const address=puzzle.finalDeleteAddress;
+  send('del all','q',address,'del all',address+'.txt',address);
   assert.deepEqual(clears,[]);
-  send('114514');
-  assert.deepEqual(clears,['114514']);
+  send(puzzle.finalDeleteCommand+' '+puzzle.finalDeleteAddress);
+  assert.deepEqual(clears,[puzzle.finalDeleteAddress]);
   const saved=new Map<string,string>();
   const storage={getItem:(key:string)=>saved.get(key)??null,removeItem:(key:string)=>saved.delete(key),
     setItem:(key:string,val:string)=>saved.set(key,val)};
@@ -220,7 +247,6 @@ test('knowledge shortcut, cancelled two-step entry and wrong addresses never cre
   assert.equal(saved.size,0);
   recordFinish(storage,clears[0]);
   assert.equal(startMode(url,storage),'cats');
-  assert.notEqual(catFrame(0),catFrame(7));
   assert.deepEqual([...saved],[['terminal_ok_cleared','true']]);
   url.search='?reset=1';
   assert.equal(startMode(url,storage),'game');

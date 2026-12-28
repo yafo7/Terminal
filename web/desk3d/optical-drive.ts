@@ -165,7 +165,8 @@ export class OpticalDrive {
     this.onCue?.('press');
   }
   stop(){
-    if(!this.playing)return;
+    this.queued=false;
+    if(!this.playing&&this.pressedAt===undefined)return;
     if(this.pressedAt!==undefined){
       this.pressedAt=undefined;
       this.button(1);

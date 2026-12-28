@@ -12,7 +12,7 @@ test('number sweep and dial ease together, then settle without changing the sele
   dial.submit(100, '0720,98.5');
   const advance = (t:number) => dial.update(100+t, '0720,98.5', 'noise');
   advance(LOCK_MS/2);
-  assert.deepEqual([dial.channel,dial.mode], ['1325,49.3','search']);
+  assert.deepEqual([dial.channel,dial.mode], ['1325,102.3','search']);
   const halfway = dial.angle;
   advance(LOCK_MS);
   assert.deepEqual([dial.channel,dial.mode], ['0720,98.5','noise']);
@@ -61,8 +61,26 @@ test('the white trace scrolls left continuously in every reception state', () =>
     assert.notDeepEqual(signal.spectrum, spectrum);
     assert.ok(signal.spectrum.every(x => x >= 0 && x <= 1));
     assert.ok(signal.waveform.every(x => Math.abs(x) <= 1));
-    assert.deepEqual([signal.am, signal.fm], channel ? ['0720', '98.5'] : ['1930', '000']);
+    assert.deepEqual([signal.am, signal.fm], channel ? ['0720', '98.5'] : ['1930', '106.1']);
   }
+});
+
+test('retuning across bands settles the inactive digits and only the active signal drives the scope',()=>{
+  const dial=new RadioTuning();
+  dial.submit(0,'0720,106.1','AM');
+  dial.update(240,'0720,106.1','noise');
+  assert.notEqual(dial.channel.split(',')[0],'0720');
+  dial.submit(240,'0720,97.5','FM');
+  dial.update(390,'0720,97.5','tuned');
+  assert.equal(dial.channel.split(',')[0],'0720');
+  const signal=new RadioSignal();
+  const wave=(channel:string,band:'AM'|'FM')=>{
+    signal.sample(30,channel,'noise',band);
+    return signal.waveform.slice();
+  };
+  assert.deepEqual(wave('0720,97.5','AM'),wave('0720,99.1','AM'));
+  assert.deepEqual(wave('0720,97.5','FM'),wave('1930,97.5','FM'));
+  assert.notDeepEqual(wave('97.5,97.5','AM'),wave('97.5,97.5','FM'));
 });
 
 test('each band changes the spectrum and a locked station has a distinct central peak', () => {

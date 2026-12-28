@@ -111,6 +111,14 @@ function returnWall(room:boolean,depth:number,bench:boolean){
   return wall.clone();
 }
 
+// Compile the shared side-wall shader before the first turn, in the same
+// offscreen target as the desk. Clones reuse geometry and material.
+export function warmWall(room:boolean){
+  const wall=returnWall(room,room?1.27:2.32,false);
+  wall.frustumCulled=false;
+  return wall;
+}
+
 function anchor(stage:Stage,id:number){
   stage.frame(0,0,1,0,0,id===cabinetId?1:0,false,id);
   return stage.camera.clone();

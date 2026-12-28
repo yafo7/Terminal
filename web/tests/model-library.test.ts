@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { type Model, compareSceneOrder, matches, modelURL, two } from '../desk3d/catalog.ts';
 import { cabinetId, root as setRoot, setNumber, shotIndex, shots } from '../desk3d/shots.ts';
+import { sceneLibrary } from '../desk3d/scene-library.ts';
+import { startMode } from '../desk3d/postgame.ts';
 
 const root = new URL('../desk3d/public/', import.meta.url);
 const library = new URL('library/', root);
@@ -21,6 +23,7 @@ test('room views lead the gallery without renumbering the Blender sets',()=>{
   }
   const links=(id:string)=>items.find(m=>m.id===id)!.scenes.map(n=>shotIndex(n)+1);
   assert.deepEqual(links('M-072'),[2]);
+  assert.deepEqual(links('M-104'),[2]);
   assert.deepEqual(links('M-076'),[]);
   for(const id of ['M-084','M-087'])assert.deepEqual(links(id),[]);
   for(const id of ['M-078','M-085','M-086'])assert.deepEqual(links(id),[5]);
@@ -28,6 +31,35 @@ test('room views lead the gallery without renumbering the Blender sets',()=>{
   for(const id of ['M-064','M-065','M-066'])assert.deepEqual(links(id),[7,3]);
   assert.deepEqual(links('M-083'),[5]);
   assert.deepEqual(links('M-028'),[12]);
+});
+
+test('the cat room has its own interactive card without shifting 3D links or stars',()=>{
+  const ids=(query:string)=>sceneLibrary.filter(item=>matches(item,query)).map(item=>item.id);
+  assert.deepEqual(ids('可交互场景'),['S-01','S-02','S-03','S-04','S-05','S-06','S-17']);
+  assert.deepEqual(ids('美术参考'),shots.slice(6).map((_,i)=>'S-'+two(i+7)));
+  assert.deepEqual(ids('Studio'),['S-06']);
+  assert.deepEqual(ids('Lab radio'),['S-03']);
+  for(const query of ['猫猫','cats','Room cat','颜文字','S17','17'])
+    assert.deepEqual(ids(query),['S-17'],query);
+  assert.equal(new Set(sceneLibrary.map(s=>s.favoriteKey)).size,sceneLibrary.length);
+  const cat=sceneLibrary[6];
+  assert.equal(cat.shot,null);
+  assert.equal(cat.name,'猫猫房间');
+  assert.equal(sceneLibrary[7].shot,6);
+  const storage={getItem:()=>null,removeItem:()=>assert.fail('preview erased progress')};
+  const href=new URL(cat.href,'http://localhost/library.html#scenes');
+  assert.equal(startMode(href,storage,false),'cats');
+  assert.equal(startMode(href,storage,true),'game');
+  const thumb=readFileSync(new URL(cat.thumbnail,root));
+  assert.equal(thumb.toString('ascii',8,12),'WEBP');
+  assert.equal(thumb.readUInt32LE(4)+8,thumb.length);
+  const cameras=sceneLibrary.filter(item=>item.shot!==null);
+  assert.deepEqual(cameras.map(c=>c.shot),[...shots.keys()]);
+  for(const [i,entry] of cameras.entries()){
+    assert.equal(entry.href,'./index.html?preview=1#'+two(i+1));
+    assert.equal(entry.thumbnail,setRoot(i)+'thumb.webp');
+    assert.equal(entry.favoriteKey,'S-'+two(setNumber(i)));
+  }
 });
 
 test('the model library follows gallery order, keeping shared props once and independent props last',()=>{
@@ -74,6 +106,13 @@ test('ID shorthand does not match other numbers or unrelated names', ()=>{
   assert.ok(results('16 mm').includes('M-027'));
   assert.ok(results('电脑 crt').includes('M-005'));
   assert.deepEqual(results('S-02'),[]);
+  assert.deepEqual(results('phone'),['M-008']);
+  assert.ok(results('cd-rack').includes('M-091'));
+  assert.deepEqual(results('key.obj'),['M-078']);
+  const mapped=items.map(m=>({...m,scenes:m.scenes.map(n=>shotIndex(n)+1)}));
+  const lab=mapped.filter(item=>matches(item,'lab'));
+  assert.ok(lab.some(m=>m.id==='M-074')&&lab.every(m=>m.scenes.some(n=>n>=3&&n<=5)));
+  assert.deepEqual(lab.filter(item=>matches(item,'Lab note')).map(m=>m.id),['M-067']);
 });
 
 test('each model is a self-contained binary glTF with a WebP still', ()=>{

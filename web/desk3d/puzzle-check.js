@@ -76,11 +76,14 @@ async function check(){
     enter('run radio',config.targetRadioChannel,'run mic',config.targetMicPhrase);
     if(set===16)stage.studio.sync(bus.studioFiles);
     else{
-      enter('run easel',config.dreamDiaryName,'mv dream /sketchbook','cat easel','y','q',
-        'cd sketchbook','mv dream /fileroom/cb2-2');
+      const picture=config.dreamPaintingFile;
+      enter('run easel',config.dreamDiaryName);
+      bus.update(performance.now()+config.paintMs+1);
+      enter('mv '+picture+' /sketchbook','cat easel','y','q',
+        'cd sketchbook','mv '+picture+' /fileroom/cb2-2');
       call();
-      enter('cd /bookshelf/x02-y02/cb2-2','mv dream /workbench/drafting-board','cd /workbench/drafting-board');
-      if(view!=='dark')enter('run board','dream');
+      enter('cd /bookshelf/x02-y02/cb2-2','mv '+picture+' /workbench/drafting-board','cd /workbench/drafting-board');
+      if(view!=='dark')enter('run board',picture);
       if(!bus.boardDrawing)throw Error(bus.cwd);
       stage.syncPrint(bus.boardDrawing,bus.revealingCode,undefined,0);
       stage.syncPrint(bus.boardDrawing,bus.revealingCode,undefined,2000);

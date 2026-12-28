@@ -1,0 +1,23 @@
+{
+  "call": [
+    { "ms": 0, "text": "看看电子钟。" },
+    { "ms": 2160, "text": "再过七分钟，世界就要毁灭了。" },
+    { "ms": 5970, "text": "快行动！" }
+  ],
+  "call2": [
+    { "ms": 0, "text": "快去拯救世界！" },
+    { "ms": 2640, "text": "离世界毁灭只剩七分钟了！" }
+  ],
+  "call3": [
+    { "ms": 0, "text": "我的电话费……" },
+    { "ms": 1930, "text": "算了，咱们在七分钟内拯救世界吧！" }
+  ],
+  "investigator": [{ "ms": 0, "text": "喂……我可能需要你的帮助。" }],
+  "researcher": [{ "ms": 0, "text": "那我能做些什么？" }],
+  "researcher-return": [{ "ms": 0, "text": "现在轮到你了。" }],
+  "investigator-return": [{ "ms": 0, "text": "好，让我来玩吧。" }],
+  "painter-echo": [{ "ms": 0, "text": "画出你的梦。" }],
+  "painter-puzzled": [{ "ms": 0, "text": "这他妈是什么？" }],
+  "send": [{ "ms": 0, "text": "画出你的梦。" }],
+  "receive": [{ "ms": 0, "text": "画出你的梦。" }]
+}

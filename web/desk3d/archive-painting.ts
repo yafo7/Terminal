@@ -5,6 +5,7 @@ import type { ArchiveCue } from './archive-transfer.ts';
 import { propSurface } from './prop-surface.ts';
 import { studioPaper } from './studio-paper.ts';
 import { binding } from './book-binding.ts';
+import { diaryInk } from './sonnet-pages.ts';
 import { turnPrint } from './portfolio-turn.ts';
 
 export type CarriedPainting={canvas:HTMLCanvasElement; pigment:number};
@@ -85,7 +86,7 @@ export function archiveDiary(camera:T.PerspectiveCamera,drawer:T.Object3D,book:T
   const parts:T.Object3D[]=[];
   book.traverse(o=>parts.push(o));
   lightBinding(parts,textures);
-  const journal=binding(book,textures,false);
+  const journal=binding(book,false,diaryInk(book,textures));
   const fly=drawerFlight(camera,drawer,holder,.089*unit);
   let progress=0,spread=0,height=0,rise=0;
   function frame(){fly(progress,spread,height,1,0,rise)}
@@ -93,14 +94,14 @@ export function archiveDiary(camera:T.PerspectiveCamera,drawer:T.Object3D,book:T
     progress=lift;
     spread=ramp(opening,.25,1);
     rise=.24*slipLift(opening);
-    height=.596-.103*ramp(opening,0,.31)+.076*ramp(framing,.56,1);
+    height=(.596-.103*ramp(opening,0,.31)+.076*ramp(framing,.56,1))*(1-.094*spread);
     journal.pose(opening,lift);
     frame();
   }
   function play(cue:StudioCue):void{diary.onCue?.(cue)}
   function reset(){journal.reset();place(0);holder.visible=false}
   const diary={
-    drawer,frame,reset,sync:journal.sync,scrollDiary:journal.scrollDiary,
+    drawer,frame,reset,sync:journal.sync,
     reveal(visible:boolean){holder.visible=visible},
     get holding(){return progress>0},get progress(){return progress},
     route:()=>timed<StudioCue>({duration:liftMs,step:place},play,[[.034,'lift','settle']],progress),

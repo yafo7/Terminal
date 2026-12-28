@@ -1,23 +1,40 @@
-import { INITIAL_CHANNEL } from './radio-signal.ts';
+import { INITIAL_CHANNEL, type RadioBand } from './radio-signal.ts';
 import { PUZZLE_CONFIG as config } from './puzzleConfig.ts';
+import studio from './studio-script.json' with {type:'json'};
 
-// The scope animates two dials. A single FM entry leaves the AM dial alone.
-export function tuneChannel(input:string,previous:string,expected:string=config.targetRadioChannel){
-  const normalize=(s:string)=>s.toLowerCase().replace(/\s+/g,'').replace(/[，、]/g,',');
-  const target=normalize(expected);
-  const value=normalize(input);
-  const pair=target.includes(',')?/^(?:am)?(\d+),(?:fm)?(\d+(?:\.\d+)?)$/.exec(value):null;
-  const single=target.includes(',')?null:/^(?:fm)?(\d{1,3}(?:\.\d+)?)$/.exec(value);
-  const fm=pair?.[2]??single?.[1];
-  if(!fm)return;
-  const am=pair?.[1]??(previous||INITIAL_CHANNEL).split(',')[0];
-  const channel=am+','+fm;
-  const tuned=target.includes(',')?target===channel:Number(fm)===Number(target.replace(/^fm/,''));
-  return {channel,tuned};
+export type Station={band:RadioBand,channel:string,tuned:boolean};
+
+// One band per answer. The two readouts remember their last values, but
+// only the selected band's frequency can match a station or feed the mic.
+function frequency(text:string){
+  const match=/^(am|fm)[ \t]*(\d+(?:\.\d+)?)$/i.exec(text.trim());
+  if(!match||!Number.isFinite(Number(match[2])))return;
+  return {band:match[1].toUpperCase() as RadioBand,value:match[2]};
 }
 
-// The microphone accepts a spoken line, never a filename or a file's contents.
+// Compare exact decimal strings, accepting harmless leading/trailing zeros.
+// Converting to floats would also accept 97.5000000000000001 as 97.5.
+function decimal(value:string){
+  const [whole,part='']=value.split('.');
+  return whole.replace(/^0+(?=\d)/,'')+'.'+part.replace(/0+$/,'');
+}
+
+export function tuneChannel(input:string,previous:string,expected:string=config.targetRadioChannel):Station|undefined{
+  const selected=frequency(input);
+  if(!selected)return;
+  const {band,value}=selected;
+  const target=frequency(expected);
+  const [am,fm]=(previous||INITIAL_CHANNEL).split(',');
+  const channel=band==='AM'?value+','+fm:am+','+value;
+  const tuned=band===target?.band&&decimal(value)===decimal(target.value);
+  return {channel,band,tuned};
+}
+
+export type Transmission={text:string;matched:boolean};
+// Both the clue's abbreviated spelling and its spoken form get the whisper.
+// Only the selected channel determines whether the scene changes.
 export function isBroadcast(input:string,expected:string=config.targetMicPhrase){
   const normalize=(s:string)=>s.trim().toLowerCase().replace(/\s+/g,' ');
-  return normalize(input)===normalize(expected);
+  const actual=normalize(input);
+  return actual===normalize(expected)||(expected===config.targetMicPhrase&&actual===normalize(studio.echo));
 }

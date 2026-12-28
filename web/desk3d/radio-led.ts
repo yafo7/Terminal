@@ -21,7 +21,10 @@ export function radioLED(mesh:T.Mesh,room:boolean,nightMode={value:0}){
       }
       // Keep the mip level continuous across digit boundaries.
       float red=textureGrad(map,p,dFdx(vMapUv),dFdy(vMapUv)).r;
-      diffuseColor.rgb=(vec3(.055,.001,.002)+vec3(1.97,.061,.018)*red)*mix(1.,.045,nightMode);
+      // The unlit glass loses the desk reflection. The LEDs have their
+      // own supply and only need a modest exposure adjustment in the dark.
+      diffuseColor.rgb=vec3(.055,.001,.002)*mix(1.,.09,nightMode)
+                       +vec3(1.97,.061,.018)*red*mix(1.,.67,nightMode);
     `);
     // The room compositor reserves alpha for the CRT scanline mask.
     if(room)shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',

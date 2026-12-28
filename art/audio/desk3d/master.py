@@ -7,7 +7,7 @@ import wave
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
-SRC = Path(sys.argv[1]) if len(sys.argv) > 1 else Path.home()/'.codex/terminalok-audio/desk3d'
+SRC = Path(sys.argv[1]) if len(sys.argv) > 1 and not sys.argv[1].startswith('--') else Path.home()/'.codex/terminalok-audio/desk3d'
 WEB = HERE.parents[2]/'web/desk3d'
 OUT = WEB/'public/audio'
 OUT.mkdir(exist_ok=True, parents=True)
@@ -55,8 +55,8 @@ def join(a, cross):
     return np.concatenate([a[m:-m],mix])
 
 
-def noise(sec, lo, hi):
-    x = rng.normal(size=n(sec))
+def noise(sec, lo, hi, generator=rng):
+    x = generator.normal(size=n(sec))
     f = np.fft.rfftfreq(len(x),1/SR)
     x = np.fft.irfft(np.fft.rfft(x) / np.sqrt(1+(lo/(f+.01))**6+(f/hi)**6),len(x))
     return x/rms(x)
@@ -78,6 +78,90 @@ def loop(name, a):
                     '-codec:a','libmp3lame','-b:a','160k',OUT/(name+'.mp3')],
                    check=True,input=a.astype('<f4').tobytes())
 
+
+def opening_calls():
+    # One dry take, three separate calls. Cut the ad-lib between "bill" and "anyway".
+    raw = source('opening-1227','highpass=f=315,lowpass=f=3300,equalizer=f=1360:t=q:w=1.3:g=3')
+    line_rng = np.random.default_rng(1227)
+    for name, cuts in {
+        'call': [(0.25,7.55)],
+        'call2': [(9.15,15.65)],
+        'call3': [(17.24,18.91),(19.81,23.54)],
+    }.items():
+        voice = np.concatenate([fades(raw[n(a):n(b)],.015,.03) for a,b in cuts])
+        voice = np.tanh(voice*(.18/rms(voice)))
+        voice += noise(len(voice)/SR,390,3200,line_rng)*.006
+        write(OUT/(name+'.wav'),norm(fades(voice,.035,.19),.145))
+
+
+def handoff_calls():
+    # Preserve the two actors' pauses but trim the dead air ahead of each cue.
+    line_rng = np.random.default_rng(271227)
+    for name, take, start, end, tempo in (
+        ('investigator','room-investigator-1227',.73,3.32,1.0),
+        ('researcher','room-researcher-alt-1227',2.10,3.49,.86),
+    ):
+        filters = f'atrim=start={start}:end={end},asetpts=PTS-STARTPTS,atempo={tempo},highpass=f=315,lowpass=f=3300,equalizer=f=1360:t=q:w=1.3:g=3'
+        voice = source(take,filters)
+        voice = np.tanh(voice*(.18/rms(voice)))
+        voice += noise(len(voice)/SR,390,3200,line_rng)*.006
+        write(OUT/(name+'.wav'),norm(fades(voice,.035,.14),.145))
+
+
+def lab_lines():
+    # These takes continue the same two voices as the first phone call.
+    hiss = np.random.default_rng(27121711)
+    def band(a, low, high):
+        f = np.fft.rfftfreq(len(a),1/SR)
+        rolloff = np.sqrt(1+(low/(f+.01))**6+(f/high)**8)
+        return np.fft.irfft(np.fft.rfft(a)/rolloff,len(a))
+    def take(name,start,end,tempo):
+        filters=f'atrim=start={start}:end={end},asetpts=PTS-STARTPTS,atempo={tempo},highpass=f=95'
+        return source('lab-'+name+'-1227',filters)
+    def emit(name,a,level=.145):
+        write(OUT/(name+'.wav'),norm(fades(a,.026,.09),level))
+    researcher=take('researcher',1.30,2.51,.87)
+    emit('researcher-return',researcher)
+    def line(a,low,high,amount):
+        b=band(a,low,high)
+        b=np.tanh(b*(.20/rms(b)))
+        return b+noise(len(b)/SR,low,high,hiss)*amount
+    emit('researcher-received',line(researcher,315,3280,.006))
+    # Never splice the word at the cut. The receiving set plays the complete take.
+    voice=take('broadcast',1.54,2.90,.9)
+    emit('send',voice)
+    emit('receive',line(voice,430,2900,.012),.125)
+    studio_lines()
+
+
+def studio_lines():
+    # The caller speaks in Lab only. The two responses in the studio are
+    # mutually exclusive. Keep the pauses outside each take controllable.
+    def export(name, a, level):
+        a=np.tanh(a*(level/rms(a)))
+        write(OUT/(name+'.wav'),norm(fades(a,.020,.10),level))
+    speaker=source('evening-investigator-1227','highpass=f=95')
+    reply=np.concatenate([fades(speaker[n(1.12):n(1.82)],.02,.05),
+                          fades(speaker[n(2.30):n(3.13)],.02,.08)])
+    export('investigator-return',reply,.14)
+    painter=source('evening-painter-1227','highpass=f=110,lowpass=f=13500')
+    export('painter-echo',painter[n(.48):n(3.00)],.094)
+    export('painter-puzzled',painter[n(4.35):n(6.84)],.103)
+
+
+if '--studio-only' in sys.argv:
+    studio_lines()
+    sys.exit(0)
+if '--lab-only' in sys.argv:
+    lab_lines()
+    sys.exit(0)
+if '--handoff-only' in sys.argv:
+    handoff_calls()
+    sys.exit(0)
+opening_calls()
+if '--calls-only' in sys.argv:
+    sys.exit(0)
+handoff_calls()
 
 tracks = {}
 for name, overlap in [('room',4),('studio',4.5),('lab',4),('flat',2),('hum',2),('rain',2.5)]:
@@ -108,24 +192,9 @@ for channel in a.T:
         add(channel,rng.normal(size=len(t))*np.exp(-t*560),rng.uniform(.06,42.4),rng.uniform(.001,.015))
 loop('record',fades(a,.006,.7))
 
-# Speech is mixed separately. Level the quieter last plea before the handset bandpass.
-call = source('call','highpass=f=315,lowpass=f=3300,equalizer=f=1360:t=q:w=1.3:g=3')
-call *= np.interp(np.arange(len(call))/SR,[0,3.1,3.56,6.4,6.9,11],[1,1,1.56,1.56,2.15,2.15])
-call = np.tanh(call*(.18/rms(call)))
-call += noise(11.5,390,3200)*.006
-tracks['call'] = norm(fades(call[n(.09):n(10.95)],.035,.26),.145)
-# Preserve the word boundary in "Draw your | dream" for a slow GLB load.
-voice = source('broadcast','atrim=start=1.69:end=2.78,asetpts=PTS-STARTPTS,atempo=0.77,highpass=f=100')
-breakpoint = np.argmin(np.convolve(voice**2,np.ones(360),'same')[n(.59):n(.67)])+n(.59)
-first = fades(voice[:breakpoint],.025,.004)
-last = voice[breakpoint:]
-freq = np.fft.rfftfreq(len(last),1/SR)
-last = np.fft.irfft(np.fft.rfft(last)/np.sqrt(1+(320/(freq+.01))**6+(freq/3500)**8),len(last))
-last = fades(last,.004,.04)
-tracks['send'] = norm(first,.145)
-tracks['receive'] = norm(last,.125)
-for name in ('call','send','receive'):
-    write(OUT/(name+'.wav'),tracks[name])
+# Preserve the original foley seed after separating the telephone noise.
+rng.normal(size=n(11.5))
+lab_lines()
 
 # Transient designer. All mechanical and paper cues share one mono PCM atlas.
 bank = {}

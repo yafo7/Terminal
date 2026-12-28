@@ -68,11 +68,15 @@ export function bookFlight(obj:T.Object3D,camera:T.PerspectiveCamera,diary:boole
     const slip=diary?slipLift(opening):0;
     const swing=diary?ramp(opening,.36,.58)*(1-ramp(opening,.76,.98)):0;
     const extent=distance*2/e[5]*(.578+(diary?.116:.146)*ramp(framing,.56,1)-.077*slip-.056*swing);
+    // Hold the open journal further away without changing the camera,
+    // its closed position or the path of the separate portfolio.
+    const retreat=diary?.135*ramp(opening,.18,1):0;
     const k=extent/(diary?.247:1.124);
     normal.copy(camera.quaternion).multiply(angle('z',-.023+.011*page))
       .multiply(angle('y',.105-.066*page)).multiply(angle('x',-.055)).multiply(pose);
     pivot.set(-(diary?.089:.385)*page,diary?.025:.562,0).multiplyScalar(k).applyQuaternion(normal);
-    dest.set(distance*e[8]/e[0],distance*(e[9]+.272*slip)/e[5],-distance)
+    const held=distance+retreat;
+    dest.set(held*e[8]/e[0],held*(e[9]+.272*slip)/e[5],-held)
       .applyQuaternion(camera.quaternion).add(camera.position).sub(pivot);
     local.compose(dest,normal,scale.setScalar(k)).premultiply(unparented).decompose(dest,q,scale);
     const clear=ramp(lift,0,.31),approach=ramp(lift,.11,1);

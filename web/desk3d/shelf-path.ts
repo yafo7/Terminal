@@ -4,8 +4,8 @@ export const binderPath=drawerBay+'/box';
 export const shelfDrawer=drawerBay+'/cb2-2';
 export const inShelfDrawer=(dir:string)=>dir===shelfDrawer||dir.startsWith(shelfDrawer+'/');
 export const inBinder=(dir:string)=>dir===binderPath||dir.startsWith(binderPath+'/');
-// Physical order from the docked CRT toward the right stile.
-export const shelfNotes=['note67','note68','note69'];
+// The read-only mount guide is shelved beside the CRT, outside the bay index.
+export const shelfNotes=['note67'];
 export const shelfHint=shelfNotes[0]+'.txt';
 export function shelfNote(name:string){
   const stem=name.toLowerCase().replace(/\.txt$/,'');

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import type {FramebufferTexture,WebGLRenderer} from 'three';
 import {SceneSignal,signalFrame} from '../desk3d/scene-signal.ts';
+import {lossFrame,lossDuration} from '../desk3d/signal-loss.ts';
 
 function renderer(){
   const canvas={width:1600,height:712,style:{transform:''}};
@@ -17,6 +18,60 @@ function renderer(){
   } as unknown as WebGLRenderer;
   return {signal:new SceneSignal(gpu),count};
 }
+
+test('expiry holds individual fields, rolls the torn plate, then locks at an angle',()=>{
+  assert.deepEqual(lossFrame(0),{field:0,strength:0,roll:0,done:false});
+  for(const [a,b] of [[1320,1410],[3400,3650],[5160,5600],[7480,7620]])
+    assert.deepEqual(lossFrame(a),lossFrame(b));
+  assert.ok(lossFrame(1300).strength<lossFrame(3000).strength);
+  assert.ok(lossFrame(3000).strength<lossFrame(5200).strength);
+  assert.equal(lossFrame(4800).roll,0);
+  assert.ok(lossFrame(6500).roll>0);
+  assert.ok(lossFrame(lossDuration).roll>2*Math.PI);
+  assert.ok(lossFrame(lossDuration).strength>.45);
+  assert.equal(lossFrame(lossDuration-1).done,false);
+  assert.equal(lossFrame(lossDuration).done,true);
+  assert.deepEqual(lossFrame(lossDuration),lossFrame(1e9));
+  let previous=0;
+  for(let t=0;t<=lossDuration;t+=10){
+    const frame=lossFrame(t,true);
+    assert.equal(frame.field,0);
+    assert.ok(frame.roll<.2&&frame.strength>=previous);
+    previous=frame.strength;
+  }
+});
+
+test('an alarm between frames captures once, survives scene reset and releases the final texture',async()=>{
+  for(const cut of [false,true]){
+    const {signal,count}=renderer();
+    const waiting=cut?signal.begin():undefined;
+    if(cut)signal.draw(0);
+    let repaints=0;
+    const loss=signal.lose(()=>repaints++,false);
+    signal.cancel();
+    await waiting;
+    assert.equal(repaints,cut?0:1);
+    assert.equal(count.copies,cut?2:1);
+    assert.equal(signal.active,false);
+    assert.equal(loss.draw(0),false);
+    loss.visibilityChanged();
+    assert.equal(loss.draw(100000),false,'a hidden tab must not skip the effect');
+    let done=false;
+    for(let t=100016;t<=110000&&!done;t+=16)done=loss.draw(t);
+    assert.ok(done);
+    assert.ok(count.draws>100&&count.draws<500);
+    loss.dispose();
+    assert.equal(count.disposals,count.copies);
+  }
+});
+
+test('a desktop renderer limited to one frame per second still freezes on time',()=>{
+  const {signal}=renderer();
+  const loss=signal.lose(()=>{},false);
+  for(let t=0;t<lossDuration;t+=1000)assert.equal(loss.draw(t),false);
+  assert.equal(loss.draw(9000),true);
+  loss.dispose();
+});
 
 test('the old frame holds until ready, then strips resolve once to an undisturbed destination',()=>{
   assert.equal(signalFrame(0).strength,0);

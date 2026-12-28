@@ -1,8 +1,10 @@
 import * as T from 'three';
 import { motorLight } from './motor-controller.ts';
+import type { RecordMode } from './record-mode.ts';
 import { mix } from './sound-mix.ts';
 import { selectPicture } from './artwork.ts';
 import { framePrint,printMap } from './studio-paper.ts';
+import { brushShader } from './studio-brush.ts';
 import { notePaper } from './lab-note.ts';
 import { remainingCD,vfd } from './lab-audio.ts';
 
@@ -83,13 +85,9 @@ export class PropEffects{
     m.customProgramCacheKey=()=>'easel-pigment';
     m.onBeforeCompile=shader=>{
       shader.uniforms.pigment=progress;
-      shader.fragmentShader='uniform float pigment;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+      shader.fragmentShader='uniform float pigment;\n'+brushShader+shader.fragmentShader.replace('#include <map_fragment>',`
         ${printMap}
-        vec2 p=vMapUv;
-        float stroke=.054*sin(29.*p.x+4.*p.y)+.016*sin(86.*p.x+13.*p.y)+.006*sin(p.x*733.);
-        float d=p.y+.12*p.x+stroke;
-        float edge=mix(-.18,1.3,pigment);
-        diffuseColor.rgb=mix(vec3(.82,.775,.69),diffuseColor.rgb,1.-smoothstep(edge-.07,edge+.07,d));
+        diffuseColor.rgb=mix(stock,diffuseColor.rgb,brushMask(printUv,pigment));
       `);
     };
     m.needsUpdate=true;
@@ -147,12 +145,12 @@ export class PropEffects{
       cap.color.copy(this.materials.get(o)!.color).multiplyScalar(1-.63*depth);
     });
   }
-  motor(key:T.Object3D,depth:number,on:boolean,t:number){
+  motor(key:T.Object3D,depth:number,mode:RecordMode,t:number){
     this.shadeButton(key,depth);
     const face=this.face('motor_led');
     if(!face)return;
     const m=this.edit(face);
-    motorLight(m.emissive,on,false,t);
+    motorLight(m.emissive,mode,false,t);
     m.color.copy(m.emissive);
     m.emissiveIntensity=1;
   }

@@ -51,17 +51,22 @@ const vertexShader=`
   void main(){tex=uv;gl_Position=vec4(position.xy,0.,1.);}
 `;
 
-export function finish(renderer:T.WebGLRenderer,t:{value:number}){
+// Use the same sample count and transfer function when prewarming shaders.
+export function sceneTarget(renderer:T.WebGLRenderer){
   const hdr=renderer.extensions.has('EXT_color_buffer_float');
-  const target=new T.WebGLRenderTarget(8,8,{
+  return new T.WebGLRenderTarget(8,8,{
     samples:Math.min(4,renderer.capabilities.maxSamples),
     type:hdr?T.HalfFloatType:T.UnsignedByteType,
     colorSpace:hdr?T.LinearSRGBColorSpace:T.SRGBColorSpace
   });
+}
+export function finish(renderer:T.WebGLRenderer,t:{value:number}){
+  const target=sceneTarget(renderer);
   const highlights=new T.WebGLRenderTarget(8,8,{
     depthBuffer:false,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter
   });
   const pixel={value:new T.Vector2()};
+  let hasFrame=false;
   const alternate=target.clone();
   const sceneDepth=new T.DepthTexture(8,8);
   target.depthTexture=sceneDepth;
@@ -264,7 +269,12 @@ export function finish(renderer:T.WebGLRenderer,t:{value:number}){
       if(value>=1)release();
     },
     release,
+    replay(stage:Stage){
+      if(!hasFrame)this.render(stage,true);
+      else quad.render(renderer);
+    },
     setSize(w:number,h:number){
+      hasFrame=false;
       target.setSize(w,h);
       highlights.setSize(Math.max(1,w>>1),Math.max(1,h>>1));
       pixel.value.set(1/w,1/h);
@@ -308,6 +318,7 @@ export function finish(renderer:T.WebGLRenderer,t:{value:number}){
       }
       renderer.setRenderTarget(null);
       quad.render(renderer);
+      hasFrame=true;
     }
   };
 }

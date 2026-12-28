@@ -1,0 +1,7 @@
+{
+  "prompt": "唱片功放\nplay：播放\nstop：停止\nreverse：倒放",
+  "play": "开始播放",
+  "stop": "停止播放",
+  "reverse": "开始倒放",
+  "player": "放上指针，开始播放音乐"
+}

@@ -113,7 +113,7 @@ test('the three cases and seven sleeves open, exchange their own disc and reseat
         assert.ok(xyz(disc).distanceTo(track[i])<1e-6,file+' at '+samples[i]);
       }
       frame(from,CASE_MS.closed);
-      assert.equal(disc.visible,false);
+      assert.equal(disc.visible,true,'the default medium is back after the return animation');
       assert.deepEqual(snapshot(rack),rest);
       assert.deepEqual(disc.position,home);
     }
@@ -165,6 +165,74 @@ test('returning from the wall reuses the original pickup calibration across mult
   deck.update(3000);
   assert.ok(arm.quaternion.angleTo(contact)<1e-6);
 });
+test('reversing at switch contact keeps the arm down and follows the same groove through a pause and a camera change',()=>{
+  const deck=new Turntable(),root=prop('M-089');
+  const arm=part(root,'Pickup_arm'),rest=arm.quaternion.clone();
+  const platter=part(root,'Removable_vinyl').parent!;
+  const contacts:[boolean,number,boolean][]=[],turns:[number,boolean][]=[];
+  deck.onContact=(on,seconds,reverse)=>contacts.push([on,seconds,reverse]);
+  deck.onDirection=(seconds,reverse)=>turns.push([seconds,reverse]);
+  deck.bind(root);
+  deck.setMode('play',0);
+  deck.update(2100);
+  deck.update(2990);
+  deck.setMode('reverse',2990,110);
+  deck.update(3099);
+  assert.equal(turns.length,0);
+  deck.update(3100);
+  const angle=platter.rotation.y;
+  deck.update(3200);
+  assert.ok(platter.rotation.y>angle);
+  assert.ok(arm.quaternion.angleTo(rest)<1e-6);
+  assert.deepEqual(turns,[[1,true]]);
+  assert.deepEqual(contacts,[[true,0,false]]);
+  deck.bind();
+  deck.update(4450);
+  deck.bind(root);
+  assert.equal(deck.mode,'reverse');
+  assert.equal(deck.motorTime(4450),1750);
+  deck.setMode('stop',4600);
+  deck.update(6800);
+  assert.equal(deck.motorTime(6800),1600);
+  assert.deepEqual(contacts.at(-1),[false,-.5,true]);
+  deck.setMode('reverse',6800);
+  deck.update(8900);
+  assert.deepEqual(contacts.at(-1),[true,-.5,true]);
+  deck.setMode('play',9400);
+  assert.deepEqual(turns.at(-1),[-1,false]);
+  assert.equal(contacts.length,3);
+  deck.setMode('reverse',9500,110);
+  deck.setMode('play',9520);
+  deck.update(9900);
+  assert.equal(deck.mode,'play');
+  assert.equal(turns.length,2);
+});
+
+test('reverse from rest is cancelled by removal, and the next disc starts at its own origin',()=>{
+  const deck=new Turntable(),root=prop('M-089');
+  const contacts:[boolean,number,boolean][]=[];
+  deck.onContact=(on,seconds,reverse)=>contacts.push([on,seconds,reverse]);
+  deck.bind(root);
+  deck.setMode('reverse',0);
+  deck.update(2100);
+  assert.equal(deck.motorTime(2100),-2100);
+  assert.deepEqual(contacts.at(-1),[true,0,true]);
+  assert.ok(deck.transfer(true,3100));
+  deck.update(6500);
+  assert.equal(deck.mode,'stop');
+  assert.deepEqual(contacts.at(-1),[false,-1,true]);
+  deck.setMode('reverse',6600);
+  assert.equal(deck.mode,'stop');
+  assert.ok(deck.transfer(false,6700));
+  deck.update(8500);
+  deck.setMode('play',8600);
+  deck.update(10700);
+  assert.deepEqual(contacts.at(-1),[true,0,false]);
+  deck.reset();
+  assert.equal(deck.mode,'stop');
+  assert.equal(deck.motorTime(12000),0);
+});
+
 test('a moving stylus clears the record before removal and stays parked on an empty platter',()=>{
   const deck=new Turntable(),root=prop('M-089');
   const disc=part(root,'Removable_vinyl'),arm=part(root,'Pickup_arm');

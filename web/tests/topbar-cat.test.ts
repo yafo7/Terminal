@@ -121,8 +121,8 @@ test('real shell events count spelling errors, never mistake a prompt answer for
   const send=(line:string)=>{bus.handle(line);return read()};
   assert.equal(send('ls'),sleep);
   assert.equal(send('cd fileroom'),sleep);
-  assert.equal(send('cd cb1-3'),sleep);
-  assert.equal(send('cd cb1-4'),sleep);
+  assert.equal(send('cd cb1-1'),sleep);
+  assert.equal(send('cd ../cb2-2'),sleep);
   assert.equal(send('ls'),'STILL EMPTY (=-_-=) ');
   read(3000);assert.equal(send('ls'),sleep);
   read(7000);assert.equal(send('ls'),'STILL EMPTY (=-_-=) ');
@@ -132,7 +132,7 @@ test('real shell events count spelling errors, never mistake a prompt answer for
   assert.equal(send('cat bad'),'...OK (=-_-=) ');
   send('cd /');assert.equal(send('lsz'),'(=?.?=) ');
   assert.equal(send('SuDo ls'),'NICE TRY ^-^ (=^.^=) ');
-  assert.equal(body,'sudo并非上帝，你才是呀^-^');
+  assert.equal(body,'sudo并非万能的，你才是呀^-^');
   read(3000);
   send('run phone');
   assert.equal(send('run keyboard'),sleep);

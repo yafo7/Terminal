@@ -1,10 +1,17 @@
 import { mix } from './sound-mix.ts';
-import { book, clockBeep, drawer, effect, floating, motorClick, recordContact, recordMotor } from './prop-sound.ts';
+import { playNow } from './play-clock.ts';
+import { silentDuration, subtitleAt, type SpokenTrack } from './voice-subtitles.ts';
+import type { PhoneRole } from './phone-handoff.ts';
+import { PUZZLE_CONFIG as puzzle } from './puzzleConfig.ts';
+import { book, clockBeep, drawer, effect, floating, motorClick, playRecord, recordContact, recordMotor } from './prop-sound.ts';
 import type { Cue } from './sound-cues.ts';
 import type { SceneAction } from './scene-command-bus.ts';
 import { setNumber } from './shots.ts';
 import type { ArchiveCue } from './archive-transfer.ts';
-import { LOCK_MS, TUNE_RATE } from './radio-tuning.ts';
+import { TURN_MS, TUNE_RATE } from './radio-tuning.ts';
+import { recordMode } from './record-mode.ts';
+import { isBroadcast, type Transmission } from './mainline.ts';
+import { readLocally } from './live-broadcast.ts';
 
 export function soundView(id:number) {
   const set=setNumber(id);
@@ -33,19 +40,33 @@ export class SceneSound {
   private external=false;
   private reading?:Cue;
   private speech?:ReturnType<typeof mix.play>;
+  private caption?:{part:SpokenTrack;silentAt?:number};
+  private live?:ReturnType<typeof readLocally>;
+  private relaying=false;
+  private silentLine='';
   private revision=0;
   private ended=false;
+
+  get subtitle(){
+    if(this.silentLine)return this.silentLine;
+    if(this.live)return this.live.subtitle;
+    if(!this.caption)return '';
+    const {part,silentAt}=this.caption;
+    if(silentAt!==undefined)return subtitleAt(part,playNow()-silentAt);
+    const at=this.speech?.startedAt;
+    return at===undefined?'':subtitleAt(part,(mix.now-at)*1000);
+  }
 
   enter(id:number){
     if(this.ended)return;
     const before=this.id;
     this.id=id;
+    const changed=before!==-1&&before!==id;
+    if(changed)this.stopVoice();
     if(!mix.active)return;
     const view=soundView(id);
-    const changed=before!==-1&&before!==id;
     if(changed){
       this.reading=undefined;
-      this.stopVoice();
       if(![13,14,15].includes(setNumber(id))||![13,14,15].includes(setNumber(before))){
         this.offRadio();
         mix.stop('dvd');
@@ -57,8 +78,9 @@ export class SceneSound {
     }
     mix.bed('score',view.score,view.music,'music',1.45);
     mix.bed('space',view.air,view.space,'space',1.05,view.air==='rain'?-.19:0);
-    if(setNumber(id)===1)void mix.prepare('call');
-    if([13,14,15].includes(setNumber(id)))void mix.prepare('send','receive','station');
+    if(setNumber(id)===1)void mix.prepare(...puzzle.openingAudio.map(t=>t.file),'investigator','researcher');
+    if([13,14,15].includes(setNumber(id)))void mix.prepare('send','receive','station',
+      'researcher-return','investigator-return','painter-echo','painter-puzzled');
     if(setNumber(id)===16)void mix.prepare('station');
     if(setNumber(id)===14)void mix.prepare('record');
     if(setNumber(id)===16)mix.bed('curtain','cloth',.036,'space',1,-.35);
@@ -82,42 +104,59 @@ export class SceneSound {
     const audible=!this.tuning&&!this.external;
     if(this.recordOn){
       const level=setNumber(this.id)===14 ? .59 : .22;
-      mix.bed('disc','record',audible ? level*(this.speech ? .09 : 1) : 0,'effects',.32,.24);
+      mix.level('disc',audible ? level*(this.speech ? .09 : 1) : 0,.32);
     }
     if(this.station)mix.bed('station','station',this.speech ? .06 : .62,'effects',.21);
   }
+  private stopRelay(){
+    if(!this.relaying)return;
+    this.relaying=false;
+    mix.stop('relay',.055);
+  }
   stopVoice(){
     this.revision++;
+    this.caption=undefined;
+    this.silentLine='';
+    this.stopRelay();
+    this.live?.stop();
+    this.live=undefined;
     for(const sound of this.pickup)sound?.stop(.035);
     this.pickup=[];
     this.speech?.stop(.07);
     this.speech=undefined;
     this.duck();
   }
-  private say(part:'call'|'send'|'receive',delay=0){
+  private async say(part:SpokenTrack,delay=0,play=true){
     this.stopVoice();
-    const voice=this.speech=mix.play(part,{bus:'speech',level:.94,delay,pan:part==='receive' ? .28 : part==='call'?-.09:0});
-    this.duck();
-    if(voice)void voice.finished.then(()=>{
-      if(this.speech===voice){this.speech=undefined;this.duck()}
-    });
-    return voice?.finished;
+    const revision=this.revision;
+    this.caption={part};
+    const voice=this.speech=play?mix.play(part,{bus:'speech',level:.94,delay,pan:part==='receive' ? .28 : part==='send'?0:-.09}):undefined;
+    if(voice){
+      this.duck();
+      await voice.finished;
+      if(revision!==this.revision)return;
+      this.speech=undefined;
+      this.duck();
+    }
+    if(!voice?.completed){
+      this.caption.silentAt=playNow()+delay*1000;
+      await new Promise<void>(resolve=>setTimeout(resolve,delay*1000+silentDuration(part)));
+    }
+    if(revision===this.revision)this.caption=undefined;
+  }
+  phoneLine(role:PhoneRole){
+    if(!this.ended)return this.say(role,0,mix.clockRunning);
   }
   ring(){
     this.stopVoice();
     mix.bed('incoming','bell',.21,'effects',.012,.34)?.pitch(.9);
   }
-  async answer(){
+  async answer(index=0){
     // The settings audition cannot acknowledge this call. The first ring is
     // already playing, so only the pickup and the spoken take belong here.
     mix.stop('incoming',.035);
     effect('lift',.33,.24);
-    const done=this.say('call',.85);
-    const take=this.speech;
-    if(done)await done;
-    // The transcript stays on the CRT for the same duration when Web Audio or
-    // the file is unavailable. A normal or muted take uses the actual onended.
-    if(!take?.completed)await new Promise<void>(resolve=>setTimeout(resolve,850+10860));
+    return this.say(puzzle.openingAudio[index].file,.85);
   }
   call(){
     if(this.ended)return;
@@ -137,16 +176,48 @@ export class SceneSound {
     await done;
     if(revision===this.revision)return this.receive();
   }
-  /** Wait only once the next GLB is ready, so decoding never splits the spoken word. */
-  async send(){
-    if(!mix.active||!mix.levels.speech||document.hidden)return;
-    effect('switch',.15,-.2);
-    const done=this.say('send',.12);
-    await Promise.race([done,new Promise(resolve=>window.setTimeout(resolve,1300))]);
+  private async freeLine(text:string,receiver:boolean){
+    this.stopVoice();
+    const revision=this.revision;
+    if(receiver){
+      this.relaying=true;
+      mix.bed('relay','static',.025,'effects',.06,.28);
+    }
+    const volume=mix.levels.speech*mix.levels.master*(receiver ? .72 : 1);
+    const line=this.live=mix.clockRunning&&!mix.silent&&!document.hidden?readLocally(text,volume,receiver):undefined;
+    await line?.finished;
+    if(revision!==this.revision)return;
+    this.live=undefined;
+    if(!line?.started){
+      this.silentLine=text;
+      await new Promise(resolve=>setTimeout(resolve,puzzle.broadcastMs));
+      if(revision!==this.revision)return;
+      this.silentLine='';
+    }
+    if(receiver)this.stopRelay();
   }
-  receive(){
+  /** Keep the view through the entire take even when the user muted speech. */
+  async send(message?:Transmission){
+    if(this.ended)return;
+    effect('switch',.15,-.2);
+    const done=message&&!message.matched?this.freeLine(message.text,false):this.say('send',.12,mix.clockRunning);
+    await Promise.all([done,new Promise(resolve=>window.setTimeout(resolve,puzzle.broadcastMs+120))]);
+  }
+  stopLive(){
+    this.live?.stop();
+    this.live=undefined;
+  }
+  receive(message?:Transmission){
     effect('tune',.09,.34,0,1.45);
-    return this.say('receive',.018);
+    const replay=message&&!message.matched?this.freeLine(message.text,true):this.say('receive',.018,mix.clockRunning);
+    // The CRT is cleared at the end of the relay. The painter speaks in
+    // the room, never through the receiver or on the terminal.
+    const revision=this.revision;
+    if(message)void replay.then(()=>{
+      if(revision===this.revision&&!this.ended)
+        return this.say(message.matched?'painter-echo':'painter-puzzled',.14,mix.clockRunning);
+    });
+    return replay;
   }
   private offRadio(){
     this.sweep?.stop(.035);
@@ -166,10 +237,15 @@ export class SceneSound {
     if(on)this.offRadio();
     recordMotor(on);
   }
-  needle(on:boolean,offset:number){
+  needle(on:boolean,offset:number,reverse=false){
     if(this.ended)return;
     this.recordOn=on;
-    recordContact(on,offset);
+    recordContact(on,offset,reverse);
+    this.duck();
+  }
+  changeDirection(offset:number,reverse:boolean){
+    if(this.ended||!this.recordOn)return;
+    playRecord(offset,reverse,.035);
     this.duck();
   }
   stopRecord(){
@@ -191,7 +267,10 @@ export class SceneSound {
     this.recordOn=this.tuning=this.station=false;
     this.stopVoice();
     mix.clear(.085);
-    if(timeout)effect('long',.24,-.12);
+    if(timeout){
+      effect('long',.24,-.12);
+      mix.bed('loss','static',.105,'effects',4.8);
+    }
     else effect('switch',.31,0,0,.61);
   }
   // These contacts follow the animation timeline, including a partial
@@ -232,12 +311,17 @@ export class SceneSound {
         this.stopVoice();
         const digits=target.slice(0,12);
         let last:ReturnType<typeof effect>;
-        for(let i=0;i<digits.length;i++)last=effect(('digit'+digits[i]) as Cue,.2,.16,i*.108);
+        const interval=scene==='Room'&&target===puzzle.labPhone&&arg==='connected'
+          ?puzzle.phoneDialMs/1000/digits.length:.108;
+        for(let i=0;i<digits.length;i++){
+          last=effect(('digit'+digits[i]) as Cue,.2,.16,i*interval);
+          if(arg==='busy')this.pickup.push(last);
+        }
         // A connected call owns the outgoing camera through the audio tail.
         // Any dialogue added to this cue can extend the same promise.
         if(arg==='connected')return mix.clockRunning?last?.finished:undefined;
         const delay=digits.length*.108;
-        for(let i=0;i<3;i++)effect('busy',.21,.1,delay+i*.38);
+        for(let i=0;i<3;i++)this.pickup.push(effect('busy',.21,.1,delay+i*.38));
       }
       return;
     }
@@ -251,17 +335,31 @@ export class SceneSound {
         this.station=true;
         // Schedule on the audio clock. Quitting or retuning cancels the bed
         // even if the station hasn't started playing yet.
-        mix.bed('station','station',.62,'effects',moving?.16:.38,pan,0,moving?LOCK_MS/1000:0);
-        mix.bed('radio','static',.018,'effects',.3,pan);
-      }else mix.bed('radio','static',arg==='noise' ? .055 : .14,'effects',.23,pan);
+        mix.bed('station','station',.62,'effects',.16,pan,0,TURN_MS/1000);
+        mix.bed('radio','static',.018,'effects',.3,pan,0,TURN_MS/1000);
+      }else if(arg==='noise'){
+        // Only a valid empty station gets continuous static after the sweep.
+        mix.bed('radio','static',.23,'effects',.16,pan,0,TURN_MS/1000);
+      }
       this.duck();
       return;
     }
     if(kind==='mic'){
       this.offRadio();
-      this.tuning=key==='mic'||arg==='broadcast';
+      this.tuning=!arg||arg==='broadcast';
       this.duck();
+      if(!arg){
+        this.stopVoice();
+        if(typeof speechSynthesis!=='undefined')speechSynthesis.getVoices();
+      }
       if(arg!=='broadcast')effect('switch',.23,-.38,0,arg==='rejected' ? .7 : 1.12);
+      if(arg==='rejected'&&isBroadcast(target))return this.say('send',.06,mix.clockRunning);
+      if(arg==='rejected'&&mix.clockRunning&&!mix.silent&&mix.levels.speech&&!document.hidden){
+        this.stopVoice();
+        const line=this.live=readLocally(target,mix.levels.speech*mix.levels.master);
+        if(line)void line.finished.then(()=>{if(this.live===line)this.live=undefined});
+        return line?.finished;
+      }
       return;
     }
     if(kind==='quit'||(kind==='read'&&key==='easel'&&arg)){
@@ -279,9 +377,9 @@ export class SceneSound {
     }
     if(kind==='read'){
       if(key==='photo3'||key==='photo4'){effect('card',.11);return}
-      const cue:Cue=key==='key'?'brass':key.startsWith('photo')||key==='card'?'card':
+      const cue:Cue=key==='key'||key==='lock'?'brass':key.startsWith('photo')||key==='card'?'card':
         key==='easel'||/sketchbook/i.test(cwd)?'folio':key==='diary'||/diary/i.test(cwd)?'turn':
-        key==='box'?'case':key.startsWith('x07-y03')?'leather':'leaf';
+        key==='box'?'case':/^x\d\d-y\d\d-\d+$/.test(key)?'leather':'leaf';
       this.reading=cue;
       if(scene!=='Studio'&&!(scene==='Room'&&(paper||bookPage!==undefined)))floating(cue,false,key==='photo1' ? .26 : key==='photo2' ? .38 : 0);
       this.duck();
@@ -315,12 +413,19 @@ export class SceneSound {
     }
     if(kind!=='run')return;
     switch(key){
-      case 'controller':if(arg)motorClick(arg==='yes');break;
+      case 'controller':{
+        const mode=recordMode(arg??'');
+        if(!mode)break;
+        motorClick(mode!=='stop');
+        if(mode==='reverse')void mix.prepare('reverseRecord');
+        if(mode!=='stop')this.offRadio();
+        break;
+      }
       case 'clock':clockBeep();break;
       case 'computer':effect('scan',.18,scene==='Studio' ? .33 : -.15);break;
       case 'cup':floating('ceramic');break;
       case 'light':effect('switch',.27,.24);break;
-      case 'key':effect('brass',.32);effect('lock',.25,.17,.59);break;
+      case 'key':break; // Mechanical contacts are timed by the drawer motion.
       case 'board':
         if(placingDrawing)effect('card',.17,-.3);
         else{effect('switch',.25,-.31);effect('scan',.14,-.3,.09,1.35)}

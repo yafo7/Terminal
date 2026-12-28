@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { BINS, RadioSignal, type Reception } from './radio-signal.ts';
+import { BINS, RadioSignal, type RadioBand, type Reception } from './radio-signal.ts';
 
 export const SCOPE_HZ=24;
 const W=BINS*2,H=480,HISTORY=54;
@@ -25,9 +25,9 @@ function frequency(c:CanvasRenderingContext2D,value:string,label:'AM'|'FM',cente
   c.fillStyle='#bcf7df';
   c.font='bold 42px Arial, sans-serif';
   c.textBaseline='middle';
-  c.fillText(label,span*scale+6,50,74);
+  c.fillText(label,0,47,69);
   c.fillStyle='#edffe5';
-  c.transform(scale,0,-.085,1,7,0);
+  c.transform(scale,0,-.085,1,82,0);
   if(number){
     c.lineWidth=10;
     c.lineCap='butt';
@@ -74,14 +74,21 @@ export function radioScope(geometry:T.BufferGeometry){
   const grid=c.createLinearGradient(0,100,0,380);
   grid.addColorStop(0,'#46757b');grid.addColorStop(1,'#284c5c');
 
-  function header(){
+  function header(band?:RadioBand){
     c.fillStyle=wash;c.fillRect(0,0,W,115);
+    c.globalAlpha=band==='FM'?.48:1;
     frequency(c,signal.am,'AM',W*.25);
+    c.globalAlpha=band==='AM'?.48:1;
     frequency(c,signal.fm,'FM',W*.75);
+    c.globalAlpha=1;
     c.fillStyle='#74a9a7';
     c.fillRect(W/2-1,22,2,72);
     c.fillStyle='#95e7cd';
     c.fillRect(0,108,W,4);
+    if(band){
+      c.fillStyle='#ffce82';
+      c.fillRect(band==='AM'?8:W/2+8,105,W/2-16,8);
+    }
   }
 
   function addRow(){
@@ -122,22 +129,22 @@ export function radioScope(geometry:T.BufferGeometry){
     c.fillStyle='#ffce82';
     c.beginPath();c.moveTo(x-11,240);c.lineTo(x+11,240);c.lineTo(x,255);c.fill();
   }
-  let previous=-1,active='',state:Reception|undefined;
-  function update(now:number,channel='',mode:Reception='idle',reduced=false){
+  let previous=-1,active='',state:Reception|undefined,selected:RadioBand|undefined;
+  function update(now:number,channel='',mode:Reception='idle',reduced=false,band?:RadioBand){
     const tick=Math.floor(now*SCOPE_HZ/1000);
-    const changed=channel!==active||mode!==state;
+    const changed=channel!==active||mode!==state||band!==selected;
     if(!changed&&(reduced||tick===previous))return false;
     // Populate a full history on first paint, after suspension or in
     // reduced-motion mode. Subsequent frames add only the missing rows.
     const reset=previous<0||reduced||tick-previous>=HISTORY;
     const first=reset?tick-HISTORY+1:Math.min(tick,previous+1);
     for(let i=first;i<=tick;i++){
-      signal.sample(i,channel,mode);
+      signal.sample(i,channel,mode,band);
       addRow();
     }
-    if(changed)header();
+    if(changed)header(band);
     traces();
-    active=channel;state=mode;previous=tick;
+    active=channel;state=mode;previous=tick;selected=band;
     map.needsUpdate=true;
     return true;
   }

@@ -27,7 +27,7 @@ test('published rooms reflect real paths, including empty cells, without dev not
       assert.ok(output.has(folder+name+(name.endsWith('/')?'_ls.txt':'')),folder+name);
     }
   }
-  assert.deepEqual(fs.names(fileRoom+'/cb1-3'),[]);
+  assert.deepEqual(fs.names(linkRoom),[]);
   assert.equal(linkLab,'Lab:/bookshelf/x02-y02/cb2-2');
   const bay='Lab:/bookshelf/x02-y02';
   assert.ok(fs.names(bay).includes('cb2-2/'));
@@ -35,6 +35,12 @@ test('published rooms reflect real paths, including empty cells, without dev not
   assert.equal(fs.transfer(linkRoom),linkLab);
   assert.equal(fs.transfer(linkLab),linkRoom);
   assert.equal(fs.lock(fileRoom+'/cb3-2/diary'),'key.obj');
+  const drawers=Object.keys(data.files).filter(p=>/^Room:\/fileroom\/cb[1-4]-[1-5]$/.test(p));
+  assert.equal(drawers.length,20);
+  for(const path of drawers)assert.equal(fs.describe(path),'在抽屉中翻找资料',path);
+  assert.equal(fs.describe(fileRoom+'/cb3-2/diary'),'这里有许多随笔日记');
+  assert.equal(fs.describe(fileRoom+'/cb4-1/sketchbook'),'这里放着许多画作');
+  assert.equal(fs.describe(bay+'/folder1'),'这里放着许多资料');
   assert.equal(fs.mirror('Studio:/sketchbook'),fileRoom+'/cb4-1/sketchbook');
   assert.ok(fs.canRun('Room','phone'));
   assert.ok(fs.canRun('Studio','keyboard'));
@@ -86,11 +92,11 @@ test('one complete frame per command, including moves and both directions of a c
     return frame;
   }
   const first=send('ls');
-  assert.match(first.description,/家用电脑桌/);
+  assert.equal(first.description,'环顾四周：在暖黄色的房间里，桌上摆着一台电视机和其他物品；另一侧是档案室。');
   assert.deepEqual(send('ls'),first);
   assert.equal(send('pwd').description,'Room:/');
-  assert.doesNotMatch(send('wrong').description,/家用电脑桌|Room:\//);
-  assert.match(send('run phone').description,/电话号码/);
+  assert.equal(send('wrong').description,'bash: wrong: command not found');
+  assert.equal(send('run phone').description,'拿起电话，请输入号码');
   const lab=send('11098');
   assert.equal(lab.cwd,'Lab:/');
   assert.match(lab.description,/82460/);
@@ -105,8 +111,10 @@ test('one complete frame per command, including moves and both directions of a c
   assert.equal(send('ls').description,first.description);
   send('cd fileroom');
   assert.match(send('ls').description,/档案柜/);
-  assert.equal(send('cd cb1-3').entries.length,0);
-  assert.match(send('ls').description,/cb1-3/);
+  assert.equal(send('cd cb1-3').entries.length,9);
+  const drawer=send('ls');
+  assert.equal(drawer.cwd,'Room:/fileroom/cb1-3');
+  assert.equal(drawer.description,'在抽屉中翻找资料');
   scene='Studio';
   bus.visit(5);
   assert.match(send('ls').description,/画室/);

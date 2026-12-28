@@ -32,21 +32,15 @@ test('shelf index includes every physical bay and the read-only hint, with compl
   send('echo 82460 > note');
   const frame=send('cd Bookshelf');
   assert.equal(frame.cwd,bookshelf);
-  const names=['note67.txt','note68.txt','note69.txt'];
-  assert.deepEqual(frame.entries.slice(0,4),['computer',...names]);
-  assert.equal(frame.entries.length,60);
+  assert.deepEqual(frame.entries.slice(0,2),['computer','note67.txt']);
+  assert.equal(frame.entries.length,58);
   for(let c=1;c<=7;++c)for(let r=1;r<=8;++r)assert.ok(frame.entries.includes(bayName(c,r)+'/'));
   assert.equal(index.label,'1/8');
   assert.equal(complete('cd x07-y08'),'cd x07-y08/');
   index.turn(1);
-  let value='cat n';
-  for(const name of names){
-    value=complete(value)!;
-    assert.equal(value,'cat '+name);
-  }
-  assert.equal(complete(value),'cat note67.txt');
+  assert.equal(complete('cat n'),'cat note67.txt');
   assert.equal(complete('cat note7'),undefined);
-  assert.equal(complete('cat note69'),'cat note69.txt');
+  assert.equal(complete('cat note69'),undefined);
   assert.equal(complete('cd note7'),undefined);
   assert.equal(complete('run n'),undefined);
   assert.equal(complete('mount c'),'mount computer');
@@ -61,29 +55,23 @@ test('shelf index includes every physical bay and the read-only hint, with compl
   const rev=storage.snapshot.revision;
   assert.throws(()=>storage.importExternal(rev,[{type:'write',path,text:'123'}]),/Read-only/);
   assert.equal(send('cat note67').description,hint);
-  assert.equal(send('cat /note').description,'82460');
+  assert.equal(send('cat /note').description,'cat: /note: Permission denied');
+  assert.equal(storage.snapshot.files['Lab:/']['note.txt'],'82460');
 });
 
-test('the two editable files resolve by name and extension even when empty',()=>{
-  const {send,log,storage,complete}=lab();
-  assert.equal(complete('cat bookshelf/note69'),'cat bookshelf/note69.txt');
-  send('cd bookshelf');
-  for(let i=68;i<=69;i++){
-    const name='note'+i,path=bookshelf+'/'+name+'.txt';
-    assert.equal(typeof rooms.files[bookshelf][name+'.txt'],'string');
-    for(const text of ['',String(i)+'\n'+String(i+1)]){
-      storage.importExternal(storage.snapshot.revision,[{type:'write',path,text}]);
-      for(const file of [name,name.toUpperCase()+'.TXT']){
-        assert.equal(send('cat '+file).description,text);
-        assert.equal(log.at(-1)?.kind,'read');
-        assert.equal(log.at(-1)?.target,name);
-        assert.equal(log.at(-1)?.description,text);
-        send('q');
-      }
+test('the computer bay has one guide before and after reset and no obsolete completions',()=>{
+  const {send,storage,complete}=lab();
+  for(const attempt of [0,1]){
+    if(attempt)storage.reset();
+    assert.equal(complete('cat bookshelf/note67'),'cat bookshelf/note67.txt');
+    for(const name of ['note68','note69']){
+      assert.equal(complete('cat bookshelf/'+name),undefined);
+      assert.equal(Object.hasOwn(storage.snapshot.files[bookshelf],name+'.txt'),false);
     }
+    assert.deepEqual(send('cd bookshelf').entries.filter(n=>n.startsWith('note')),['note67.txt']);
+    for(const name of ['note68','note69.txt'])assert.match(send('cat '+name).description,/No such file/);
+    send('cd /');
   }
-  storage.reset();
-  assert.equal(send('cat note69').description,rooms.files[bookshelf]['note69.txt']);
 });
 
 test('only the existing shelf computer can mount, with correct aliases and scene boundaries',()=>{
@@ -537,14 +525,14 @@ test('direct nested entry waits for the camera and leaving the shelf docks the b
   assert.ok(!view.moving&&!view.boxOpen&&!view.mounted);
 });
 
-test('three files fit to the right of the left-docked computer',()=>{
+test('the single guide fits to the right of the left-docked computer',()=>{
   const {view,computer}=setup();
   const bay=view.computerCell!,width=bay.userData.clear_width;
   const poses=folderLayout(bay.position,width,new T.Vector3(.7,.7,.7),.171);
   const crt=new T.Box3().setFromObject(computer,true);
   const files=poses.map(item=>item.matrix);
-  assert.deepEqual(poses.map(p=>p.key),['note67','note68','note69']);
-  assert.equal(files.length,3);
+  assert.deepEqual(poses.map(p=>p.key),['note67']);
+  assert.equal(files.length,1);
   const shape=new T.Box3(new T.Vector3(-.128,-.171,-.0072),new T.Vector3(.128,.171,.0072));
   const boxes=files.map(pose=>shape.clone().applyMatrix4(pose));
   for(const b of boxes){
@@ -598,7 +586,7 @@ function notebookRig(bay:T.Object3D,preHinged:boolean){
   }
 }
 
-test('each folder leaves its own gap, opens in frame and retraces the path with or without the CRT',t=>{
+test('the guide leaves an empty slot, opens in frame and retraces the path with or without the CRT',t=>{
   let now=0;
   t.mock.method(performance,'now',()=>now);
   for(const carry of [false,true]){
@@ -619,9 +607,6 @@ test('each folder leaves its own gap, opens in frame and retraces the path with 
     const {send,log,storage}=lab();
     send('cd bookshelf');
     storage.subscribe(({after})=>notebook.sync(after.files[bookshelf]));
-    // Exercise a blank page immediately after the tutorial even once the
-    // author has populated both texts.
-    storage.importExternal(storage.snapshot.revision,[{type:'write',path:bookshelf+'/note68.txt',text:''}]);
     const p=new T.Vector3();
     const bounds=()=>{
       root.updateMatrixWorld(true);
@@ -638,9 +623,8 @@ test('each folder leaves its own gap, opens in frame and retraces the path with 
       now=0;
       props.handleAction(log.at(-1)!);
       assert.equal(root.name,key);
-      if(key==='note67'||key==='note68')assert.equal(ink(),body);
-      assert.ok(root.visible&&fixed.count===2);
-      assert.deepEqual(Array.from({length:2},(_,j)=>at(j)),original.filter((_,j)=>i!==j));
+      assert.equal(ink(),body);
+      assert.ok(root.visible&&fixed.count===0);
       const path:T.Box3[]=[];
       for(now=0;now<=1650;now+=10){
         props.update(now);
@@ -652,12 +636,7 @@ test('each folder leaves its own gap, opens in frame and retraces the path with 
       }
       props.update(now=30000);
       assert.ok(props.viewing&&!props.executing&&hinge.rotation.y<-3);
-      if(key==='note68'){
-        storage.importExternal(storage.snapshot.revision,[{type:'write',path:bookshelf+'/note68.txt',text:'68\n68'}]);
-        assert.equal(ink(),'6868');
-        assert.ok(props.viewing&&!props.executing);
-      }
-      send(i%2?'quit':'q');
+      send(carry?'quit':'q');
       props.handleAction(log.at(-1)!);
       for(let j=0;j<=165;j++){
         props.update(now=30000+j*10);
@@ -665,21 +644,16 @@ test('each folder leaves its own gap, opens in frame and retraces the path with 
         assert.ok(b.min.distanceTo(out.min)<1e-7&&b.max.distanceTo(out.max)<1e-7);
       }
       assert.ok(!props.viewing&&!root.visible&&hinge.rotation.y===0);
-      assert.equal(fixed.count,3);
+      assert.equal(fixed.count,1);
       assert.deepEqual(slots.map((_,j)=>at(j)),original);
       assert.ok(matrix.elements.every((v,j)=>Math.abs(root.matrix.elements[j]-v)<1e-8));
     }
-    send('mv note69 x01-y01');
-    assert.equal(fixed.count,2);
-    assert.deepEqual(Array.from({length:2},(_,j)=>at(j)),original.filter((_,j)=>slots[j].key!=='note69'));
-    send('mv x01-y01/note69 .');
-    assert.equal(fixed.count,3);
-    send('cat note68');
+    send('cat note67');
     props.handleAction(log.at(-1)!);
     props.update(now+=600);
     assert.ok(root.visible&&props.viewing);
     props.resetFiles();
-    assert.equal(fixed.count,3);
+    assert.equal(fixed.count,1);
     assert.ok(!root.visible&&!props.viewing);
   }
 });

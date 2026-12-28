@@ -64,6 +64,22 @@ test('file reset interrupts a mid-air read or phone pickup at its original trans
   assert.equal(controller.receiverOut,false);
 });
 
+test('lifting the closed Lab binder or the stack of folders shares one return hint',()=>{
+  for(const target of ['box','papers']){
+    const controller=new ScenePropController();
+    const camera=new T.PerspectiveCamera(25,2.25,.14,16);
+    camera.position.z=2.6;
+    camera.updateMatrixWorld(true);
+    const prop=new T.Mesh(new T.BoxGeometry(.3,.1,.2));
+    new T.Group().add(prop);
+    controller.attach({camera,interactive:new Map([[target,[prop]]]),setInteractiveLive(){}} as unknown as Stage);
+    const result=controller.handleAction({scene:'Lab',cwd:'Lab:/bookshelf/x02-y02',kind:'read',target});
+    assert.equal(result?.description,'输入 q、quit 或按 Esc 放回。');
+    assert.equal(controller.viewing,true);
+    controller.resetFiles();
+  }
+});
+
 test('player and controller share a reversible arm and only sound the record at contact',t=>{
   let now=0;
   t.mock.method(performance,'now',()=>now);
@@ -87,12 +103,12 @@ test('player and controller share a reversible arm and only sound the record at 
   run('player');
   props.update(now=720);
   const partial=a.arm.quaternion.clone();
-  run('controller','no');
+  run('controller','stop');
   assert.ok(a.arm.quaternion.angleTo(partial)<1e-6);
   props.update(now=1600);
   assert.ok(a.arm.quaternion.angleTo(rest)<1e-6);
   assert.deepEqual(events,['start','stop']);
-  run('controller','yes');
+  run('controller','play');
   props.update(now=2800);
   const b=mount();
   assert.ok(b.arm.quaternion.angleTo(a.arm.quaternion)<1e-6);
@@ -104,13 +120,13 @@ test('player and controller share a reversible arm and only sound the record at 
   props.update(now=4100);
   assert.ok(b.arm.quaternion.angleTo(new T.Quaternion())<1e-6);
   assert.deepEqual(events.slice(3),['down',0]);
-  run('controller','no');
+  run('controller','stop');
   props.update(now=4500);
   assert.deepEqual(events.slice(-3),['stop','up',.4]);
   run('player');
   props.update(now=5600);
   assert.deepEqual(events.slice(-3),['start','down',.4]);
-  run('controller','no');
+  run('controller','stop');
   props.update(now=7300);
   assert.equal(props.update(now=7310),false);
   assert.ok(b.arm.quaternion.angleTo(rest)<1e-6);
@@ -119,10 +135,10 @@ test('player and controller share a reversible arm and only sound the record at 
 test('a physical motor switch closes at the bottom of travel and a direct command bypasses it',t=>{
   let now=0;
   t.mock.method(performance,'now',()=>now);
-  const props=new ScenePropController(),pressed:boolean[]=[],motor:boolean[]=[];
+  const props=new ScenePropController(),pressed:string[]=[],motor:boolean[]=[];
   props.attach({
     interactive:new Map(),setInteractiveLive(){},
-    rack:{pressMotor(on:boolean){pressed.push(on);return true}}
+    rack:{pressMotor(mode:string){pressed.push(mode);return true}}
   } as unknown as Stage);
   props.turntable.onMotor=on=>motor.push(on);
   const run=(target:string,...args:string[])=>props.handleAction({
@@ -130,23 +146,23 @@ test('a physical motor switch closes at the bottom of travel and a direct comman
   });
   run('controller');
   assert.deepEqual(pressed,[]);
-  run('controller','yes');
-  assert.deepEqual(pressed,[true]);
+  run('controller','play');
+  assert.deepEqual(pressed,['play']);
   props.update(now=109);
   assert.deepEqual(motor,[]);
   props.update(now=110);
   assert.deepEqual(motor,[true]);
   props.update(now=2500);
-  run('controller','no');
+  run('controller','stop');
   props.update(now=2609);
   assert.deepEqual(motor,[true]);
   props.update(now=2610);
-  assert.deepEqual(pressed,[true,false]);
+  assert.deepEqual(pressed,['play','stop']);
   assert.deepEqual(motor,[true,false]);
   run('player');
   assert.deepEqual(motor,[true,false,true]);
-  assert.deepEqual(pressed,[true,false]);
-  run('controller','no');
+  assert.deepEqual(pressed,['play','stop']);
+  run('controller','stop');
   run('player');
   props.update(now=3100);
   assert.deepEqual(motor,[true,false,true]);
@@ -176,15 +192,19 @@ test('card faces the centre of a cropped view and retraces its path only on quit
   assert.ok(normal.z>.98&&normal.z<.999);
   controller.update(now=60000);
   assert.ok(controller.viewing&&state.live&&!controller.autoReturning);
+  const tryCup=()=>controller.handleAction({...room,kind:'read',target:'cup'});
+  const busy={handled:false,reply:'[busy]',description:'请放回当前物品'};
+  assert.deepEqual(tryCup(),busy);
   controller.handleAction({...room,kind:'quit'});
   controller.update(now+670);
+  assert.deepEqual(tryCup(),busy);
   assert.ok(card.position.distanceTo(middle)<1e-6);
   controller.update(now+1340);
   assert.ok(!state.live&&!controller.viewing);
   assert.ok(card.position.equals(start)&&card.quaternion.equals(q));
 });
 
-test('cup tilts at the rim, holds for three seconds and returns along its approach',t=>{
+test('cup tilts at the rim, holds for two seconds and returns along its approach',t=>{
   t.mock.method(performance,'now',()=>0);
   const {controller,cup,tea,state}=desk();
   const start=cup.position.clone();
@@ -194,19 +214,19 @@ test('cup tilts at the rim, holds for three seconds and returns along its approa
   controller.update(2020);
   assert.ok(cup.rotation.x>.3&&cup.position.z>1.4);
   assert.ok(tea.getWorldQuaternion(new T.Quaternion()).angleTo(new T.Quaternion())<.001);
-  controller.update(5019);
+  controller.update(4019);
   assert.ok(controller.viewing&&!controller.returning&&controller.autoReturning);
-  controller.update(5020);
+  controller.update(4020);
   assert.ok(controller.returning);
-  controller.update(5020+1010);
+  controller.update(4020+1010);
   assert.ok(cup.position.distanceTo(middle)<1e-6);
-  controller.update(7040);
+  controller.update(6040);
   assert.ok(cup.position.equals(start)&&cup.rotation.x===0);
   assert.ok(tea.scale.z===1&&tea.position.y===.206&&!controller.autoReturning);
   assert.ok(!state.live&&!controller.viewing);
 });
 
-test('the handset stays up throughout a connection but returns on cancel or busy',t=>{
+test('the handset stays up on busy and through a connection, returning on cancel',t=>{
   let now=0;
   t.mock.method(performance,'now',()=>now);
   const {controller,state}=desk();
@@ -217,14 +237,16 @@ test('the handset stays up throughout a connection but returns on cancel or busy
     assert.equal(state.receiver,1);
     assert.ok(!controller.autoReturning&&state.live);
     if(!incoming){
+      controller.handleAction({...room,kind:'phone',target:'999',args:['busy']});
+      controller.update(now+=3000);
+      assert.ok(controller.receiverRaised&&state.live&&!controller.returning);
       controller.returnToRest(true);
       controller.handleAction({...room,kind:'phone',target:'11098',args:['connected']});
       controller.update(now+=9000);
       assert.equal(state.receiver,1);
       assert.ok(controller.receiverRaised&&state.live&&!controller.returning);
     }
-    if(incoming)controller.handleAction({...room,kind:'quit',target:'phone'});
-    else controller.handleAction({...room,kind:'phone',target:'999',args:['busy']});
+    controller.handleAction({...room,kind:'quit',target:'phone'});
     controller.update(now+=500);
     assert.ok(controller.returning);
     assert.equal(state.receiver,.5);

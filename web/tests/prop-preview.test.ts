@@ -2,10 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as T from 'three';
+import { preparePrints } from '../desk3d/studio-prints.ts';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { BUTTON_MS, CONTACT, RELEASE, controllerKeys, motorPanel } from '../desk3d/motor-controller.ts';
 import { OpticalDrive, LOAD_MS } from '../desk3d/optical-drive.ts';
 import { Turntable } from '../desk3d/turntable.ts';
 import { PropPreview } from '../desk3d/prop-preview.ts';
+import { ArchiveLock } from '../desk3d/archive-lock.ts';
 import { dialRotor } from '../desk3d/radio-tuning.ts';
 import { microphone, MicrophoneSwitch, MIC_PRESS_MS, MIC_TRAVEL } from '../desk3d/microphone.ts';
 import { deskReceiver } from '../desk3d/desk-motion.ts';
@@ -28,6 +31,168 @@ function node(o:Node){
   if(o.rotation)n.quaternion.fromArray(o.rotation);
   return n;
 }
+function lockRig(){
+  const model=data(104),nodes=model.nodes.map(node),root=new T.Group();
+  model.nodes.forEach((n,i)=>n.children?.forEach(k=>nodes[i].add(nodes[k])));
+  root.add(...nodes.filter(o=>!o.parent));
+  const part=(name:string)=>nodes.find(o=>o.userData.part===name)!;
+  return {root,core:part('core'),shackle:part('shackle')};
+}
+test('M-104 has a brushed brass case and polished steel bow, turns before releasing, and resets in the library',()=>{
+  const model=data(104) as Model&{materials:{name:string,pbrMetallicRoughness:{baseColorFactor:number[]}}[]};
+  for(const name of ['Brushed cabinet brass','Burnished bevels']){
+    const [r,g,b]=model.materials.find(m=>m.name===name)!.pbrMetallicRoughness.baseColorFactor;
+    assert.ok(r>g&&g>b*1.8);
+  }
+  const [r,g,b]=model.materials.find(m=>m.name==='Polished shackle steel')!.pbrMetallicRoughness.baseColorFactor;
+  assert.ok(b>g&&g>r);
+  const {root,shackle,core}=lockRig();
+  const preview=new PropPreview('M-104',root,new T.PerspectiveCamera(),()=>{});
+  const closed=shackle.position.clone();
+  preview.act();
+  const start=performance.now();
+  preview.update(start+215);
+  assert.ok(core.rotation.z<-.45&&shackle.position.equals(closed));
+  preview.update(start+620);
+  assert.ok(shackle.position.y>.027&&shackle.rotation.y<0);
+  preview.update(start+1100);
+  assert.ok(preview.on&&shackle.rotation.y<-.75);
+  preview.act();
+  preview.update(performance.now()+1100);
+  assert.ok(!preview.on&&shackle.position.equals(closed));
+  preview.act();
+  preview.update(performance.now()+595);
+  preview.reset();
+  assert.ok(shackle.position.equals(closed)&&!shackle.rotation.y&&!core.rotation.z);
+});
+
+test('cb3-2 keeps the Blender finishes and hides the catch and its shadow until the lock releases',()=>{
+  const drawer=new T.Group(),{root}=lockRig();
+  const piece=(name:string,color:number)=>new T.Mesh(new T.BufferGeometry(),new T.MeshStandardMaterial({name,color}));
+  const shell=piece('Brushed cabinet brass',0xb2864d),bow=piece('Polished shackle steel',0x99adbe),key=piece('Key / aged brass',0xbc8445);
+  root.add(shell,bow);
+  const lock=new ArchiveLock(new T.Group(),drawer,key,root,m=>m.clone());
+  assert.equal(shell.material.color.getHex(),0xb2864d);
+  assert.equal(bow.material.color.getHex(),0x99adbe);
+  assert.notEqual(shell.material.customProgramCacheKey(),bow.material.customProgramCacheKey());
+  assert.equal(key.material.color.getHex(),0xbc8445);
+  const ledge=drawer.getObjectByName('Archive return ledge')!;
+  const shadow=drawer.children.find(n=>n instanceof T.Mesh&&n.material instanceof T.ShaderMaterial) as T.Mesh<T.PlaneGeometry,T.ShaderMaterial>;
+  const closed={open:false,inLink:false,inDrawer:false,hasLock:true};
+  lock.sync(closed);
+  assert.equal(ledge.visible,false);
+  assert.equal(shadow.material.uniforms.extension.value,0);
+  const seq=lock.release(false,()=>{});
+  lock.sync({...closed,open:true});
+  seq.step(0);
+  assert.equal(ledge.visible,false);
+  seq.step(1);
+  seq.finish?.();
+  assert.equal(ledge.visible,true);
+  const bounds=new T.Box3().setFromObject(ledge);
+  assert.ok(bounds.min.y>-.153&&bounds.max.x<.2795);
+  assert.ok(Math.abs(root.position.y-.040-bounds.max.y)<.0001);
+  lock.sync({...closed,open:true,hasLock:false});
+  assert.equal(ledge.visible,false);
+  lock.sync(closed);
+  assert.equal(shadow.material.uniforms.extension.value,0);
+});
+
+test('the moving key contacts the rotated keyway and remains with its own drawer after sliding',()=>{
+  const {root,core,shackle}=lockRig();
+  const key=new T.Group(),left=new T.Group(),right=new T.Group(),cabinet=new T.Group();
+  cabinet.add(left,right);
+  cabinet.rotation.y=-Math.PI/2;
+  cabinet.position.set(5.516,.732,3.549);
+  left.position.set(-1.898,0,.43);
+  const lock=new ArchiveLock(left,right,key,root,material=>material);
+  const ledge=right.getObjectByName('Archive return ledge')!;
+  const closed={open:false,inLink:true,inDrawer:false,hasLock:true};
+  lock.sync(closed);
+  const origin=key.getWorldPosition(new T.Vector3());
+  const cues:string[]=[];
+  const run=lock.release(true,name=>cues.push(name));
+  lock.sync({open:true,inLink:false,inDrawer:true,hasLock:true});
+  assert.equal(key.parent,left);
+  for(let ms=0;ms<=run.duration;ms+=10){
+    run.step(ms/run.duration);
+    if(ms<=2180)assert.equal(ledge.visible,false);
+    if(ms>=2920)assert.ok(ledge.visible&&ledge.position.z>.05);
+    const p=key.getWorldPosition(new T.Vector3());
+    if(!ms)assert.ok(p.distanceTo(origin)<1e-6);
+    if(Math.abs(key.position.x+.949)<.38)assert.ok(key.position.y>.27);
+    if(ms>=1880&&ms<=2640){
+      const tip=core.worldToLocal(key.localToWorld(new T.Vector3(.01824,.001596,0)));
+      assert.ok(Math.hypot(tip.x,tip.y,tip.z-core.userData.seat_m)<1e-6);
+      if(ms<2210)assert.equal(shackle.position.y,0);
+      if(ms===2210)assert.ok(core.rotation.z<-1.5);
+      if(ms===2400)assert.ok(shackle.position.y>.029&&shackle.rotation.y===0);
+    }
+  }
+  run.finish?.();
+  assert.deepEqual(cues,['lift','travel','insert','turn','release','land','rest']);
+  assert.ok(root.position.y<0&&key.position.y<0&&key.position.x<root.position.x);
+  assert.ok(shackle.position.y>.027&&key.parent===right&&root.parent===right);
+  const pos=key.getWorldPosition(new T.Vector3());
+  right.position.z+=.43;
+  assert.ok(Math.abs(key.getWorldPosition(new T.Vector3()).distanceTo(pos)-.43)<1e-6);
+  lock.sync(closed);
+  assert.equal(ledge.visible,false);
+  assert.ok(key.getWorldPosition(new T.Vector3()).distanceTo(origin)<1e-6);
+  assert.ok(!shackle.position.y&&!core.rotation.z);
+});
+
+// Load the actual model vertices without a browser image decoder.
+async function metalModel(id:string){
+  const bytes=readFileSync(new URL('../desk3d/public/library/'+id+'.glb',import.meta.url));
+  const loader=new GLTFLoader().register(()=>({name:'geometry-only',loadTexture:async()=>new T.Texture()}));
+  return (await loader.parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.length),'')).scene;
+}
+
+test('the keyway is cut into the front, the long bow clears the peg, and both objects sit on the lip',async()=>{
+  const [root,key]=await Promise.all([metalModel('M-104'),metalModel('M-078')]);
+  const drawer=new T.Group(),source=new T.Group();
+  source.position.set(-1.898,0,.43);
+  const lock=new ArchiveLock(source,drawer,key,root,m=>m.clone());
+  lock.sync({open:false,inLink:true,inDrawer:false,hasLock:true});
+  const part=(name:string)=>root.getObjectsByProperty('type','Object3D').find(o=>o.userData.part===name)!;
+  const core=part('core'),bow=part('shackle');
+  const pin=drawer.getObjectByName('Archive hanger')!;
+  const ledge=drawer.getObjectByName('Archive return ledge')!;
+  const bounds=(o:T.Object3D)=>new T.Box3().setFromObject(o,true);
+  const closed=bounds(root);
+  assert.ok(closed.min.z>.021&&closed.min.y>-.145&&closed.max.y<.153);
+  assert.ok(closed.max.y-closed.min.y>2.5*(closed.max.x-closed.min.x));
+  const depth=(x:number,y:number)=>{
+    const ray=new T.Raycaster(core.localToWorld(new T.Vector3(x,y,.09)),new T.Vector3(0,0,-1));
+    return core.worldToLocal(ray.intersectObject(root,true)[0].point).z;
+  };
+  assert.ok(depth(.010,0)>.019);
+  assert.ok(depth(0,0)<core.userData.seat_m&&depth(.0023,-.0122)<core.userData.seat_m);
+  const seq=lock.release(true,()=>{});
+  lock.sync({open:true,inLink:false,inDrawer:true,hasLock:true});
+  const v=new T.Vector3();
+  for(let ms=2200;ms<=3600;ms+=10){
+    seq.step(ms/seq.duration);
+    root.updateMatrixWorld(true);
+    if(bow.rotation.y!==0)assert.ok(bow.position.y>.0155,'toe must leave socket before pivoting');
+    bow.traverse(mesh=>{
+      if(!(mesh instanceof T.Mesh))return;
+      const positions=mesh.geometry.attributes.position;
+      for(let i=0;i<positions.count;i++){
+        v.fromBufferAttribute(positions,i).applyMatrix4(mesh.matrixWorld);
+        const r=Math.hypot(v.x-pin.position.x,v.y-pin.position.y);
+        if(v.z>.067&&v.z<.075)assert.ok(r>.014,'bow hit peg head at '+ms);
+        if(v.z>=.027&&v.z<=.067)assert.ok(r>=.009649,'bow hit pin at '+ms);
+        assert.ok(v.y<.153&&v.z>.021);
+      }
+    });
+    if(ms>=3100)assert.ok(Math.min(bounds(root).min.y,bounds(key).min.y)>=bounds(ledge).max.y-1e-6);
+  }
+  seq.finish?.();
+  for(const prop of [key,root])assert.ok(Math.abs(bounds(prop).min.y-bounds(ledge).max.y)<.0001);
+  assert.ok(bounds(key).max.x<bounds(root).min.x);
+});
 test('Room matches the Lab pickup while its shorter spring clears both picture frames',()=>{
   const bytes=readFileSync(new URL('../desk3d/public/desk.glb',import.meta.url));
   const {nodes}:Model=JSON.parse(bytes.toString('utf8',20,20+bytes.readUInt32LE(12)));
@@ -269,7 +434,7 @@ test('the ochre DVD key and its printed mark travel together in the library and 
   }
 });
 
-test('the Studio releases each strap before opening, and each dated leaf has a separate hinge',()=>{
+test('the Studio releases each strap before opening, and each dated leaf has a separate hinge',async()=>{
   for(const id of [96,102]){
     const parts=data(id).nodes.map(node);
     const cover=parts.find(p=>p.userData.book_part==='cover')!;
@@ -280,9 +445,15 @@ test('the Studio releases each strap before opening, and each dated leaf has a s
     open(0);assert.ok(band.visible);assert.deepEqual(band.position,start);
   }
   const entries=JSON.parse(readFileSync(new URL('../desk3d/public/library/diary.json',import.meta.url),'utf8'));
-  const leaves=data(102).nodes.filter(o=>o.extras?.part==='diary_page').map(node);
-  assert.equal(entries.length,leaves.length);
-  assert.deepEqual(leaves.map(l=>l.userData.slot).sort(),[0,1,2]);
+  const model=data(102),objects=model.nodes.map(node),root=new T.Group();
+  model.nodes.forEach((n,i)=>n.children?.forEach(child=>objects[i].add(objects[child])));
+  root.add(...objects.filter(o=>!o.parent));
+  assert.deepEqual(await preparePrints('M-102',root),entries);
+  const leaves:T.Object3D[]=[];
+  root.traverse(o=>{if(o.userData.part==='diary_page')leaves.push(o)});
+  assert.equal(entries.length,13);
+  assert.deepEqual(entries.map((entry:{date:string})=>entry.date).slice(0,2),['061231','061225']);
+  assert.deepEqual(leaves.map(l=>l.userData.slot).sort((a,b)=>a-b),entries.map((_:unknown,i:number)=>i));
   for(const leaf of leaves){
     const p=leaf.position.clone(),turn=diaryLeaf(leaf);
     turn(1);assert.ok(leaf.position.y>.052);assert.equal(leaf.rotation.z,Math.PI);
@@ -301,25 +472,26 @@ test('M-090 depresses one twin key, changes the pilot on contact and fully rebou
     const root=build(nodes.find(n=>n.extras?.library_id==='M-090')!);
     const keys=controllerKeys(root),rest=keys.map(k=>k.position.clone());
     assert.equal(keys.length,11);
-    for(const k of keys.slice(0,2))assert.match(k.name,/^Rectangular key/);
+    for(const k of keys.slice(0,3))assert.match(k.name,/^Rectangular key/);
     const lamp=new T.Color(),panel=motorPanel(root,lamp);
-    for(const on of [true,false]){
-      const start=on?0:2000;
-      panel.update(start,!on,true);
-      const prior=lamp.clone(),i=on?0:1;
-      assert.ok(panel.press(on,start));
-      const frame=(t:number)=>panel.update(start+t*BUTTON_MS,on,false);
+    for(const [i,mode] of (['play','stop','reverse'] as const).entries()){
+      const start=i*2000;
+      panel.update(start,mode==='stop'?'play':'stop',true);
+      const prior=lamp.clone();
+      assert.ok(panel.press(mode,start));
+      const frame=(t:number)=>panel.update(start+t*BUTTON_MS,mode,false);
       frame(.12);
       assert.ok(keys[i].position.z<rest[i].z&&keys[i].position.z>rest[i].z-.0035);
       assert.ok(lamp.equals(prior));
       frame(CONTACT+.05);
       assert.ok(Math.abs(keys[i].position.z-rest[i].z+.0035)<1e-8);
-      assert.equal(lamp.g>lamp.r,on);
+      assert.equal(lamp.g>lamp.r,mode==='play');
       keys.forEach((k,j)=>{if(j!==i)assert.deepEqual(k.position,rest[j])});
       frame(RELEASE-.07);
       assert.ok(keys[i].position.z>rest[i].z-.001);
       frame(1);
-      assert.equal(lamp.g>lamp.r,on);
+      assert.equal(lamp.g>lamp.r,mode==='play');
+      if(mode!=='play')assert.equal(lamp.g>.2,mode==='reverse');
       assert.deepEqual(keys.map(k=>k.position),rest);
       assert.equal(frame(2),false);
     }

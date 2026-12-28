@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {paperColor} from './artwork.ts';
 import {paperAge} from './paper-age.ts';
+import {brushShader} from './studio-brush.ts';
 
 type Spot={position:number[];direction:number[];angle:number;feather:number;power:number;color:number[]};
 
@@ -48,6 +49,7 @@ export function studioPaper(map:T.Texture,lamp?:Spot){
       uniform vec3 lampOrigin,lampAxis,lampColor;
       uniform vec2 lampCone;
       uniform float pigment,lift,age,curl;
+      ${brushShader}
       ${paperAge}
     `+shader.fragmentShader.replace('#include <map_fragment>',printMap).replace('#include <opaque_fragment>',`
       vec2 p=vMapUv;
@@ -59,19 +61,8 @@ export function studioPaper(map:T.Texture,lamp?:Spot){
       vec2 fibre=p*vec2(836.,1254.);
       float grain=mix(fibreHash(floor(fibre)),.5,smoothstep(.8,3.,length(fwidth(fibre))));
       vec3 base=stock*(.965+.07*grain);
-      // Five broad passes, alternating direction. Feathered bristles break
-      // up each stroke and overlap the preceding one at the edge.
-      float ink=0.;
-      for(int i=0;i<5;i++){
-        float row=float(i);
-        float x=mod(row,2.)<.5?p.x:1.-p.x;
-        float y=p.y+.021*sin(p.x*5.+row)+.007*sin(44.*p.x)+.012*(grain-.5);
-        float stroke=1.-smoothstep(.102,.152,abs(y-(row+.5)*.2));
-        float fringe=x+.025*sin(306.*y)+.012*sin(831.*y)+.053*(grain-.5);
-        float progress=pigment*5.52-.21-row;
-        ink=max(ink,stroke*smoothstep(fringe-.09,fringe+.09,progress));
-      }
-      vec3 color=mix(base,diffuseColor.rgb*(.965+.07*grain),mix(ink,1.,smoothstep(.955,1.,pigment)));
+      float ink=brushMask(printUv,pigment);
+      vec3 color=mix(base,diffuseColor.rgb*(.965+.07*grain),ink);
       if(age>0.){
         color=weathered(color,p,age,grain);
       }

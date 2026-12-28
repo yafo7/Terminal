@@ -72,6 +72,10 @@ async function start(){
       backgroundThrottling:!check,preload:join(__dirname,'preload.cjs')}});
   win.removeMenu();
   const content=win.webContents;
+  let expired=false;
+  const fromGame=event=>event.sender===content&&event.senderFrame===content.mainFrame&&
+    event.senderFrame.url.split(/[?#]/)[0]===game;
+  ipcMain.on('round:expired',event=>{if(fromGame(event))expired=true});
   content.setWindowOpenHandler(()=>({action:'deny'}));
   // Returning to the title reloads the exact packaged entry in this window.
   // All other top-level destinations and new windows stay blocked.
@@ -79,16 +83,21 @@ async function start(){
     if((event.url??url)!==game)event.preventDefault();
   });
   content.on('before-input-event',(event,input)=>{
-    if(input.type!=='keyDown'||input.isAutoRepeat)return;
+    if(input.type!=='keyDown')return;
+    // A timed-out round lasts until this window is closed. Do not block
+    // the window manager, closing shortcuts, or the fullscreen toggle.
+    const reload=(input.control||input.meta)&&input.key.toLowerCase()==='r';
+    if(expired&&(reload||input.key==='F5')){event.preventDefault();return}
+    if(input.isAutoRepeat)return;
     if(input.key==='F11')win.setFullScreen(!win.isFullScreen());
-    if(input.control&&input.key.toLowerCase()==='r'){
+    if(reload){
+      event.preventDefault();
       try{mirror.reset();content.reload()}
       catch(error){dialog.showErrorBox('GameFiles',error.message)}
     }
   });
   ipcMain.handle('rooms:exchange',(event,message)=>{
-    const frame=event.senderFrame;
-    if(event.sender!==content||frame!==content.mainFrame||frame.url.split(/[?#]/)[0]!==game)throw Error('Invalid sender');
+    if(!fromGame(event))throw Error('Invalid sender');
     return mirror.exchange(message);
   });
   if(check){
@@ -121,7 +130,8 @@ async function selfCheck(){
   const start=document.getElementById('start-game');
   if(!start||input()||!document.getElementById('game-menu').open)throw Error('Missing title');
   start.click();
-  const ready=()=>input()&&!input().disabled&&!input().readOnly&&document.querySelector('progress').hidden;
+  const stage=document.getElementById('stage');
+  const ready=()=>stage&&stage.getAttribute('aria-busy')!=='true'&&input()&&!input().disabled&&!input().readOnly;
   for(let i=0;i<300&&!ready();i++)await pause(100);
   const canvas=document.querySelector('#stage canvas');
   const status={ok:false,width:canvas.width,height:canvas.height,gl:!!canvas.getContext('webgl2'),
@@ -134,7 +144,9 @@ async function selfCheck(){
   if(!status.menu)return status;
   document.getElementById('resume-game').click();
   if(document.activeElement!==input()||menu.open)return status;
-  for(const line of ['ls','cd fileroom']){
+  for(const line of ['run computer','ls','cd fileroom']){
+    for(let i=0;i<130&&!ready();i++)await pause(100);
+    if(!ready())return status;
     input().value=line;
     input().dispatchEvent(new Event('input',{bubbles:true}));
     input().dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));

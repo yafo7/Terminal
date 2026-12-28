@@ -2,6 +2,7 @@ import { playNow } from './play-clock.ts';
 import * as T from 'three';
 import { CASE_MS, type CaseTransfer, type CaseSound } from './media-case.ts';
 import { angle, ramp, spinRadians, type Motion } from './prop-motion.ts';
+import type { RecordMode } from './record-mode.ts';
 
 // Phase 0 = supported at the right, 1 = lifted, 2 = above the groove, 3 = seated.
 // The cue lever lowers the stylus more slowly than it lifts it.
@@ -63,10 +64,10 @@ export class Turntable {
   private readonly mechanisms=new WeakMap<T.Object3D,ReturnType<typeof mechanism>>();
   private parts?:ReturnType<typeof mechanism>;
   private phase=0;
-  private rotation=0;
+  private motorMs=0;
   private last=0;
-  private requested=false;
-  private relay?:{on:boolean,at:number};
+  private drive:RecordMode='stop';
+  private relay?:{mode:RecordMode,at:number};
   private change?:{duration:number,elapsed:number,remove?:boolean,route?:CaseTransfer};
   private empty=false;
   onCaseSound?:CaseSound;
@@ -77,12 +78,19 @@ export class Turntable {
   private played=0;
   private contactAt?:number;
   onMotor?:(running:boolean)=>void;
-  onContact?:(down:boolean,offset:number)=>void;
+  onContact?:(down:boolean,offset:number,reverse:boolean)=>void;
+  onDirection?:(offset:number,reverse:boolean)=>void;
   onSwap?:(seconds:number)=>void;
 
-  get playing(){return this.requested}
+  get playing(){return this.drive!=='stop'}
+  get mode(){return this.relay?.mode??this.drive}
   get swapping(){return !!this.change}
-  private get running(){return this.requested&&!this.change}
+  private get running(){return this.playing&&!this.change}
+  private get direction(){return this.drive==='reverse'?-1:1}
+  private get rotation(){return spinRadians(this.motorMs,this.parts?.rpm??100/3)%(2*Math.PI)}
+  motorTime(now:number){
+    return this.motorMs+(this.running?this.direction*Math.max(0,now-this.last):0);
+  }
 
   bind(root?:T.Object3D){
     if(root===this.parts?.root)return;
@@ -96,10 +104,10 @@ export class Turntable {
   syncSlot(occupied:boolean){
     this.empty=!occupied;
     this.change?.route?.dispose();
-    this.requested=false;
+    this.drive='stop';
     this.relay=undefined;
     this.change=this.contactAt=undefined;
-    this.phase=this.rotation=this.played=this.last=0;
+    this.phase=this.motorMs=this.played=this.last=0;
     this.apply();
   }
   private apply(){
@@ -111,23 +119,37 @@ export class Turntable {
     if(this.change&&this.change.remove===undefined)this.parts.seat(this.change.elapsed/this.change.duration);
   }
   setPlaying(on:boolean,now=playNow(),delay=0){
+    this.setMode(on?'play':'stop',now,delay);
+  }
+  setMode(mode:RecordMode,now=playNow(),delay=0){
     this.relay=undefined;
-    if(on===this.requested||(on&&this.ejected))return;
+    if(mode===this.drive||(mode!=='stop'&&this.ejected))return;
     if(delay>0){
-      this.relay={on,at:now+delay};
+      this.relay={mode,at:now+delay};
       return;
     }
     this.advance(now);
     this.last=now;
-    this.requested=on;
-    if(!this.change)this.onMotor?.(on);
+    const on=mode!=='stop';
+    if(!this.change&&on!==this.playing)this.onMotor?.(on);
     if(!on)this.lift(now);
+    else if(this.contactAt!==undefined){
+      // Direction changes at the switch contact, without lifting the stylus
+      // or replaying its landing sound. Carry the exact signed groove time.
+      this.played=this.position(now);
+      this.contactAt=now;
+      this.onDirection?.(this.played,mode==='reverse');
+    }
+    this.drive=mode;
+  }
+  private position(now:number){
+    return this.played+this.direction*Math.max(0,now-(this.contactAt??now))/1000;
   }
   private lift(now:number){
     if(this.contactAt===undefined)return;
-    this.played+=Math.max(0,now-this.contactAt)/1000;
+    this.played=this.position(now);
     this.contactAt=undefined;
-    this.onContact?.(false,this.played);
+    this.onContact?.(false,this.played,this.drive==='reverse');
   }
   transfer(remove:boolean,now=playNow(),route?:CaseTransfer){
     if(remove&&this.ejected)return false;
@@ -135,7 +157,7 @@ export class Turntable {
     if(!this.exchange(duration,now))return false;
     this.relay=undefined;
     this.change={duration,elapsed:0,remove,route};
-    if(remove)this.requested=false;
+    if(remove)this.drive='stop';
     this.played=0;
     if(!this.phase)this.parts?.travel(0,remove,route);
     return true;
@@ -145,7 +167,7 @@ export class Turntable {
     this.update(now);
     this.last=now;
     this.lift(now);
-    if(this.requested)this.onMotor?.(false);
+    if(this.playing)this.onMotor?.(false);
     this.change={duration,elapsed:0};
     return true;
   }
@@ -153,7 +175,7 @@ export class Turntable {
     // Only a physical switch has a travel time. A direct command supersedes
     // any pending relay without leaving a timer behind on a camera change.
     const relay=this.relay;
-    if(relay&&now>=relay.at)this.setPlaying(relay.on,relay.at);
+    if(relay&&now>=relay.at)this.setMode(relay.mode,relay.at);
     return this.advance(now)||!!this.relay;
   }
   private advance(now:number){
@@ -186,7 +208,7 @@ export class Turntable {
           this.parts?.seat(0);
           if(this.parts)this.parts.disc.visible=!this.empty;
           this.change=undefined;
-          if(this.requested){spinTime=dt;this.onMotor?.(true)}
+          if(this.playing){spinTime=dt;this.onMotor?.(true)}
         }
         continue;
       }
@@ -205,13 +227,13 @@ export class Turntable {
     }
     if(this.running){
       // The bookshelf camera has no turntable mesh but shares the Lab's motor.
-      this.rotation=(this.rotation+spinRadians(spinTime,this.parts?.rpm??100/3))%(2*Math.PI);
+      this.motorMs+=this.direction*spinTime;
       if(this.parts)this.parts.platter.rotation.y=this.rotation;
     }
     if(this.phase!==before)this.parts?.pose(this.phase);
     if(this.phase===3&&this.running&&this.contactAt===undefined){
       this.contactAt=now;
-      this.onContact?.(true,this.played);
+      this.onContact?.(true,this.played,this.drive==='reverse');
     }
     return true;
   }

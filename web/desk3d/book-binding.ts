@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { diaryLeaf,ramp,releaseBinding } from './prop-motion.ts';
-import { pageInk,type Entry } from './studio-prints.ts';
+import type { Entry } from './studio-prints.ts';
 import { timed,portfolioGuard,coverMs,leafMs,type StudioCue,type StudioSequence,type TurnPage } from './studio-motion.ts';
 
 type CuePoints=Parameters<typeof timed<StudioCue>>[2];
@@ -21,7 +21,11 @@ export function part(obj:T.Object3D,role:string){
   return found;
 }
 
-export function binding(root:T.Object3D,textures:Set<T.Texture>,projected=true){
+// A leaf indicates the chosen entry. Only the terminal typesets its contents.
+const diaryFlipMs=210;
+export const flipTime=(count:number)=>Math.min(diaryFlipMs,840/Math.max(1,count));
+
+export function binding(root:T.Object3D,projected=true,ink?:(leaf:T.Object3D,index:number)=>void){
   const nodes:T.Object3D[]=[];
   root.traverse(o=>nodes.push(o));
   const hinge=nodes.find(o=>o.userData.book_part==='cover')!;
@@ -29,7 +33,10 @@ export function binding(root:T.Object3D,textures:Set<T.Texture>,projected=true){
   const open=releaseBinding(hinge,tie);
   const stock=nodes.filter(o=>o.userData.part==='diary_page')
     .sort((a,b)=>a.userData.slot-b.userData.slot);
-  const bindLeaf=(leaf:T.Object3D)=>({leaf,page:part(leaf,'entry'),turn:diaryLeaf(leaf)});
+  const bindLeaf=(leaf:T.Object3D)=>{
+    ink?.(leaf,leaf.userData.slot);
+    return {leaf,turn:diaryLeaf(leaf)};
+  };
   const leaves=stock.map(bindLeaf);
   const blank=stock.at(-1)?.clone();
   function fitDiary(count:number){
@@ -52,7 +59,7 @@ export function binding(root:T.Object3D,textures:Set<T.Texture>,projected=true){
   // moving cover samples the wall that happens to be behind it.
   const travel={value:0};
   for(const node of nodes){
-    if(!(node instanceof T.Mesh)||node.userData.surface==='folio_paper')continue;
+    if(!(node instanceof T.Mesh)||node.userData.surface==='folio_paper'||node.userData.surface==='sonnet_ink')continue;
     const material=node.material as T.MeshStandardMaterial;
     if(node.name.startsWith('Deckled_edge'))material.side=T.DoubleSide;
     if(!projected)continue;
@@ -76,38 +83,12 @@ export function binding(root:T.Object3D,textures:Set<T.Texture>,projected=true){
     travel.value=ramp(lift,0,.21);
     open(t);
   }
-  const pages=new Map<T.Object3D,{entry:Entry;ink:ReturnType<typeof pageInk>}>();
   let entries:Entry[]=[];
-  let diaryIndex:number|undefined;
-  function scrollDiary(excerpt?:string){
-    if(diaryIndex===undefined||excerpt===undefined)return;
-    pages.get(leaves[diaryIndex].page)?.ink.write(excerpt);
-  }
   function sync(next:Entry[]){
     entries=next;
     fitDiary(entries.length);
-    leaves.forEach(({page},i)=>{
-      const old=pages.get(page),entry=entries[i];
-      if(old&&old.entry.date===entry?.date&&old.entry.text===entry.text)return;
-      if(old){
-        const {ink}=old;
-        ink.removeFromParent();
-        ink.geometry.dispose();
-        textures.delete(ink.material.map!);
-        ink.material.map!.dispose();
-        ink.material.dispose();
-        pages.delete(page);
-      }
-      if(entry&&typeof document!=='undefined'){
-        const ink=pageInk(entry,i);
-        textures.add(ink.material.map!);
-        pages.set(page,{entry,ink});
-        page.add(ink);
-      }
-    });
   }
   function reset(){
-    diaryIndex=undefined;
     for(const leaf of leaves)leaf.turn(0);
     pose(0,0);
   }
@@ -117,12 +98,11 @@ export function binding(root:T.Object3D,textures:Set<T.Texture>,projected=true){
   function read(name:string,place:Placement,play:(cue:StudioCue)=>void,options:ReadingOptions={}):BookReading{
     const pageIndex=(file:string)=>Math.max(0,entries.findIndex(e=>e.date===file.replace(/\.txt$/i,'')));
     const turns=options.insert?0:pageIndex(name);
-    if(!options.insert)diaryIndex=turns;
     let current=turns;
     const flightTime=options.pickupMs??0;
     const lift=options.lowerOther?2*flightTime:flightTime;
     const guard=options.insert?portfolioGuard(options.insert):undefined;
-    const hinge=coverMs,perPage=turns?Math.min(leafMs,1760/turns):leafMs;
+    const hinge=coverMs,perPage=guard?leafMs:flipTime(turns);
     // The deckled leaves are taller than the first page. Keep their tips
     // inside the lens until the last leaf is nearly flat, even on a fast skip.
     const settle=turns?Math.max(0,350-.5*perPage):0;
@@ -141,14 +121,14 @@ export function binding(root:T.Object3D,textures:Set<T.Texture>,projected=true){
       guard?.turn(ramp(ms,lift+hinge-110,duration));
       for(let i=0;i<leaves.length;i++)
         leaves[i].turn(i<turns?T.MathUtils.clamp((ms-lift-hinge)/perPage-i,0,1):0);
-    },finish(){guard?.restore();diaryIndex=undefined;options.finish?.()}},play,cues);
+    },finish(){guard?.restore();options.finish?.()}},play,cues);
     const flip:TurnPage=(file,backwards)=>{
       if(options.turnPrint)return options.turnPrint(file,backwards);
       const next=pageIndex(file),from=current;
       const count=Math.abs(next-from);
       if(!count)return;
-      const speed=Math.min(leafMs,1760/count);
-      diaryIndex=current=next;
+      const speed=flipTime(count);
+      current=next;
       const flips:CuePoints=[];
       for(let i=0;i<count;i++)flips.push([(i+.14)/count,'page']);
       return timed({duration:speed*count,step(t){
@@ -157,32 +137,36 @@ export function binding(root:T.Object3D,textures:Set<T.Texture>,projected=true){
       }},play,flips);
     };
     const turnTo:TurnPage=(file,backwards)=>{
+      const count=Math.abs(pageIndex(file)-current);
       const page=flip(file,backwards);
       if(!page)return;
-      // Ease the open binding away from the eye while a leaf is edge-on.
-      // A multi-leaf jump is one gesture, not one camera pulse per leaf.
-      const lean=Math.min(.4,(options.insert?230:185)/page.duration);
-      return {...page,step(t){
+      // A twelve-leaf skip reaches vertical in just 35 ms. Lean the book
+      // away first and hold it clear until the last leaf settles. The page
+      // timeline still drives its own cues, including on a reverse skip.
+      const lead=options.insert?0:(diaryFlipMs-flipTime(count))*.6;
+      const duration=page.duration+lead*2;
+      const lean=Math.min(.4,(options.insert?230:diaryFlipMs*.42)/duration);
+      return {...page,duration,step(t){
         const raised=ramp(t,0,lean)*(1-ramp(t,1-lean,1));
         place(1,1,1-(options.insert ? .245 : .324)*raised);
-        page.step(t);
+        page.step(T.MathUtils.clamp((t*duration-lead)/page.duration,0,1));
       }};
     };
     // After browsing, close from the current spread rather than replaying the
     // route to the first page. The turned stack settles ahead of the cover.
     function closeDiary(){
-      const duration=hinge+(current?leafMs:0);
+      const duration=hinge+(current?diaryFlipMs:0);
       const cues:CuePoints=[[(duration-hinge*.34)/duration,'cover']];
       if(current)cues.unshift([.04,'page']);
       return timed({duration,step(t){
         const ms=duration*(1-t);
         const framing=T.MathUtils.clamp(1-duration*t/(current?910:hinge),0,1);
         place(1,Math.min(1,ms/hinge),framing);
-        const stack=ramp(ms,hinge-130,hinge+leafMs);
+        const stack=ramp(ms,hinge-130,hinge+diaryFlipMs);
         leaves.forEach(({turn},i)=>turn(i<current?T.MathUtils.clamp(stack*1.3-.3*i/current,0,1):0));
       }},play,cues);
     }
     return {...read,turnTo,close:!options.insert&&!lift?closeDiary:undefined};
   }
-  return {pose,sync,scrollDiary,read,reset};
+  return {pose,sync,read,reset};
 }

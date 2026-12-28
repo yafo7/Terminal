@@ -1,5 +1,15 @@
 export const roots={Room:'Room:/',Lab:'Lab:/',Studio:'Studio:/'};
 export type SceneKey=keyof typeof roots;
+
+// Archive and shelf books share the opening line but list different contents.
+// The artist's own diary and portfolio have separate, scene-specific copy.
+export function bookKind(path:string){
+  if(!path.startsWith(roots.Room+'fileroom/')&&!path.startsWith(roots.Lab+'bookshelf/'))return;
+  const leaf=path.slice(path.lastIndexOf('/')+1).toLowerCase();
+  if(leaf==='diary'||leaf==='sketchbook')return leaf;
+  if(/^folder\d*$/.test(leaf))return 'folder';
+}
+
 export type Rules={
   container?:boolean;
   captions?:Record<string,string>;
@@ -19,6 +29,22 @@ export type RoomData={
 
 function checkName(name:string){
   if(!name||name==='.'||name==='..'||/[\\/:]/.test(name))throw new Error('Invalid room entry '+name);
+}
+
+// Keep all loose files for the editor and the desktop mirror. On startup
+// the web and desktop clients fetch only two version-matched text packs.
+export const shelfBundle='Lab/bookshelf/_volumes.json';
+export const roomBundle='Room/_catalogue.json';
+export const isVolumeFile=(path:string)=>/^Lab\/bookshelf\/x\d\d-y\d\d\/[1-9]\d*\.txt$/.test(path);
+export async function loadPublishedRooms(read:(file:string)=>Promise<string>){
+  const unpack=async(path:string):Promise<Record<string,string>>=>JSON.parse(await read(path));
+  const [volumes,catalogue]=await Promise.all([unpack(shelfBundle),unpack(roomBundle)]);
+  return loadRooms(async file=>{
+    const volume=isVolumeFile(file),pack=volume?volumes:catalogue;
+    if(!Object.hasOwn(pack,file)||typeof pack[file]!=='string'||volume&&!pack[file].trim())
+      throw Error((volume?'Missing volume ':'Missing room file ')+file);
+    return pack[file];
+  });
 }
 
 // A static host cannot enumerate a directory. Each root carries only the names
@@ -41,7 +67,7 @@ export async function loadRooms(read:(file:string)=>Promise<string>):Promise<Roo
       const folder=prefix+(parts.length?dir+'/':'');
       const rule=rules[path]={...(Object.hasOwn(bindings,dir)?bindings[dir]:{})};
       const entries=files[path]=Object.fromEntries(names.map(name=>[name,'']));
-      await Promise.all([
+      const [, ...devices]=await Promise.all([
         read(folder+'_ls.txt').then(text=>{descriptions[path]=text.trim()}),
         ...names.map(async name=>{
           checkName(name.replace(/\/$/,''));
@@ -51,10 +77,13 @@ export async function loadRooms(read:(file:string)=>Promise<string>):Promise<Roo
           if(/\.device$/i.test(name)){
             const device=JSON.parse(await read(folder+name));
             const expected=name.replace(/\.device$/i,'');
-            if(device.run===expected)(rule.run??=[]).push(expected);
+            if(device.run===expected)return expected;
           }
         })
       ]);
+      // Resolve in _index.json order. Independent HTTP responses may complete
+      // in any order, even when loading the very same exported directory.
+      for(const device of devices)if(device)(rule.run??=[]).push(device);
     }));
   }));
   const [media]=await Promise.all([

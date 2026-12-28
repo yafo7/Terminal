@@ -26,11 +26,13 @@ test('the game index mirrors all three author folders and excludes production no
       }
     }
   }
-  assert.equal(files.lookup(roots.Room,'card')?.text,'Sakura Selected Repetitive\n11098');
-  assert.equal(files.lookup(roots.Room,'photo1.txt')?.text,'');
+  assert.equal(files.lookup(roots.Room,'card')?.text,'这是谁的名片？研究员？\nSakura Selected Repetitive\n'+puzzle.labPhone);
+  for(const name of ['photo1','photo1.txt','photo1.png','PHOTO1.PNG']){
+    assert.equal(files.lookup(roots.Room,name)?.text,'和最爱之人的合照');
+  }
   assert.match(files.lookup(binderPath,'cabinet_link_note')!.text,/此处的钥匙/);
-  assert.deepEqual(files.names(fileRoom+'/cb1-3'),[]);
-  assert.deepEqual(files.names(fileRoom+'/cb4-1'),['sketchbook/']);
+  assert.deepEqual(files.names(fileRoom+'/cb2-2'),[]);
+  assert.deepEqual(files.names(fileRoom+'/cb4-1'),['sketchbook/','conclusion040807.txt','conclusion050220.txt','conclusion060920.txt','readme.txt']);
 });
 
 test('absolute and relative lookups stay inside their active room',()=>{
@@ -46,7 +48,7 @@ test('absolute and relative lookups stay inside their active room',()=>{
   assert.equal(files.directory(roots.Lab,'player/'),bench+'/player');
   assert.equal(files.directory(roots.Lab,'/bad/player'),undefined);
   assert.equal(files.lookup(rack,'Room:/card.txt'),undefined);
-  assert.equal(files.lookup(fileRoom,'cb1-2/note21')?.name,'note21.txt');
+  assert.equal(files.lookup(fileRoom,'cb1-2/note020501')?.name,'note020501.txt');
 });
 
 function terminal(){
@@ -67,17 +69,17 @@ function terminal(){
 test('index stays in sync with the path, locks, cap-free device names and the authored cup text',()=>{
   const {send}=terminal();
   const room=send('run cup');
-  assert.equal(room.body,'杯壁还留着一点余温，水却早已凉透。\n\n现在时间比你更渴了。');
+  assert.equal(room.body,'举杯喝水');
   assert.deepEqual(room.entries,['clock','computer','keyboard','light','phone','fileroom/','card.txt','photo1.png','photo2.png']);
   assert.equal(directoryRows(room.entries).length,2);
   assert.equal(send('cd fileroom/cb3-2/diary').reply,'permission denied');
   assert.equal(send('cd fileroom').entries.length,20);
-  assert.equal(send('cd cb1-2','cat note21').body.startsWith('【note21】'),true);
+  assert.equal(send('cd cb1-2','cat note020501').body.startsWith('真是活见鬼'),true);
   assert.match(send('cat 说明.txt').reply,/No such file/);
   assert.equal(send('cd ..','cd ..','cd ..','cd World').prompt,'Room:/$');
   const lab=send('run phone','11098');
   assert.equal(lab.prompt,'Lab:/$');
-  assert.deepEqual(lab.entries,['computer','keyboard','mic','phone','radio','bookshelf/','workbench/','note.txt']);
+  assert.deepEqual(lab.entries,['computer','keyboard','mic','phone','radio','bookshelf/','workbench/','note.txt','photo3.png','photo4.png']);
   const studio=send('run radio','FM97.5','run mic','draw ur dream');
   assert.deepEqual(studio.entries,['computer','easel','keyboard','radio','diary/','sketchbook/']);
   assert.equal(studio.prompt,'Studio:/$');
@@ -94,20 +96,22 @@ test('the Lab bay is ordinary storage, only its metal drawer transfers the key t
   assert.equal(bay.prompt,drawerBay+'$');
   assert.deepEqual(bay.entries,['box/','cb2-2/','folder1/','key.obj']);
   assert.deepEqual(send('mv key.obj cb2-2').entries,['box/','cb2-2/','folder1/']);
-  assert.deepEqual(send('cd cb2-2').entries,['key.obj']);
+  assert.deepEqual(send('cd cb2-2').entries,[]);
   const other=send('run phone','82460','cd fileroom/cb2-2');
   assert.equal(other.prompt,linkRoom+'$');
   assert.deepEqual(other.entries,['key.obj']);
-  assert.deepEqual(send('run key','cd ../cb3-2').entries,['diary/']);
+  assert.equal(send('run key').body,'拿起钥匙，打开了cb3-2的锁');
+  assert.deepEqual(send('cd ../cb3-2').entries,['diary/','lock.obj','note060507.txt','note061114.txt','note061226.txt','key.obj']);
+  assert.equal(send('cd diary').body,'翻开查阅');
   assert.deepEqual(terminal().send('cd fileroom/cb2-2').entries,[]);
 });
 
 test('cb2-2 sends either way immediately and never duplicates the original in the parent bay',()=>{
   const {send}=terminal();
   send('run phone','11098','cd bookshelf/x02-y02/box','mv key.obj ../cb2-2');
-  assert.deepEqual(send('cd ../cb2-2').entries,['key.obj']);
+  assert.deepEqual(send('cd ../cb2-2').entries,[]);
   assert.deepEqual(send('run phone','82460','cd fileroom/cb2-2').entries,['key.obj']);
-  assert.deepEqual(send('mv key.obj .').entries,['key.obj']);
+  assert.deepEqual(send('mv key.obj .').entries,[]);
   assert.deepEqual(send('run phone','11098','cd bookshelf/x02-y02').entries,['box/','cb2-2/','folder1/']);
   const received=send('cd cb2-2');
   assert.equal(received.prompt,linkLab+'$');

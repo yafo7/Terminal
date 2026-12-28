@@ -5,6 +5,15 @@ body { color: var(--ink); font: 14px/1.5 "Microsoft YaHei UI",system-ui,sans-ser
 [hidden] { display: none !important }
 body:not(.preview) :is(nav,#sound-panel,#clock-panel) {display:none!important}
 main { position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden }
+#voice-subtitle {
+  position: absolute; left: 50%; transform: translateX(-50%); bottom: max(6.5vh, env(safe-area-inset-bottom));
+  width: min(90vw, 32em); text-align: center; text-wrap: balance; overflow-wrap: anywhere;
+  color: #fff; font-size: clamp(17px, min(2vw, 3.2vh), 40px); font-weight: 500; line-height: 1.45;
+  letter-spacing: .04em; text-shadow: 0 1px 3px #000, 0 0 .18em #000, 0 0 .5em #000a;
+  pointer-events: none;
+}
+#voice-subtitle:empty { display: none }
+body.preview:not(.clean) #voice-subtitle { bottom: max(6.5vh, calc(var(--rail) + 8px)) }
 canvas, #still { grid-area: 1 / 1; display: block; touch-action: none; cursor: grab; max-width: 100vw; max-height: 100vh }
 canvas:active { cursor: grabbing }
 body:not(.preview) canvas, canvas.fixed-view { cursor: default }
@@ -17,7 +26,7 @@ canvas.over-device { cursor: pointer }
 #terminal-source .tok-term-sink { position: fixed; width: 2px; height: 18px; margin: 0; border: 0; padding: 0; font: 16px monospace }
 #terminal-source .tok-term-scroll { width: 820px; height: 480px; white-space: pre-wrap; overflow: hidden }
 #keyboard svg { width: 21px; height: 21px }
-#still { width: 100%; height: 100%; object-fit: contain; cursor: default }
+#still, .signal-hold { width: 100%; height: 100%; object-fit: contain; cursor: default }
 button { outline-offset: 1px; color: inherit; font: inherit; border: 0; padding: 0; background: transparent; cursor: pointer; -webkit-tap-highlight-color: transparent }
 button:focus-visible { outline: 1px solid var(--accent) }
 button:hover { color: white }
@@ -70,9 +79,9 @@ body.compact.awake nav, body.compact nav:focus-within, body.compact nav:hover, b
 body.clean nav { opacity: 0 !important; visibility: hidden }
 #curtain { position: fixed; inset: 0; background: #000c; backdrop-filter: blur(7px) }
 #gallery { position: fixed; inset: 0 0 var(--rail); margin: auto; width: min(91vw,1580px); height: max-content; max-height: calc(100% - var(--rail) - 24px); padding: 5px; overflow-y: auto; display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 28px 16px }
-#gallery button { text-align: left; min-width: 0; color: #bababa }
+#gallery :is(button,a) { text-align: left; min-width: 0; color: #bababa; text-decoration: none }
 #gallery img { display: block; width: 100%; aspect-ratio: 2.18; object-fit: cover; opacity: .72; transition: opacity .15s }
-#gallery button:is(:hover,:focus-visible,[aria-current="true"]) img { opacity: 1 }
+#gallery :is(button,a):is(:hover,:focus-visible,[aria-current="true"]) img { opacity: 1 }
 #gallery button[aria-current="true"] img { outline: 2px solid var(--accent); outline-offset: 2px }
 #gallery button[aria-current="true"]:focus-visible { outline: none }
 #gallery span { display: flex; align-items: center; margin-top: 11px; font-size: 13px; letter-spacing: .05em; gap: .8em }
@@ -80,17 +89,6 @@ body.clean nav { opacity: 0 !important; visibility: hidden }
 #gallery button[aria-current="true"] :is(b,span) { color: var(--accent) }
 output { position: fixed; left: 50%; transform: translateX(-50%); top: 3%; color: var(--ink); background: #0009; font-size: 13px; padding: 4px 10px }
 output:empty { display: none }
-.cleared-cats {
-  position: fixed;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  margin: 0;
-  background: #060808;
-  color: #dddeda;
-  font: min(2vw, 3.3vh)/1.15 Consolas, monospace;
-  white-space: pre;
-}
 .terminal-ending {
   position: fixed;
   inset: 0;

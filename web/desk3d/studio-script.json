@@ -1,0 +1,23 @@
+{
+  "easel": "看向画架，上面挂着一副奇异的画作",
+  "prepare": "换上画纸，准备开始作画\n那么\n想画些什么呢？（请输入日记文件名）",
+  "painting": "正在作画...",
+  "finished": "完成了！",
+  "noIdea": "并没有什么灵感...\n还是再想想看（请输入日记文件名）",
+  "touch": "仔细观察这副画，渐渐好像身边的时空发生了扭曲\n要伸手触碰它吗？y/n",
+  "stay": "把画作放回了原位",
+  "invalidChoice": "请输入 y/yes 或 n/no。",
+  "openDiary": "拿起了日记本，精致且可爱",
+  "diary": "一本日记本，精致且可爱",
+  "page": "翻到xxx",
+  "nextPage": "再翻到xxx",
+  "closeDiary": "合上日记本，放回原位",
+  "openFolio": "拿起了画册，非常沉",
+  "folio": "一本很沉的画册",
+  "picture": "抽出一张画，仔细观察",
+  "nextPicture": "再抽出另一张画，仔细观察",
+  "closeFolio": "合上画册，轻轻放回原位",
+  "filePicture": "仔细取下这幅画，放入画册中",
+  "echo": "draw your dream",
+  "puzzled": "what fuck it is？"
+}

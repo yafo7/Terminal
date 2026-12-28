@@ -1,4 +1,6 @@
 // This is a paper surface in the Lab, never a path on the host computer.
+export const noteCapacity=15;
+
 export function noteText(line:string):string|undefined {
   if(/[\r\n]/.test(line))return;
   const match=/^\s*echo(?=\s|>)([^>]*)>\s*note(?:\.txt)?\s*$/iu.exec(line);
@@ -50,7 +52,7 @@ export function labNote(initial='',preview=false){
   // Only the scene catalogue carries a handwritten preview across reloads.
   // A new round must start from its RoomStorage, including desktop edits.
   if(preview)try{last=sessionStorage.getItem(key)??initial}catch{ /* Memory only. */ }
-  last=Array.from(last).slice(0,15).join('');
+  last=Array.from(last).slice(0,noteCapacity).join('');
   write(last);
   return {
     bitmap,

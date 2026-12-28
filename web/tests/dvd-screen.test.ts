@@ -22,10 +22,11 @@ test('the authored Lab DVD directory, its run binding and its physical disc stay
   index.set(bench,bus.entries());
   assert.equal(index.complete('run dv',6)?.value,'run DVD');
   assert.equal(index.complete('cd dv',5)?.value,'cd DVD/');
-  assert.equal(cmd('run dvd').description,'(empty)');
-  assert.equal(actions.length,0);
+  assert.equal(cmd('run dvd').description,'开始读取');
+  assert.equal(actions.length,1);
+  assert.equal(actions[0].target,'dvd');
   assert.match(cmd('mv wrong/rain_window.mp4 DVD').reply,/No such/);
-  assert.equal(bus.dvdDisc,undefined);
+  assert.deepEqual(bus.dvdDisc,{name:'',path:undefined});
   cmd('cd cd-rack');
   const list=bus.entries();
   const file='rain_window.mp4';
@@ -34,18 +35,18 @@ test('the authored Lab DVD directory, its run binding and its physical disc stay
   assert.equal(actions.at(-1)?.media?.index,1);
   assert.deepEqual(cmd('cd dvd').entries,[file]);
   assert.equal(bus.cwd,slots.dvd);
-  assert.equal(cmd('run DVD').description,file);
+  assert.equal(cmd('run DVD').description,'开始读取');
   assert.deepEqual(actions.at(-1)?.args,[file]);
-  assert.equal(cmd('run Lab:/workbench/DVD/').description,file);
+  assert.equal(cmd('run Lab:/workbench/DVD/').description,'开始读取');
   assert.deepEqual(cmd('mv '+file+' ../cd-rack').entries,[]);
   assert.equal(actions.at(-1)?.media?.remove,true);
-  assert.equal(cmd('run dvd').description,'(empty)');
+  assert.equal(cmd('run dvd').description,'开始读取');
   assert.deepEqual(cmd('cd ../cd-rack').entries,list);
   cmd('mv '+file+' ../DVD/');
   assert.deepEqual(cmd('mv ../DVD/ .').entries,list);
   cmd('mv '+file+' DVD');
   bus.resetFiles();
-  assert.equal(bus.dvdDisc,undefined);
+  assert.deepEqual(bus.dvdDisc,{name:'',path:undefined});
   assert.deepEqual(cmd('cd cd-rack').entries,list);
 });
 
@@ -62,6 +63,14 @@ test('a packaged MP4 follows a move without changing the physical URL or duplica
   delete data.files[rack][file];
   data.files[slots.dvd][file]='';
   assert.ok(!new RoomFiles(data).names(rack).includes(file));
+});
+
+test('a catalogue-only DVD does not take over the CRT or synthesize a movie',()=>{
+  const screen=new DvdScreen({} as HTMLVideoElement);
+  screen.play({name:'rain_window.mp4'},0);
+  assert.equal(screen.active,false);
+  assert.equal(screen.clock,undefined);
+  assert.equal(screen.paint({} as CanvasRenderingContext2D,100,80,1),false);
 });
 
 test('the DVD uses the decoder clock through buffering, end of stream and eject',()=>{

@@ -23,17 +23,35 @@ test('previewing any scene leaves the cleared game intact',()=>{
   const storage={setItem:(k:string,v:string)=>data.set(k,v),getItem:(k:string)=>data.get(k)??null,
     removeItem:(k:string)=>data.delete(k)};
   recordFinish(storage,puzzle.finalDeleteAddress);
+  storage.setItem(puzzle.openingCallKey,'2');
   for(const shot of shots.keys()){
     const link=url('?preview=1&reset=1#'+(shot+1));
     assert.equal(startMode(link,storage),'game');
   }
   assert.equal(startMode(url('index.html'),storage),'cats');
+  assert.equal(data.get(puzzle.openingCallKey),'2');
   assert.equal(startMode(url('?reset=1'),storage),'game');
+  assert.equal(data.size,0);
+});
+
+test('the cat room has a read-only Web preview route, and the player requires an actual clear',()=>{
+  const link=url('?preview=cats');
+  const data=new Map<string,string>([[puzzle.openingCallKey,'2']]);
+  const storage={getItem:(key:string)=>data.get(key)??null,removeItem:(key:string)=>data.delete(key)};
+  assert.equal(startMode(link,storage,false),'cats');
+  assert.equal(startMode(link,storage,true),'game');
+  assert.deepEqual([...data],[[puzzle.openingCallKey,'2']]);
+  data.set(puzzle.clearedKey,'true');
+  assert.equal(startMode(url('/'),storage,true),'cats');
+  const reset=url('?preview=cats&reset=1');
+  assert.equal(startMode(reset,storage),'game');
+  assert.equal(reset.search,'');
   assert.equal(data.size,0);
 });
 
 test('playable cameras resolve their GLBs in the stripped player without gallery thumbnails',()=>{
   const included=new Set(playerFiles);
+  for(const take of puzzle.openingAudio)assert.ok(included.has('audio/'+take.file+'.wav'));
   for(const id of shots.keys()){
     if(playableShot(id))assert.ok(included.has(stageURL(id).replace(/^\.\//,'')),shots[id]);
   }

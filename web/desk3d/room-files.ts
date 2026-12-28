@@ -7,7 +7,8 @@ export { roots, type SceneKey };
 
 export const fileRoom='Room:/fileroom';
 export const archive=fileRoom+'/cb4-1';
-export const archiveDiaryPath=fileRoom+'/cb3-2/diary';
+export const lockDrawer=fileRoom+'/cb3-2';
+export const archiveDiaryPath=lockDrawer+'/diary';
 export const archiveBook=(path:string)=>path===archiveDiaryPath||path===archive+'/sketchbook';
 export const linkRoom=fileRoom+'/cb2-2';
 export {shelfDrawer as linkLab} from './shelf-path.ts';
@@ -42,6 +43,16 @@ export class RoomFiles{
   }
   move(file:{dir:string,name:string,text:string},dest:string){
     const edits:RoomEdit[]=[{type:'move',path:roomPath(file.dir,file.name),to:roomPath(dest,file.name)}];
+    // Make a disc swap one inventory revision. The desktop mirror should
+    // never see two discs in one drive, or an intermediate empty drive.
+    const slot=dest===slots.player?'player':dest===slots.dvd?'dvd':undefined;
+    const previous=slot&&this.loaded(slot);
+    if(previous&&file.dir!==dest&&!this.lookup(rack,previous.name)){
+      edits.unshift({type:'move',path:roomPath(dest,previous.name),to:roomPath(rack,previous.name)});
+    }else if(previous&&file.dir!==dest){
+      // A desktop import may already have put a copy back on the rack.
+      edits.unshift({type:'remove',path:roomPath(dest,previous.name)});
+    }
     const mirror=this.mirror(dest);
     if(mirror&&this.exists(mirror))edits.push({type:'write',path:roomPath(mirror,file.name),text:file.text});
     this.storage.commit(edits);
@@ -127,7 +138,8 @@ export class RoomFiles{
     if(!list)return;
     const names=Object.keys(list).filter(n=>!n.endsWith('/'));
     // Keep old tutorial inputs working, but store, move and list the real PNG.
-    const alias=dir===roots.Room?name.replace(/^(photo[12])\.txt$/,'$1.png'):name;
+    const alias=dir===roots.Room?name.replace(/^(photo[12])\.txt$/,'$1.png'):
+      dir===roots.Lab?name.replace(/^(photo[34])\.txt$/,'$1.png'):name;
     const preferred=slot&&name+(slot==='dvd'?'.mp4':'.mp3');
     const hit=names.find(n=>byName(n)===name)??(preferred&&names.find(n=>byName(n)===preferred))??
       names.find(n=>short(n)===name||byName(n)===alias);

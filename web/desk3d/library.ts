@@ -1,6 +1,7 @@
 import { assetRoot } from './asset-root.ts';
-import { root, setNumber, shotIndex, shots } from './shots';
-import { type Asset,type Model, compareSceneOrder,fileSize,matches,modelURL,two } from './catalog';
+import { shotIndex, shots, galleryTitle } from './shots';
+import { type Model,compareSceneOrder,fileSize,matches,modelURL,two } from './catalog';
+import { type SceneEntry,sceneLibrary as scenes,sceneLink } from './scene-library';
 import type { ModelView } from './model-view';
 
 const $=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
@@ -33,7 +34,7 @@ const pressed=(n:HTMLElement,v:boolean)=>n.setAttribute('aria-pressed',String(v)
 const query=$<HTMLInputElement>('query'),origin=$<HTMLSelectElement>('origin');
 const dialog=document.querySelector('dialog')!,grid=$('items'),filters=$('filters');
 let models:Model[]=[];
-const scenes:Asset[]=shots.map((name,i)=>({name,id:'S-'+two(i+1),category:'场景',scenes:[i+1],tags:''}));
+type Asset=Model|SceneEntry;
 let shown:Asset[]=[],sceneMode=false,category='',onlyStars=false,rows=false;
 let current:Model|undefined,viewer:ModelView|undefined;
 let loadVersion=0;
@@ -42,8 +43,7 @@ try{
   stars=new Set(JSON.parse(localStorage.getItem('ts.favorites')||'[]'));
   rows=localStorage.getItem('ts.layout')==='list';
 }catch{/* Private sessions can still browse and mark items in memory. */}
-// Keep existing favourites attached to the same physical set after reordering.
-const starKey=(item:Asset)=>item.id.startsWith('S-')?'S-'+two(setNumber(item.scenes[0]-1)):item.id;
+const starKey=(item:Asset)=>'favoriteKey' in item?item.favoriteKey:item.id;
 function setStar(n:HTMLElement,item:Asset){
   const saved=stars.has(starKey(item));
   pressed(n,saved);
@@ -58,19 +58,18 @@ function favorite(item:Asset){
   if(onlyStars)render();
   else{const b=$(item.id+'-star');if(b)setStar(b,item)}
 }
-const sceneLink=(n:number)=>'./index.html?preview=1#'+two(n);
 function makeCard(item:Asset){
   const card=el('article','card'+(sceneMode?' whole':''));
   const open=el('a','open'),media=el('div','preview'),img=el('img','');
   img.alt='';img.loading='lazy';img.decoding='async';
-  img.src=sceneMode?root(item.scenes[0]-1)+'thumb.webp':modelURL(item.id,'webp');
+  img.src='thumbnail' in item?item.thumbnail:modelURL(item.id,'webp');
   media.append(img);
   const caption=el('div','caption');
-  caption.append(el('span','name',item.name),el('span','kind',sceneMode?'查看场景':item.category));
+  caption.append(el('span','name',item.name),el('span','kind',item.category));
   if(item.bytes)caption.append(el('span','meta',fileSize(item.bytes)));
   open.append(el('span','code',item.id),media,caption);
-  open.href=sceneMode?sceneLink(item.scenes[0]):'#'+item.id;
-  open.setAttribute('aria-label',item.id+' '+item.name);
+  open.href='href' in item?item.href:'#'+item.id;
+  open.setAttribute('aria-label',item.id+' '+item.name+(sceneMode?' '+item.category:''));
   if(sceneMode){open.target='_blank';open.rel='noopener'}
   const fav=el('button','fav');
   fav.innerHTML=icon('star');fav.id=item.id+'-star';
@@ -78,7 +77,7 @@ function makeCard(item:Asset){
   card.append(open,fav);return card;
 }
 function render(){
-  document.title=(sceneMode?'场景库':'模型库')+' · Terminal Seven';
+  document.title=(sceneMode?'场景库':'模型库')+' · terminalOk';
   for(const key of ['models','scenes']){
     if((key==='scenes')===sceneMode)$(key).setAttribute('aria-current','page');
     else $(key).removeAttribute('aria-current');
@@ -90,7 +89,7 @@ function render(){
   const pool=(sceneMode?scenes:models).filter(i=>
     (!onlyStars||stars.has(starKey(i)))&&matches(i,query.value)&&
     (sceneMode||!origin.value||(origin.value==='other'?!i.scenes.length:i.scenes.includes(+origin.value))));
-  const cats=sceneMode?['']:['',...new Set(models.map(m=>m.category))];
+  const cats=['',...new Set((sceneMode?scenes:models).map(m=>m.category))];
   const left=filters.scrollLeft;
   filters.replaceChildren(...cats.map(c=>{
     const b=el('button','',c||'全部');pressed(b,category===c);
@@ -100,14 +99,21 @@ function render(){
   }));
   filters.scrollLeft=left;
   shown=pool.filter(item=>!category||category===item.category);
-  if(!sceneMode&&!origin.value){
+  if(sceneMode){
+    const cards:HTMLElement[]=[];
+    for(const [i,item] of shown.entries()){
+      if(i===0||item.category!==shown[i-1].category)cards.push(el('h2','scene-heading',item.category));
+      cards.push(makeCard(item));
+    }
+    grid.replaceChildren(...cards);
+  }else if(!origin.value){
     shown.sort(compareSceneOrder);
     const cards:HTMLElement[]=[];
     for(const [i,item] of shown.entries()){
       const scene=item.scenes[0];
       if(i===0||scene!==shown[i-1].scenes[0]){
         const heading=el('h2','scene-heading');
-        if(scene)heading.append(el('span','','S-'+two(scene)),shots[scene-1]);
+        if(scene)heading.append(el('span','','S-'+two(scene)),galleryTitle(scene-1));
         else heading.textContent='独立道具';
         cards.push(heading);
       }
@@ -225,9 +231,10 @@ async function show(m:Model){
   defaultTools();toggleTools(false);
   labelCopy(m.id);setStar($('save'),m);
   $('model-name').textContent=m.name;
-  $('stats').textContent=[m.category,m.triangles.toLocaleString('en-US')+' 个三角面',fileSize(m.bytes)].join('　·　');
+  const kind=m.id==='M-079'?'书架模型 · 可读文件以游戏目录为准':m.category;
+  $('stats').textContent=[kind,m.triangles.toLocaleString('en-US')+' 个三角面',fileSize(m.bytes)].join('　·　');
   $('links').replaceChildren(...m.scenes.map(n=>{
-    const a=el('a','',two(n)+' '+shots[n-1]);
+    const a=el('a','',two(n)+' '+galleryTitle(n-1));
     a.insertAdjacentHTML('beforeend',icon('link'));
     a.href=sceneLink(n);a.target='_blank';a.rel='noopener';return a;
   }));
@@ -269,7 +276,11 @@ function route(){
 $('next').onclick=()=>adjacent(1);$('prev').onclick=()=>adjacent(-1);
 $('close').onclick=close;dialog.oncancel=e=>{e.preventDefault();close()};
 dialog.onclick=e=>{if(e.target===dialog)close()};
-$('reset').onclick=()=>{defaultTools();memo.value='';viewer?.home()};
+$('reset').onclick=()=>{
+  pressed($('spin'),false);
+  viewer?.setSpin(false);
+  viewer?.home();
+};
 canvas.ondblclick=()=>$('reset').click();
 for(const name of ['spin','lines']){
   const button=$(name);

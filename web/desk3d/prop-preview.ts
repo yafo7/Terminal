@@ -3,11 +3,16 @@ import {PUZZLE_CONFIG as puzzle} from './puzzleConfig.ts';
 import { mix } from './sound-mix.ts';
 import { microphone, MIC_PRESS_MS } from './microphone.ts';
 import { BUTTON_MS, controllerKeys, motorButton } from './motor-controller.ts';
+import { recordKeys, type RecordMode } from './record-mode.ts';
 import { MediaCase, cases } from './media-case.ts';
 import { OpticalDrive } from './optical-drive.ts';
 import { Turntable } from './turntable.ts';
-import { caseSound, driveSound, effect, previewSound, tunePreview, recordContact, recordMotor, swap, floating, paint, book } from './prop-sound.ts';
+import { caseSound, driveSound, effect, lockSound, previewSound, tunePreview, recordContact, recordMotor, swap, floating, paint, book } from './prop-sound.ts';
+import {inspectLock} from './archive-lock.ts';
 import { PropEffects } from './prop-effects.ts';
+import { brushCues } from './studio-brush.ts';
+import { timed } from './studio-motion.ts';
+import { flipTime } from './book-binding.ts';
 import type { Entry } from './studio-prints.ts';
 import { angle,bookParts,diaryLeaf,liftCD,present,ramp,receiver,releaseBinding,slide,spinRadians,type Motion } from './prop-motion.ts';
 
@@ -20,6 +25,7 @@ const actions:Record<number,string[]>={
   82:['调暗','点亮'],83:['拉开抽屉','推回抽屉'],85:['打开档案盒','合上档案盒'],86:['展开文件','放回'],
   89:['播放','暂停'],90:['按下'],91:['抽出','放回'],92:['查看画作','放回'],96:['展开','合上'],
   97:['刷新屏幕'],98:['查看'],101:['调频','关闭'],102:['翻开','合上'],103:['风动','暂停'],
+  104:['开锁','合锁'],
 };
 const response:Record<number,string>={
   10:'不是在你手中了吗？',13:'不是在你手中了吗？',98:'不是在你手中了吗？',
@@ -52,7 +58,7 @@ export class PropPreview{
   private sleeve?:MediaCase;
   private previewZoom?:number;
   private lastTick=0;
-  private buttonOn=false;
+  private motorMode:RecordMode='stop';
   private cdLift?:Motion;
   private curtains?:T.AnimationMixer;
   private pictureFlight?:Motion;
@@ -96,7 +102,7 @@ export class PropPreview{
         this.deck.onCaseSound=caseSound;
         break;
       case 90:this.choices=controllerKeys(root)
-        .map((obj,i)=>({obj,label:['播放键','停止键'][i]??`按键 ${i+1}`}));break;
+        .map((obj,i)=>({obj,label:['播放键','停止键','倒放键'][i]??`按键 ${i+1}`}));break;
       case 91:this.choices=(['player','dvd'] as const).flatMap(device=>cases(root,device)
         .map((obj,i)=>({obj,label:`${device==='player'?'黑胶':'CD'} ${i+1}`})));break;
       case 102:
@@ -151,10 +157,11 @@ export class PropPreview{
     this.active=this.selection=to;
     if(from===to){done?.();return}
     const count=Math.abs(to-from);
-    for(let i=0;i<count;i++)effect('turn',.19,Math.sign(to-from)*.12,i*.57,1.7);
+    const perPage=flipTime(count);
+    for(let i=0;i<count;i++)effect('turn',.19,Math.sign(to-from)*.12,i*perPage/1000,1.7);
     for(const {obj} of this.choices)this.remember(obj);
     this.message='';
-    this.move(570*count,t=>{
+    this.move(perPage*count,t=>{
       const pos=T.MathUtils.lerp(from,to,t);
       this.leaves.forEach((turn,i)=>turn(T.MathUtils.clamp(pos-i,0,1)));
     },()=>{
@@ -301,9 +308,10 @@ export class PropPreview{
     if(!await this.effects.picture(file)||this.busy)return;
     if(this.code===74)effect('folio',.23,-.3);
     if(this.code===92){
-      paint();
-      if(this.offEasel)this.showEasel();
-      else this.move(1250,this.effects.paint());
+      const sequence=timed({duration:puzzle.paintMs,step:this.effects.paint()},paint,brushCues);
+      const begin=()=>this.move(sequence.duration,sequence.step);
+      if(this.offEasel)this.showEasel(begin);
+      else begin();
     }
     if(this.code===96){
       if(this.pictureFlight)this.viewPortfolio();
@@ -324,7 +332,7 @@ export class PropPreview{
   }
   private readDiary(done?:()=>void){
     if(!this.reading){
-      this.diary=present(this.root,this.camera,angle('x',Math.PI/2));
+      this.diary=present(this.root,this.camera,angle('x',Math.PI/2),undefined,false,1);
     }
     floating('leaf',this.reading);
     this.reading=!this.reading;
@@ -440,7 +448,7 @@ export class PropPreview{
       this.flip(660,()=>this.flight!,()=>this.act());
       return;
     }
-    if(![2,7,89,90,101].includes(code)&&!(code===75&&this.cdLift))previewSound(code,!this.opened);
+    if(![2,7,89,90,101,104].includes(code)&&!(code===75&&this.cdLift))previewSound(code,!this.opened);
     this.message=this.opened?'':response[code]??'';
     switch(code){
       case 1:case 24:case 25:case 97:
@@ -505,7 +513,7 @@ export class PropPreview{
       case 79:case 86:this.flip(1200,()=>this.pick(chosen));break;
       case 85:this.flip(960,()=>{
         const lid=this.find('interaction','hinge');
-        return present(this.root,this.camera,angle('x',2.14),t=>{lid.rotation.x=lid.userData.open_radians*t});
+        return present(this.root,this.camera,angle('x',2.14),t=>{lid.rotation.x=lid.userData.open_radians*t},false,1);
       });break;
       case 89:
         this.opened=!this.opened;
@@ -515,13 +523,13 @@ export class PropPreview{
       case 90:{
         this.remember(chosen);
         const move=motorButton(chosen);
-        const before=this.buttonOn;
-        const on=this.selection<2?this.selection===0:!before;
-        this.buttonOn=on;
-        previewSound(code,on);
+        const before=this.motorMode;
+        const mode=recordKeys[this.selection]??(before==='stop'?'play':'stop');
+        this.motorMode=mode;
+        previewSound(code,mode!=='stop');
         this.move(BUTTON_MS,t=>{
           const depth=move(t);
-          this.effects.motor(chosen,depth,on,on===before?1:t);
+          this.effects.motor(chosen,depth,mode,mode===before?1:t);
         });
         break;
       }
@@ -537,6 +545,22 @@ export class PropPreview{
         else if(this.opened&&hit&&this.choices[this.page].obj.getObjectById(hit.id))this.readDiary();
         else if(this.opened)close();
         else this.openBook();
+        break;
+      }
+      case 104:{
+        const opening=!this.opened;
+        lockSound(opening?'turn':'land');
+        this.flip(1020,()=>{
+          this.find('part','shackle');
+          this.find('part','core');
+          const motion=inspectLock(this.root);
+          let last=0;
+          return t=>{
+            if((last<.32)!==(t<.32))lockSound('release');
+            last=t;
+            motion(t);
+          };
+        });
         break;
       }
       case 103:
@@ -563,7 +587,8 @@ export class PropPreview{
     if(this.code===102)this.page=this.selection=0;
     this.curtains?.stopAllAction();this.curtains?.uncacheRoot(this.root);this.curtains=undefined;
     this.diary=undefined;this.flight=undefined;
-    this.reading=this.opened=this.buttonOn=false;
+    this.reading=this.opened=false;
+    this.motorMode='stop';
     this.deck?.reset();
     this.dvd?.reset();
     this.frameTray(0);

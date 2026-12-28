@@ -30,3 +30,7 @@ export const inRoom=(id:number)=>id===0||id===cabinetId;
 export const labTable=(id:number)=>id===shotIndex(13)||id===shotIndex(14);
 export const labDesk=(id:number)=>labTable(id)||id===shotIndex(15);
 export const playableShot=(id:number)=>inRoom(id)||labDesk(id)||id===shotIndex(16);
+export const sceneKind=(id:number)=>playableShot(id)?'可交互场景':'美术参考';
+export const galleryTitle=(id:number)=>shots[id]+(playableShot(id)?'':' · 参考');
+export const sceneTags=(n:number)=>n<=2?'Room 调查员 '+(n===2?'fileroom':''):
+  n<=5?'Lab 研究员 '+['radio','workbench drafting-board cd-rack','bookshelf'][n-3]:n===6?'Studio 画家':'';

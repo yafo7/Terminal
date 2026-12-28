@@ -14,7 +14,7 @@ function render(){
   if(!current)return;
   const {scene,cwd,name,entries,kind,body}=current;
   const value=draft.value;
-  const m=proofLayout(scene,cwd,value);
+  const m=proofLayout(scene,cwd,value,kind==='cat');
   let screen=screens.get(scene);
   if(!screen){screen=new TerminalScreen(()=>true,scene);screens.set(scene,screen)}
   screen.present({scene,cwd,entries,command:kind==='ls'?'ls':'cat '+name,reply:'[ok]',description:value});

@@ -106,7 +106,7 @@ def archive(room):
     top=eye.z-scale*cap*.5
     # Move the assembly along the viewing axis. The case fits between
     # the two inner drawer fronts at the fixed 36.5625 mm lens.
-    seat_depth=eye.y+3.50
+    seat_depth=eye.y+2.90
     tube.location=(eye.x-case.location.x*scale,seat_depth-base.location.y*scale,top)
     stool.location=(tube.location.x+base.location.x*scale,seat_depth,floor_top)
     high_stool(stool,top-floor_top)

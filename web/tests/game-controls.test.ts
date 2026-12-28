@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
 import { PlayClock } from '../desk3d/play-clock.ts';
-import { glance,glanceAxis } from '../desk3d/cursor-glance.ts';
+import { glance,glanceAxis,outwardGlance } from '../desk3d/cursor-glance.ts';
 import { Countdown } from '../desk3d/countdown.ts';
 import { SceneCommandBus,type SceneKey,type TerminalFrame } from '../desk3d/scene-command-bus.ts';
 import { MemoryRoomStorage } from '../desk3d/room-storage.ts';
@@ -33,7 +33,7 @@ test('sleep is a global command and cannot answer a device, replace the page or 
   assert.equal(app.pauses,1);
   assert.ok(bus.awaitingAnswer);
   assert.equal(send('11098').cwd,'Lab:/');
-  send('run radio','sleep','97.5','run mic','sleep');
+  send('run radio','sleep','fm97.5','run mic','sleep');
   assert.ok(bus.microphoneActive);
   assert.equal(send('draw ur dream').cwd,'Studio:/');
   assert.equal(app.pauses,3);
@@ -45,8 +45,8 @@ test('sleep preserves external text binding and one-shot expiry',t=>{
   let clock=0;
   t.mock.method(performance,'now',()=>clock);
   const {send,bus,storage,frames}=game();
-  send('run phone','11098','cat note','sleep');
-  storage.importExternal(storage.snapshot.revision,[{type:'write',path:'Lab:/note.txt',text:'482'}]);
+  send('run phone','11098','cat photo3','sleep');
+  storage.importExternal(storage.snapshot.revision,[{type:'write',path:'Lab:/photo3.png',text:'482'}]);
   assert.equal(frames.at(-1)?.description,'482');
   send('run computer');
   clock=2800;
@@ -70,19 +70,19 @@ test('current room name resolves at any depth without opening an unrelated root 
     assert.equal(send('cd workbench/DVD','cd '+home).cwd,'Lab:/');
   }
   assert.equal(send('cd room').cwd,'Lab:/');
-  send('run radio','97.5','run mic','draw ur dream');
+  send('run radio','FM97.5','run mic','draw ur dream');
   for(const home of ['studio','/STUDIO','Studio:/','/']){
     assert.equal(send('cd diary','cd '+home).cwd,'Studio:/');
   }
 });
 
-test('even matching contents of an actual text file do not count as a live broadcast',()=>{
-  const {send,storage}=game();
+test('file names are spoken literally and do not perform the painter’s matching response',()=>{
+  const {send,storage,bus}=game();
   send('run phone','11098','run radio','FM97.5');
   storage.importExternal(storage.snapshot.revision,[{type:'write',path:'Lab:/script.txt',text:'draw ur dream'}]);
   assert.equal(send('cat script.txt').description,'draw ur dream');
-  assert.equal(send('q','run mic','script.txt').reply,'[error] 内容错误');
-  assert.equal(send('run mic','draw ur dream').cwd,'Studio:/');
+  assert.equal(send('q','run mic','script.txt').cwd,'Studio:/');
+  assert.deepEqual(bus.transmission,{text:'script.txt',matched:false});
 });
 
 test('paused animation time excludes multiple menus but still counts background tab time',()=>{
@@ -113,6 +113,24 @@ test('paused animation time excludes multiple menus but still counts background 
   assert.equal(clock.frame(now-2),3403);
   now+=3697;
   assert.ok(timer.checkElapsed());
+});
+
+test('only continued outward movement in the same edge strip can initiate a glance',()=>{
+  for(const direction of [-1,1]){
+    const near=.9*direction,far=.98*direction;
+    assert.equal(glanceAxis(.85*direction),0);
+    assert.equal(outwardGlance(undefined,near,0),0);
+    assert.equal(outwardGlance(.5*direction,near,0),0);
+    assert.equal(outwardGlance(near,near,0),0);
+    assert.equal(outwardGlance(far,near,0),0);
+    assert.equal(outwardGlance(-near,far,0),0);
+    const held=outwardGlance(near,far,0);
+    assert.ok(held*direction>0);
+    assert.equal(outwardGlance(far,far,held),held);
+    assert.ok(Math.abs(outwardGlance(far,near,held))<Math.abs(held));
+    assert.equal(outwardGlance(far,.6*direction,held),0);
+    assert.equal(outwardGlance(undefined,far,held),0);
+  }
 });
 
 test('pointer glance is symmetric and bounded at every lens, with no orbit, zoom or accumulated drift',()=>{

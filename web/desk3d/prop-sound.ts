@@ -3,8 +3,20 @@ import type { DriveCue } from './optical-drive.ts';
 import { BUTTON_MS, CONTACT, RELEASE } from './motor-controller.ts';
 import { mix } from './sound-mix.ts';
 import type { Cue } from './sound-cues.ts';
+import type { LockCue } from './archive-lock.ts';
 
 export const effect=(...args:Parameters<typeof mix.effect>)=>mix.effect(...args);
+export function lockSound(cue:LockCue){
+  switch(cue){
+    case 'lift':effect('brass',.22,-.24,0,1.08);break;
+    case 'travel':effect('air',.09,-.08,0,.96);break;
+    case 'insert':effect('switch',.19,.17,0,1.26);break;
+    case 'turn':effect('lock',.26,.18,0,.92);break;
+    case 'release':effect('switch',.28,.18,0,.82);break;
+    case 'land':effect('lock',.23,.19,0,.74);break;
+    case 'rest':effect('brass',.16,.12,0,1.24);break;
+  }
+}
 let keyIndex=0;
 const keys=['key1','key3','key2','key1','key2','key3'] as const;
 export function typing(enter:boolean,pan=0){
@@ -75,7 +87,8 @@ export function swap(seconds:number){
   effect('sleeve',.18,.3,seconds*.21,1.4/seconds*1.55);
   effect('card',.15,.21,seconds*.64,1.28);
 }
-export function paint(){
+export function paint(cue?:'paint'|'brush'){
+  if(cue)return effect('brush',cue==='paint'?.18:.15,-.3,0,cue==='paint'?1.59:1.92);
   effect('brush',.27,-.42,0,1.55);
   effect('sleeve',.2,-.34,.38,1.7);
 }
@@ -90,9 +103,12 @@ export function recordMotor(on:boolean){
   if(on)mix.bed('motor','motor',.066,'effects',.4,.31);
   else mix.stop('motor',.32);
 }
-export function recordContact(on:boolean,offset:number){
+export function playRecord(offset:number,reverse:boolean,fade=.3){
+  mix.bed('disc',reverse?'reverseRecord':'record',.59,'effects',fade,.24,reverse?-offset:offset);
+}
+export function recordContact(on:boolean,offset:number,reverse=false){
   effect('stylus',.15,.18);
-  if(on)mix.bed('disc','record',.59,'effects',.3,.24,offset);
+  if(on)playRecord(offset,reverse);
   else mix.stop('disc',.12);
 }
 

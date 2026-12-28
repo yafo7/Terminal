@@ -17,14 +17,16 @@ export function clearProgress(storage:Pick<Storage,'removeItem'>){
 }
 
 // A normal new game keeps the opening call order. An explicit reset clears it.
-export function startMode(url:URL,storage:Pick<Storage,'getItem'|'removeItem'>){
-  if(isPreview(url))return 'game';
+export function startMode(url:URL,storage:Pick<Storage,'getItem'|'removeItem'>,playerOnly=import.meta.env?.MODE==='player'){
+  if(isPreview(url,playerOnly))return 'game';
   if(url.searchParams.get('reset')==='1'){
     clearProgress(storage);
     url.searchParams.delete('reset');
+    url.searchParams.delete('preview');
     url.hash='#01';
     return 'game';
   }
+  if(!playerOnly&&url.searchParams.get('preview')==='cats')return 'cats';
   return storage.getItem(puzzle.clearedKey)==='true'?'cats':'game';
 }
 export function recordFinish(storage:Pick<Storage,'setItem'>,address?:string){
@@ -55,59 +57,20 @@ export async function restartClean(mirror?:{flush():Promise<void>;close():void})
   location.reload();
 }
 
-// The ending and the cleared-game cats have no terminal. Accept the same
-// standalone command there without adding a second visible input or menu.
+export const isResetLine=(line:string)=>line.trim().toLowerCase()==='reset';
+
+// The 404 screen has no terminal. The cat room uses its own native CRT input.
 export function endingCommand(reset:()=>void){
   let line='';
   return (event:Pick<KeyboardEvent,'key'|'ctrlKey'|'altKey'|'metaKey'|'isComposing'>)=>{
     if(event.ctrlKey||event.altKey||event.metaKey||event.isComposing)return;
     const key=event.key;
     if(key==='Enter'){
-      const confirmed=line.trim().toLowerCase()==='reset';
+      const confirmed=isResetLine(line);
       line='';
       if(confirmed)reset();
     }else if(key==='Escape')line='';
     else if(key==='Backspace')line=line.slice(0,-1);
     else if(key.length===1&&line.length<64)line+=key;
   };
-}
-
-export function catFrame(frame:number,cols=76,rows=23){
-  const grid=Array.from({length:rows},()=>Array<string>(cols).fill(' '));
-  const ink=(x:number,y:number,chars:string)=>{
-    if(!grid[y])return;
-    [...chars].forEach((c,i)=>{if(x+i>=0&&x+i<cols)grid[y][x+i]=c});
-  };
-  const step=frame%((cols-18)*2);
-  const x=step<cols-18?step:2*(cols-18)-step;
-  const y=rows-4;
-  const jump=Math.round(3*Math.max(0,Math.sin(frame*.27)));
-  ink(x+6,y-2-jump,frame%2?'*':'o');
-  for(const side of [-1,1]){
-    const cat=side<0?Math.floor(x*.82):Math.floor(cols-8-(cols-18-x)*.82);
-    const h=y-(side<0?jump:Math.max(0,2-jump));
-    ink(cat,h-2,' /\\_/\\ ');
-    ink(cat,h-1,frame%33===1?'(=-.-=)':side<0?'(=^.^=)':'(=o.o=)');
-    ink(cat,h,side<0?' (  )/ ':' \\(  ) ');
-    ink(cat,h+1,frame%4<2?'  U u  ':'  u U  ');
-  }
-  ink(0,y+2,'_'.repeat(cols));
-  return grid.map(row=>row.join('')).join('\n');
-}
-
-export function showCats(){
-  const listen=endingCommand(()=>{
-    window.removeEventListener('keydown',listen);
-    void restartClean();
-  });
-  window.addEventListener('keydown',listen);
-  const pre=document.createElement('pre');
-  pre.className='cleared-cats';
-  document.body.replaceChildren(pre);
-  let frame=0;
-  const draw=()=>{
-    if(!document.hidden)pre.textContent=catFrame(frame++);
-  };
-  pre.textContent=catFrame(frame++);
-  if(!matchMedia('(prefers-reduced-motion: reduce)').matches)window.setInterval(draw,120);
 }

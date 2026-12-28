@@ -1,9 +1,12 @@
 import { assetRoot } from './asset-root.ts';
 import { cues, type Cue } from './sound-cues.ts';
+import { PUZZLE_CONFIG as puzzle } from './puzzleConfig.ts';
 
 export const defaults = { master: .68, music: .65, space: .75, effects: .7, speech: .95 };
 export type Bus = keyof typeof defaults;
-type Track = 'room'|'lab'|'studio'|'flat'|'hum'|'rain'|'station'|'record'|'call'|'send'|'receive';
+export type CallTrack = typeof puzzle.openingAudio[number]['file']|keyof typeof puzzle.phoneLineMs;
+export type PainterTrack=keyof typeof puzzle.painterLineMs;
+type Track = 'room'|'lab'|'studio'|'flat'|'hum'|'rain'|'station'|'record'|'reverseRecord'|CallTrack|PainterTrack|'send'|'receive';
 type Clip = Track|Cue;
 type Voice = {
   clip: Clip;
@@ -11,6 +14,7 @@ type Voice = {
   level: (level:number, seconds:number)=>void;
   pitch: (value:number)=>void;
   finished: Promise<void>;
+  readonly startedAt:number|undefined;
   readonly completed:boolean;
 };
 type Options = {
@@ -42,6 +46,23 @@ function readSettings(){
 function ramp(param:AudioParam,target:number,duration:number,now:number){
   param.cancelScheduledValues(now);
   param.setTargetAtTime(target,now,Math.max(.003,duration/4));
+}
+
+// A negative AudioBufferSourceNode playbackRate is not portable. Copy each
+// channel into an independent buffer, leaving the forward master untouched.
+export function reverseRecord(ctx:Pick<BaseAudioContext,'createBuffer'>,source:AudioBuffer){
+  const reversed=ctx.createBuffer(source.numberOfChannels,source.length,source.sampleRate);
+  for(let channel=0;channel<source.numberOfChannels;channel++){
+    const samples=reversed.getChannelData(channel);
+    samples.set(source.getChannelData(channel));
+    samples.reverse();
+  }
+  return reversed;
+}
+
+export function loopOffset(seconds:number,duration:number){
+  const time=seconds%duration;
+  return time<0?duration+time:time||0;
 }
 
 /** One graph per page. Fades and delayed cues run on the audio clock, independent of WebGL. */
@@ -124,10 +145,20 @@ export class SoundMix {
     try{localStorage.setItem(storageKey+'.muted',String(on))}catch{}
   }
   duckMusic(amount:number,speaking=false){this.duck=amount;this.speaking=speaking;this.gains()}
-  private load(file:Track|'foley'){
+  private load(file:Track|'foley'):Promise<AudioBuffer|undefined>{
     const old=this.buffers.get(file);
     if(old)return old;
-    const ext=['foley','send','receive','call'].includes(file)?'wav':'mp3';
+    if(file==='reverseRecord'){
+      const pending=this.load('record').then(source=>{
+        if(source)return reverseRecord(this.ctx!,source);
+        this.buffers.delete(file);
+      });
+      this.buffers.set(file,pending);
+      return pending;
+    }
+    const wav=['foley','send','receive'].includes(file)||Object.hasOwn(puzzle.phoneLineMs,file)||
+      Object.hasOwn(puzzle.painterLineMs,file)||puzzle.openingAudio.some(t=>t.file===file);
+    const ext=wav?'wav':'mp3';
     const pending=fetch(assetRoot+'audio/'+file+'.'+ext).then(r=>{
       if(!r.ok)throw new Error(file);
       return r.arrayBuffer();
@@ -149,7 +180,7 @@ export class SoundMix {
     source.playbackRate.value=options.pitch??1;
     source.connect(pan).connect(gain).connect(channel);
     let finished!:()=>void;
-    let started=false,stopped=false,volume=options.level;
+    let startedAt:number|undefined,stopped=false,volume=options.level;
     const clean=()=>{
       source.disconnect();pan.disconnect();gain.disconnect();
       this.playing.delete(voice);
@@ -157,18 +188,19 @@ export class SoundMix {
     };
     const voice:Voice={
       clip,
-      get completed(){return started&&!stopped},
+      get startedAt(){return startedAt},
+      get completed(){return startedAt!==undefined&&!stopped},
       finished:new Promise<void>(resolve=>{finished=resolve}),
       stop:(fade=.04)=>{
         if(stopped)return;
         stopped=true;
-        if(!started){clean();return}
+        if(startedAt===undefined){clean();return}
         ramp(gain.gain,0,fade,c.currentTime);
         source.stop(c.currentTime+fade+.016);
       },
       level:(value,duration)=>{
         volume=value;
-        if(started&&!stopped)ramp(gain.gain,value,duration,c.currentTime);
+        if(startedAt!==undefined&&!stopped)ramp(gain.gain,value,duration,c.currentTime);
       },
       pitch:value=>ramp(source.playbackRate,value,.08,c.currentTime)
     };
@@ -190,9 +222,9 @@ export class SoundMix {
         source.loop=true;
         source.loopStart=offset;
         source.loopEnd=offset+duration;
-        source.start(at,offset+Math.max(0,options.offset??0)%duration);
+        source.start(at,offset+loopOffset(options.offset??0,duration));
       }else source.start(at,offset,duration);
-      started=true;
+      startedAt=at;
     });
     return voice;
   }
@@ -208,6 +240,9 @@ export class SoundMix {
   stop(slot:string,fade=.12){
     this.beds.get(slot)?.stop(fade);
     this.beds.delete(slot);
+  }
+  level(slot:string,level:number,fade:number){
+    this.beds.get(slot)?.level(level,fade);
   }
   clear(fade=.06){
     for(const v of this.playing)v.stop(fade);
