@@ -8,7 +8,7 @@
       "id": "title.source",
       "kind": "scene",
       "ownerId": "幕0_场景00_Title",
-      "state": "title,sleep",
+      "state": "cleared,sleep",
       "path": "art/assets_by_scene/幕0_场景00_Title/Terminals.blend",
       "dimensions": {
         "units": "m",
@@ -36,14 +36,14 @@
       "id": "title.rig",
       "kind": "model",
       "ownerId": "幕0_场景00_Title",
-      "state": "title,sleep",
+      "state": "cleared,sleep",
       "path": "web/desk3d/title/terminals.glb",
       "dimensions": {
         "units": "m",
         "terminals": 3
       },
       "alpha": false,
-      "generationMethod": "glTF / Meshopt",
+      "generationMethod": "glTF / native vertex buffers + WebP",
       "referenceAssetIds": [
         "title.source"
       ],
@@ -62,7 +62,7 @@
       "id": "title.crt",
       "kind": "material",
       "ownerId": "幕0_场景00_Title",
-      "state": "title,sleep",
+      "state": "cleared,sleep",
       "path": "web/desk3d/title/rasters.ts",
       "dimensions": {
         "width": 720,
@@ -88,7 +88,7 @@
       "id": "title.starfield",
       "kind": "scene",
       "ownerId": "幕0_场景00_Title",
-      "state": "title,sleep",
+      "state": "cleared,sleep",
       "path": "web/desk3d/title/starfield.ts",
       "dimensions": {
         "units": "m",

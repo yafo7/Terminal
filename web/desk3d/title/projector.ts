@@ -1,6 +1,5 @@
 import * as T from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
-import {MeshoptDecoder} from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import terminals from './terminals.glb?url';
 import {desks,eye,ink,type Desk,type Layout,type Point,type titleStudy} from './layout.ts';
 import {raster} from './rasters.ts';
@@ -57,7 +56,7 @@ function bezel(body:Body,key:Desk){
 export async function projector({words,motion:mode,screen:style}:ReturnType<typeof titleStudy>){
   if(!window.WebGL2RenderingContext)return;
   const [gltf]=await Promise.all([
-    new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(terminals),
+    new GLTFLoader().loadAsync(terminals),
     document.fonts.load('142px "'+catFace+'"')
   ]);
   const root=gltf.scene;

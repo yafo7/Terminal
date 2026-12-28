@@ -21,6 +21,7 @@
 - [菜单与输入](../../web/desk3d/game-menu.ts)、[片头](../../web/desk3d/title/intro.ts)、[通关判定](../../web/desk3d/postgame.ts)、[场景接管](../../web/desk3d/main.ts) 分离。主标题和公转按钮从[同一份文字表](../../web/desk3d/menu-words.json)取值，文案工作台同步读写。
 - [配乐与音效](../../web/desk3d/public/audio/)增加片头曲 `title.mp3`、Lab 循环 `lab.mp3` 与近景音效 `approach.wav`。片头 59 秒，Lab 80 秒。原始录音由 Sound 生成，剪辑和无缝循环的处理步骤在 [master.py](../../art/audio/desk3d/master.py) 的 `--title-only` 分支。重新处理需要本机母带。普通检出、构建和运行直接读取成品。
 - [画册纹理](../../web/desk3d/artwork.ts)在片头黑幕期间预热。保留原尺寸，减少第一次转身时的大画布回读。离开通关菜单释放其三维渲染器。暂停页复用同一个渲染器。
+- Windows 的页面策略只允许运行本地脚本。公转模型直接存放顶点和索引，无需运行时编译 WebAssembly。模型转换后对比了 151 个缓冲区视图，几何和贴图数据逐字节一致。桌面自检等待公转界面画出三台电脑，并把渲染器错误计入检查结果。
 - [光盘架清单](../example/Lab/workbench/cd-rack/_media.json)仍有 7 个音频和 3 个视频文件名没有对应的媒体源。[本机试听候选](../mp7/来源与许可.md)不随 Git 和发行包分发。
 
 ## 源码验证

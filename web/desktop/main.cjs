@@ -122,9 +122,12 @@ async function start(){
     if(!fromGame(event))throw Error('Invalid sender');
     return mirror.exchange(message);
   });
+  let renderErrors=0;
   if(check){
     content.setAudioMuted(true);
-    content.on('console-message',event=>{if(event.level==='error')console.error(event.message)});
+    content.on('console-message',event=>{
+      if(event.level==='error'){renderErrors++;console.error(event.message)}
+    });
     setTimeout(()=>app.exit(2),60000).unref();
   }else win.once('ready-to-show',()=>win.show());
   await win.loadURL(game);
@@ -139,6 +142,7 @@ async function start(){
       mirror.exchange({reset:true});
       status.ok=status.disk&&fs.readFileSync(probe,'utf8')===seed.files['Lab:/']['note.txt'];
     }
+    if(renderErrors){status.renderErrors=renderErrors;status.ok=false}
     console.log('SELF-CHECK',JSON.stringify(status));
     app.exit(status.ok?0:1);
   }
@@ -164,6 +168,14 @@ async function selfCheck(){
   const menu=document.getElementById('game-menu');
   status.menu=menu.open&&menu.dataset.page==='pause'&&document.querySelector('nav').hidden;
   if(!status.menu)return status;
+  // An open dialog alone cannot tell a rendered orbit from the fallback.
+  // Exercise the bundled model under the actual terminal:// policy.
+  const orbit=()=>menu.querySelector('[data-scene="live"] canvas.menu-stage');
+  for(let i=0;i<120&&!orbit()&&!menu.querySelector('[data-scene="fallback"]');i++)await pause(100);
+  const crt=orbit();
+  status.orbit=!!crt&&crt.width>1&&crt.height>1&&
+    [...menu.querySelectorAll('[data-desk]')].filter(el=>el.style.transform).length===3;
+  if(!status.orbit)return status;
   document.getElementById('resume-game').click();
   if(document.activeElement!==input()||menu.open)return status;
   for(const line of ['run computer','ls','cd fileroom']){

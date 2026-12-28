@@ -177,7 +177,9 @@ for tex in bpy.data.images:
         tex.scale(1024,1024)
 dest=WEB/('.build/qa/title-tide' if TEST else 'desk3d/title')
 dest.mkdir(parents=True,exist_ok=True)
+# Keep vertex buffers native. The offline desktop renderer uses script-src
+# 'self' and does not compile the Meshopt WebAssembly decoder.
 bpy.ops.export_scene.gltf(filepath=str(dest/'terminals.glb'),use_selection=True,use_active_scene=True,
     export_cameras=False,export_lights=False,export_extras=True,export_yup=True,export_animations=False,
     export_materials='EXPORT',export_image_format='WEBP',export_image_quality=91,
-    export_meshopt_compression_enable=True,export_vertex_color='ACTIVE')
+    export_meshopt_compression_enable=False,export_vertex_color='ACTIVE')

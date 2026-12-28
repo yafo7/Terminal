@@ -1,7 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {Object3D,Scene,Points,Vector3} from 'three';
+import {Object3D,Scene,Points,Vector3,Texture,Mesh} from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {FloatDesk} from '../desk3d/title/float-desk.ts';
 import {MenuPress} from '../desk3d/title/gesture.ts';
 import {starfield} from '../desk3d/title/starfield.ts';
@@ -35,6 +36,26 @@ test('the title GLB only contains three bare housings with live glass and contac
     for(const p of panels('housing'))assert.ok(Number.isInteger(p.attributes.COLOR_0),'Missing contact occlusion');
   }
   assert.ok(gltf.images.every((i:{bufferView:number})=>Number.isInteger(i.bufferView)));
+});
+
+test('the desktop orbit loads all three computers without a runtime geometry decoder',async()=>{
+  // Node lacks the browser's image decoder. Only stub WebP, leaving all
+  // geometry to the same plain GLTFLoader as the sandboxed player.
+  const loader=new GLTFLoader().register(()=>({name:'EXT_texture_webp',loadTexture:async()=>new Texture()}));
+  const {scene}=await loader.parseAsync(file.buffer.slice(file.byteOffset,file.byteOffset+file.byteLength),'');
+  for(const desk of desks){
+    const body=scene.getObjectByName(desk);
+    assert.ok(body);
+    let vertices=0;
+    body.traverse(node=>{
+      if(!(node instanceof Mesh))return;
+      const geo=node.geometry;
+      geo.computeBoundingSphere();
+      assert.ok(Number.isFinite(geo.boundingSphere.radius)&&geo.boundingSphere.radius>0);
+      vertices+=geo.attributes.position.count;
+    });
+    assert.ok(vertices>0,desk);
+  }
 });
 
 function prototype(w=1600,h=900,still=false,mode:Motion='free'){
